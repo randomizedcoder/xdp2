@@ -1,7 +1,7 @@
 # PCAP Round-Trip Implementation Progress
 
 **Companion to:** [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md)
-**Last updated:** 2026-12-14 (Phases 0–1 complete)
+**Last updated:** 2026-12-14 (Phases 0–2 complete)
 
 This is the working tracker for the pcap round-trip plan. Update it as work lands:
 check off items, fill in the coverage tables, and append a row to the Progress
@@ -18,6 +18,7 @@ snapshotted at each milestone (commands in [How to run](#how-to-run)).
 |---|---|---|---|---|
 | 0 | Inventory & pcap manifest | ✅ | 2026-12-14 | 2026-12-14 |
 | 1 | PacketIR + pcap file I/O | ✅ | 2026-12-14 | 2026-12-14 |
+| 2 | P1: tshark PDML → PacketIR values | ✅ | 2026-12-14 | 2026-12-14 |
 | 2 | P1: tshark PDML → PacketIR values | ⬜ | — | — |
 | 3 | P2: native IR-driven parser | ⬜ | — | — |
 | 4 | Value-driven serializer + `roundtrip` command | ⬜ | — | — |
@@ -110,19 +111,35 @@ PDML → PacketIR) as planned. — ✅ (framing + payload + identity)
 | Unit tests | 538 (526 → 538) |
 | `roundtrip` command | `--pcap F [--stage parse] [--write F] [--json]` |
 
-## Phase 2 — P1: tshark PDML → PacketIR values — ⬜ Not started
+## Phase 2 — P1: tshark PDML → PacketIR values — ✅ Complete (2026-12-14)
 
 | # | Item | Status | Completed | Notes |
 |---|---|---|---|---|
-| 2.1 | `pdml_to_packet_ir()` in tshark extractor (values, nesting, byte ranges) | ⬜ | | |
-| 2.2 | Dissector→canonical mapping through `name_mapping` | ⬜ | | |
-| 2.3 | Sub-byte merged fields: keep merged raw bytes | ⬜ | | |
+| 2.1 | `pdml_to_packet_ir()` in tshark extractor (values, nesting, byte ranges) | ✅ | 2026-12-14 | New `parse_pdml_tree()` keeps nesting, `unmaskedvalue`, `hide`; legacy `parse_pdml()` delegates (leaf view for schema extraction, behavior unchanged). Layers keep raw bytes; every field with a wire value becomes a `FieldValue`; bytes after the last layer become `payload` |
+| 2.2 | Dissector→canonical mapping through `name_mapping` | ✅ | 2026-12-14 | `dissector_to_canonical()` reverses the `tshark` slot + `pdml_name_alias`; layer keeps the unambiguous dissector name. `pdml_name_alias` keys are now separator/case-normalized (name-table spellings like `SRV6` now hit arms written as `SRv6`) — 130 keys → 130 keys verified identical |
+| 2.3 | Sub-byte merged fields: keep merged raw bytes | ✅ | 2026-12-14 | `raw` = `unmaskedvalue` (wire bytes) for masked fields, tshark's masked extraction kept as `value`, human `show` kept; e.g. `eth.dst.lg` → raw `020000`, value `1` |
 
 **Acceptance:** PacketIR for all 378 templates + corpus sample; per-protocol
-field-value coverage report. — ⬜
+field-value coverage report. — ✅ (via `roundtrip --scan-templates` / `--corpus-sample N`)
 
-**Field-value coverage (fill in):** templates with PacketIR: ____ / 378;
-avg IR fields with values: ____%
+**Field-value coverage (Nix run, all sources):**
+
+| Metric | Templates | Corpus sample (300) |
+|---|---|---|
+| Files scanned | 378 | 300 |
+| Layers extracted | 1168 | 1765 |
+| Field values captured | 19,129 | 31,667 |
+| Target layer found | 294 / 378 (84 missing) | 300 / 300 |
+| IR fields with a value | 997 / 1416 (70.4%) | n/a (corpus dissectors ≠ curated) |
+| Bytes layered / packet | 22,638 / 23,797 (95.1%) | — |
+
+**84 templates where tshark won't dissect the target protocol** (P1 findings
+feeding Phase 5): payload too synthetic for the dissector's validators
+(AMQP, T38, NATS, iSCSI_*, NVMe_TCP_*), exported_pdu-encapsulated templates
+that don't re-dissect (FC_*, FCP_*, SSP_*, SRP_*), stale alias values
+(GRE_WCCPv2 → actual layer `gre`; GVRP → `mrp-mvrp`), and protocols with no
+tshark dissector at all (Falcon-*, EDSA, DSA). Full list: rerun
+`roundtrip --scan-templates --report F`.
 
 ## Phase 3 — P2: native IR-driven parser — ⬜ Not started
 
@@ -233,6 +250,7 @@ Append one row per meaningful change. Keep entries terse; link commits when avai
 | 2026-12-14 | — | Plan written (`docs/pcap-roundtrip-plan.md`); this tracker created; baseline metrics recorded. No implementation yet. |
 | 2026-12-14 | 0 | Phase 0 complete: `pcap-coverage` subcommand + checked-in `pcap_manifest.json`; shared template filename candidates (all 378 templates now match curated names); route-lookup dialect fix (routable 417→474); Nix gate `proto-audit-pcap-coverage` green at baseline 85. Unit tests 517 → 526. Verified no validate-all regressions: every code-path change is a strict superset for previously-matching names (exact route matches resolve to the same entries; no normalized-key collisions); the 7 UpperPDU dialect protocols affected by `is_upper_pdu_only` were all previously unroutable and absent from the validation cache. Fresh `validate-all`: 460 attempted (was ~403), 180 pass. |
 | 2026-12-14 | 1 | Phase 1 complete: `pcapfile` module (all 4 classic magic variants + pcapng LE/BE, per-interface link types, `if_tsresol`, verbatim block re-emit); `packet_ir` instance layer (`HexBytes` serde); `roundtrip` command (`--stage parse`, `--write`, identity check); `parse_netlink_pcap` + `load_pcap_template` refactored onto pcapfile (xtcp2 scan + manifest unchanged: 6 matches, 417 with pcap, 85 gaps). 378/378 templates byte-identical read→write. Bugs caught by tests: BE magic written wrong (wrote swap_bytes through the wrong endianness — the magic *number* is constant, the file order writes it), pcapng SPB padding leaking into packet data, pcapng length fields read as LE before the SHB BOM could establish the order. Unit tests 526 → 538. |
+| 2026-12-14 | 2 | Phase 2 complete: `parse_pdml_tree()` (value-preserving tree; legacy `parse_pdml` delegates with identical leaf view), `pdml_to_packet_ir()` (P1 oracle: layers with raw bytes, every wire-valued field a `FieldValue` — masked sub-fields keep unmasked bytes as `raw` + tshark extraction as `value`), `dissector_to_canonical()` reverse map, `pdml_name_alias` keys normalized (dialect fix; 130→130 keys verified). `roundtrip --scan-templates` / `--corpus-sample N` acceptance reports. Numbers: 378 templates → 1168 layers / 19,129 field values / 294 target layers found / 997-of-1416 IR fields covered (70.4%) / 95.1% bytes layered; corpus 300 files → 1765 layers / 31,667 values / 300/300. Bugs caught: hasty arm-normalization truncated multi-key grouped alias arms (RTP_H265/RTP_MPEG lost — regression test added), value-less wrappers (`tls.record`) dropped their whole subtree (TLS had 0 fields — fixed by descending), `fake-field-wrapper` pseudo-layer leaked in. validate-all: 182 pass (+2 from the alias dialect fix, no regressions). Unit tests 538 → 549. |
 
 ---
 
@@ -249,11 +267,15 @@ nix run .#proto-audit -- pcap-coverage --json | head -40
 nix run .#proto-audit -- pcap-coverage --fail-on-missing --max-missing 85
 
 # Phase 1 (implemented)
-nix run .#proto-audit -- roundtrip --pcap pcap_templates/dns.pcap
+nix run .#proto-audit -- roundtrip --pcap pcap_templates/dns.pcap            # P1 dissection: layers + field values
 nix run .#proto-audit -- roundtrip --pcap pcap_templates/dns.pcap --stage parse --json
 nix run .#proto-audit -- roundtrip --pcap <file.pcapng> --write /tmp/re.pcap   # pcapng + identity check
 
-# Phase 2–4 (once implemented)
+# Phase 2 (implemented)
+nix run .#proto-audit -- roundtrip --scan-templates --report /tmp/p1-scan.txt  # per-protocol field-value coverage
+nix run .#proto-audit -- roundtrip --corpus-sample 300                         # corpus PDML → PacketIR
+
+# Phase 3–4 (once implemented)
 nix run .#proto-audit -- roundtrip --pcap pcap_templates/tcp.pcap
 nix run .#proto-audit -- roundtrip --proto all --tier curated --json
 nix run .#proto-audit -- crosscheck --pcap pcap_templates/dns.pcap

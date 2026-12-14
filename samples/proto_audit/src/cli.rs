@@ -695,10 +695,6 @@ pub(crate) enum Commands {
     /// PCAP → PacketIR → PCAP round trip with byte-exact comparison
     /// (pcap round-trip plan Phase 1+)
     Roundtrip {
-        /// Input PCAP file (classic pcap or pcapng)
-        #[arg(long)]
-        pcap: PathBuf,
-
         /// Pipeline stage: parse (default; serialize/compare arrive in Phase 4)
         #[arg(long, default_value = "parse")]
         stage: String,
@@ -707,8 +703,24 @@ pub(crate) enum Commands {
         #[arg(long)]
         write: Option<PathBuf>,
 
+        /// Scan all pcap templates with tshark and report per-protocol
+        /// field-value coverage (Phase 2 acceptance)
+        #[arg(long)]
+        scan_templates: bool,
+
+        /// Build PacketIR from N corpus PDML files (Phase 2 acceptance)
+        #[arg(long)]
+        corpus_sample: Option<usize>,
+
+        /// Write the scan report to this path (a .json sibling is written too)
+        #[arg(long)]
+        report: Option<PathBuf>,
+
         /// Output as JSON
         #[arg(long)]
         json: bool,
+
+        #[clap(flatten)]
+        paths: SourcePaths,
     },
 }

@@ -207,10 +207,22 @@ fn main() -> Result<()> {
             &paths,
         ),
         Commands::Roundtrip {
-            pcap,
             stage,
             write,
+            scan_templates,
+            corpus_sample,
+            report,
             json,
-        } => cmd_roundtrip(&pcap, &stage, write.as_deref(), json),
+            paths,
+        } => cmd_roundtrip(
+            paths.pcap.as_deref(),
+            &stage,
+            write.as_deref(),
+            json,
+            scan_templates,
+            corpus_sample.unwrap_or(0),
+            report.as_deref(),
+            &paths,
+        ),
     }
 }

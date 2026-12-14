@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::pcapfile;
 
 /// Hex-encoded byte blob, serialized as a lowercase hex string.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HexBytes(pub Vec<u8>);
 
 impl HexBytes {
@@ -87,8 +87,12 @@ pub struct PacketInstance {
 /// One protocol layer within a packet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LayerInstance {
-    /// Canonical protocol name (e.g. "IPv4")
+    /// Canonical protocol name (e.g. "IPv4"), or the dissector name when no
+    /// canonical mapping exists (e.g. "data")
     pub protocol: String,
+    /// tshark dissector / filter name for this layer (P1); absent for P2
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dissector: Option<String>,
     /// Offset of this layer within the packet
     pub offset_bytes: usize,
     /// Length of this layer's bytes
@@ -111,6 +115,13 @@ pub struct FieldValue {
     pub size_bits: u32,
     /// Exact wire bits for this field (as captured)
     pub raw: HexBytes,
+    /// P1 (tshark PDML) only: the `value` attribute when it is a masked
+    /// sub-field extraction that differs from `raw` (the unmasked bytes)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// P1 (tshark PDML) only: the human-readable `show` attribute
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<String>,
 }
 
 /// One parsed pcap file.
@@ -168,6 +179,14 @@ impl PacketFile {
     /// Total payload (uncovered) bytes across all packets.
     pub fn payload_bytes(&self) -> usize {
         self.packets.iter().map(|p| p.payload.0.len()).sum()
+    }
+
+    /// Total field values across all layers of all packets.
+    pub fn field_value_count(&self) -> usize {
+        self.packets
+            .iter()
+            .flat_map(|p| p.layers.iter().map(|l| l.fields.len()))
+            .sum()
     }
 }
 
