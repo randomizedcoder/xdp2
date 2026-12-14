@@ -48,11 +48,12 @@ pub fn generate_pcap_with_discovery(
     // normal STACK_ROUTES benefit from templates since the normal route
     // is preferred by build_protocol_stack.
     let has_non_upper_pdu_route = STACK_ROUTES.iter().any(|(child, parent, _, _)| {
-        *child == target_proto.name && *parent != "UpperPDU"
+        super::routing::route_key(child) == super::routing::route_key(&target_proto.name)
+            && *parent != "UpperPDU"
     });
     let is_upper_pdu_only = UPPER_PDU_DISSECTORS
         .iter()
-        .any(|(proto, _)| *proto == target_proto.name)
+        .any(|(proto, _)| super::routing::route_key(proto) == super::routing::route_key(&target_proto.name))
         && !has_non_upper_pdu_route;
     if !is_upper_pdu_only {
         if let Some(tmpl) = load_pcap_template(&target_proto.name) {
@@ -84,7 +85,9 @@ pub fn generate_pcap_with_discovery(
             let target_name = stack_names.last().map(|s| s.as_str()).unwrap_or("");
             let dissector = UPPER_PDU_DISSECTORS
                 .iter()
-                .find(|(proto, _)| *proto == target_name)
+                .find(|(proto, _)| {
+                    super::routing::route_key(proto) == super::routing::route_key(target_name)
+                })
                 .map(|(_, d)| *d)
                 .unwrap_or("data");
             packet.extend_from_slice(&upper_pdu_preamble(dissector));

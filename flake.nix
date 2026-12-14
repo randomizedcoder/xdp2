@@ -111,6 +111,9 @@
 
         # Proto-audit: multi-source protocol definition audit tool
         protoAuditSources = import ./nix/proto-audit-sources.nix { inherit pkgs; };
+        # PCAP gap-gate baseline (routable protocols tolerated without any
+        # pcap source). Update downward as gaps close.
+        pcapCoverageMaxMissing = lib.toInt (lib.fileContents ./samples/proto_audit/pcap_coverage_baseline);
         proto-audit-bin = import ./nix/proto-audit.nix {
           inherit pkgs protoAuditSources;
         };
@@ -685,6 +688,41 @@
           echo "Use as baseline: nix build .#proto-audit-validate-all"
         '';
 
+        # PCAP coverage manifest + gap gate (pcap round-trip plan, Phase 0 —
+        # docs/pcap-roundtrip-plan.md). Records which curated protocols have
+        # pcaps across templates / corpus / OMI / xtcp2, and fails when more
+        # routable protocols than the baseline lack any pcap source.
+        proto-audit-pcap-coverage = pkgs.runCommand "proto-audit-pcap-coverage" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+            protoAuditSources.tshark
+          ];
+        } ''
+          mkdir -p $out
+
+          # Env vars (templates dir, corpus PDML, OMI pcaps, xtcp2 pcaps) come
+          # pre-set from the proto-audit wrapper.
+          set +e
+          proto-audit pcap-coverage \
+            --output $out/pcap_manifest.json \
+            --report $out/pcap-coverage.txt \
+            --fail-on-missing \
+            --max-missing ${toString pcapCoverageMaxMissing} \
+            2>$out/pcap-coverage.log
+          status=$?
+          set -e
+          cat $out/pcap-coverage.log >&2
+
+          if [ $status -ne 0 ]; then
+            echo "pcap coverage gap gate FAILED - see the gap list above" >&2
+            exit $status
+          fi
+
+          echo "PCAP coverage manifest + report written to $out"
+          ls -la $out/
+        '';
+
         # Import development shell module
         devshell = import ./nix/devshell.nix {
           inherit pkgs lib llvmConfig compilerConfig envVars;
@@ -809,7 +847,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

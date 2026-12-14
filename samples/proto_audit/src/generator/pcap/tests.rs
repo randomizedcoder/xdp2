@@ -58,6 +58,60 @@ use super::serialize::{
     }
 
     #[test]
+    fn test_route_key_normalization() {
+        use super::routing::route_key;
+        assert_eq!(route_key("VXLAN-GPE"), route_key("VXLAN_GPE"));
+        assert_eq!(route_key("IS-IS"), route_key("ISIS"));
+        assert_eq!(route_key("Modbus TCP"), route_key("MODBUS_TCP"));
+        assert_eq!(route_key("UDP-Lite"), route_key("UDPLite"));
+        assert_eq!(route_key("CAN FD"), route_key("CAN_FD"));
+        // Case-insensitive
+        assert_eq!(route_key("SRv6"), route_key("SRV6"));
+    }
+
+    #[test]
+    fn test_stack_route_for_canonical_spellings() {
+        // Canonical names (spaces/dashes) must resolve route entries keyed
+        // with underscores — pre-existing dialect mismatch fixed in Phase 0.
+        for canonical in ["VXLAN-GPE", "IS-IS", "UDP-Lite", "Modbus TCP", "GTP-U", "IB GRH"] {
+            assert!(
+                stack_route_for(canonical).is_some(),
+                "canonical spelling '{}' must resolve a STACK_ROUTES entry",
+                canonical
+            );
+        }
+        // Route-dialect spellings keep working
+        assert!(stack_route_for("VXLAN_GPE").is_some());
+        assert!(stack_route_for("IPv4").is_some());
+        assert!(stack_route_for("NoSuchProtocol").is_none());
+    }
+
+    #[test]
+    fn test_is_root_canonical_spellings() {
+        assert!(is_root("CAN FD")); // root key: CAN_FD
+        assert!(is_root("CAN XL"));
+        assert!(is_root("IEEE 802.11")); // root key: IEEE802.11
+        assert!(is_root("MPEG-TS")); // root key: MPEG_TS
+        assert!(!is_root("IPv4"));
+    }
+
+    #[test]
+    fn test_template_filename_candidates() {
+        use super::routing::template_filename_candidates;
+        let cands = template_filename_candidates("IS-IS");
+        assert!(cands.contains(&"isis".to_string()));
+        let cands = template_filename_candidates("UDP-Lite");
+        assert!(cands.contains(&"udplite".to_string()));
+        let cands = template_filename_candidates("CAN FD");
+        assert!(cands.contains(&"can_fd".to_string()));
+        let cands = template_filename_candidates("TP-Link-SmartHome");
+        assert!(cands.contains(&"tplink_smarthome".to_string()));
+        // Systematic names come first (aliases last)
+        let cands = template_filename_candidates("IPv4");
+        assert_eq!(cands[0], "ipv4");
+    }
+
+    #[test]
     fn test_pack_field_byte_aligned_u8() {
         let mut buf = [0u8; 4];
         let field = FieldDef::new("ttl", 8, 8, FieldType::Uint);

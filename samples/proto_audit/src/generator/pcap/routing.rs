@@ -28,25 +28,41 @@ pub(super) const LINK_ROOTS: &[(&str, u32)] = &[
     ("UpperPDU",       252),  // DLT_WIRESHARK_UPPER_PDU
 ];
 
+/// Separator-insensitive lookup key for protocol names.
+///
+/// The canonical name table and the route tables use different separator
+/// conventions for the same protocol (canonical "VXLAN-GPE" vs route key
+/// "VXLAN_GPE", "IS-IS" vs "ISIS", "Modbus TCP" vs "MODBUS_TCP"). All
+/// route/root/UpperPDU lookups go through this key so both dialects resolve
+/// to the same entry. No two current entries collide under this normalization
+/// (verified across STACK_ROUTES, UPPER_PDU_DISSECTORS, LINK_ROOTS, and the
+/// 567 canonical names).
+pub fn route_key(name: &str) -> String {
+    name.to_lowercase().replace(['-', '_', ' ', '.'], "")
+}
+
 /// Check if a protocol is a link-layer root (i.e., it can be the first layer in a PCAP).
 pub fn is_root(name: &str) -> bool {
-    LINK_ROOTS.iter().any(|(root, _)| *root == name)
+    let key = route_key(name);
+    LINK_ROOTS.iter().any(|(root, _)| route_key(root) == key)
 }
 
 /// Get the PCAP Data Link Type for a root protocol.
 fn dlt_for_root(name: &str) -> u32 {
+    let key = route_key(name);
     LINK_ROOTS
         .iter()
-        .find(|(r, _)| *r == name)
+        .find(|(r, _)| route_key(r) == key)
         .map(|(_, d)| *d)
         .unwrap_or(1)
 }
 
 /// Look up a STACK_ROUTES entry for a child protocol.
 pub fn stack_route_for(child: &str) -> Option<(&'static str, &'static str, &'static str, u64)> {
+    let key = route_key(child);
     STACK_ROUTES
         .iter()
-        .find(|(c, _, _, _)| *c == child)
+        .find(|(c, _, _, _)| route_key(c) == key)
         .copied()
 }
 
@@ -749,10 +765,12 @@ pub(super) fn build_protocol_stack(
 
     for _ in 0..10 {
         // max depth guard
-        // Try curated routes first
+        // Try curated routes first (separator-insensitive: canonical
+        // "VXLAN-GPE" must match route key "VXLAN_GPE")
+        let current_key = route_key(&current);
         if let Some(route) = STACK_ROUTES
             .iter()
-            .find(|(child, _, _, _)| *child == current.as_str())
+            .find(|(child, _, _, _)| route_key(child) == current_key)
         {
             chain.push((route.0.to_string(), route.2.to_string(), route.3));
             current = route.1.to_string();
@@ -877,16 +895,67 @@ fn try_pcap_template(target: &str) -> Option<StackResult> {
     })
 }
 
+/// Explicit canonical → template-file aliases for protocols whose systematic
+/// filename variants don't match the checked-in template files.
+/// Keys are lowercase canonical names.
+const TEMPLATE_FILE_ALIASES: &[(&str, &str)] = &[
+    // "TP-Link-SmartHome" → tplink_smarthome.pcap (neither dash-to-underscore
+    // nor strip-separators produces this name)
+    ("tp-link-smarthome", "tplink_smarthome"),
+];
+
+/// Systematic PCAP template filename candidates for a canonical protocol name
+/// (without extension), in lookup priority order.
+///
+/// Shared by `load_pcap_template`, `find_pcap_for_protocol`, and the
+/// `pcap-coverage` manifest so all three resolve the same files
+/// (pcap round-trip plan Phase 0.3).
+///
+/// Variants, by example:
+/// - `"IPv4"` → `ipv4`
+/// - `"CAN FD"` → `can_fd`          (separators → underscore)
+/// - `"IS-IS"` → `isis`            (dashes stripped)
+/// - `"IEEE 802.11"` → `ieee802.11` (spaces stripped)
+/// - `"Slow Protocols"` → `slow_protocols`
+/// - `"UDP-Lite"` → `udplite`
+pub fn template_filename_candidates(canonical: &str) -> Vec<String> {
+    let l = canonical.to_lowercase();
+    let mut out = vec![l.clone()];
+    let push = |out: &mut Vec<String>, v: String| {
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    };
+
+    // Legacy variants (pre-existing template conventions)
+    push(&mut out, l.replace('.', "").replace('-', "_"));
+    push(&mut out, l.replace('-', "_"));
+    // All separators → underscore: "CAN FD" → can_fd, "IPv6 EH" → ipv6_eh
+    push(&mut out, l.replace(['-', ' ', '.'], "_"));
+    // Dashes stripped: "IS-IS" → isis, "UDP-Lite" → udplite
+    push(&mut out, l.replace('-', ""));
+    // Spaces stripped: "IEEE 802.11" → ieee802.11
+    push(&mut out, l.replace(' ', ""));
+    // All separators stripped: "MAC Control" → maccontrol
+    push(&mut out, l.replace(['-', ' ', '.'], ""));
+
+    // Explicit aliases (checked last — systematic names win)
+    for (k, v) in TEMPLATE_FILE_ALIASES {
+        if *k == l {
+            push(&mut out, v.to_string());
+        }
+    }
+    out
+}
+
 /// Load a PCAP template file for a given protocol name.
 ///
 /// Looks for `$PROTO_AUDIT_PCAP_TEMPLATES/<proto>.pcap`.
 pub fn load_pcap_template(target: &str) -> Option<PcapTemplate> {
-    let lower = target.to_lowercase();
-    let filenames = [
-        format!("{}.pcap", lower),
-        format!("{}.pcap", lower.replace('.', "").replace('-', "_")),
-        format!("{}.pcap", lower.replace('-', "_")),
-    ];
+    let filenames: Vec<String> = template_filename_candidates(target)
+        .into_iter()
+        .map(|base| format!("{}.pcap", base))
+        .collect();
 
     // Candidate directories in priority order.
     // When PROTO_AUDIT_PCAP_TEMPLATES is set, use ONLY that directory

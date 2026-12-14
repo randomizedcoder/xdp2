@@ -4,7 +4,7 @@ Extracts protocol header definitions from sixteen independent sources, normalize
 them to a common intermediate representation indexed by wire bit offset, and
 compares to find layout disagreements, coverage gaps, and type differences.
 
-**567 curated protocols** across every network layer (networking, trading, storage, telecom, industrial), code generation in 3 languages + PCAP wire output, 332 per-protocol overlay patches each for etherparse and libpcap, 378 PCAP templates for round-trip validation, 517 unit tests.
+**567 curated protocols** across every network layer (networking, trading, storage, telecom, industrial), code generation in 3 languages + PCAP wire output, 332 per-protocol overlay patches each for etherparse and libpcap, 378 PCAP templates for round-trip validation, 526 unit tests.
 
 ## Highlights
 
@@ -22,7 +22,7 @@ compares to find layout disagreements, coverage gaps, and type differences.
 - Nix-reproducible builds with pinned external sources and cached report derivation
 - Cross-generator round-trip verification (generate code → re-extract → compare to IR)
 - Corpus cross-source parsing (same PCAP through tshark + Scapy, value-level comparison)
-- 517 unit tests, JSON output on every command
+- 526 unit tests, JSON output on every command
 
 ## Vision
 
@@ -49,6 +49,7 @@ nix run .#proto-audit -- stats                               # system-wide stati
 nix build .#proto-audit-report        && cat  result/matrix.txt        # full audit
 nix build .#proto-audit-c-check       && cat  result/logs/summary.txt  # all curated C headers compile
 nix build .#proto-audit-validate-all  && head result/validate_all.json # round-trip all curated protos
+nix build .#proto-audit-pcap-coverage && cat   result/pcap-coverage.txt # per-protocol pcap coverage + gap gate
 ```
 
 See [Nix Packaging](docs/nix-packaging.md) for the full flake output
@@ -121,6 +122,7 @@ both tshark and Scapy, comparing parsed field values at the value level.
 | `crossgen --proto P [--target T]` | Cross-generator round-trip: generate → re-extract → compare (targets: `etherparse`, `c`, `scapy`, `pcap`, `all`) |
 | `corpus-parse --pcap F` | Parse PCAP through tshark + Scapy, compare field values across parsers |
 | `corpus` | PCAP corpus coverage inspection |
+| `pcap-coverage` | Per-protocol PCAP coverage manifest across templates/corpus/OMI/xtcp2 (pcap round-trip plan Phase 0) |
 | `quality` | Validation quality analysis |
 | `generate-libpcap-patches` | Generate libpcap overlay patches from corpus PDML data |
 | `generate-etherparse-patches` | Generate etherparse Rust overlay patches from corpus PDML data |
@@ -182,7 +184,7 @@ documents these granularity differences as findings rather than patching them.
 ```bash
 nix build .#proto-audit          # wrapped with all source paths
 nix build .#proto-audit-bin      # raw binary (no env var defaults)
-nix develop --command cargo test  # 517 unit tests
+nix develop --command cargo test  # 526 unit tests
 ```
 
 The Nix wrapper sets all `PROTO_AUDIT_*` variables automatically.

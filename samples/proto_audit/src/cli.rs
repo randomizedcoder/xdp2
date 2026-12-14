@@ -15,7 +15,7 @@ pub(crate) struct Cli {
 }
 
 /// Common source path options shared by compare, audit, and extract.
-#[derive(clap::Args, Clone)]
+#[derive(clap::Args, Clone, Default)]
 pub(crate) struct SourcePaths {
     /// Path to XDP2 proto_defs directory
     #[arg(long, env = "PROTO_AUDIT_PROTO_DEFS_DIR")]
@@ -656,6 +656,33 @@ pub(crate) enum Commands {
         /// Save generated Lua dissector to this path
         #[arg(long)]
         keep_lua: Option<PathBuf>,
+
+        #[command(flatten)]
+        paths: SourcePaths,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Per-protocol PCAP coverage manifest (pcap round-trip plan, Phase 0)
+    #[command(name = "pcap-coverage")]
+    PcapCoverage {
+        /// Write the full manifest JSON to this path
+        #[arg(long)]
+        output: Option<PathBuf>,
+
+        /// Write the text report to this path
+        #[arg(long)]
+        report: Option<PathBuf>,
+
+        /// Fail if routable protocols have no pcap source at all (CI gate)
+        #[arg(long)]
+        fail_on_missing: bool,
+
+        /// Tolerate up to N routable protocols without pcaps (baseline mode)
+        #[arg(long)]
+        max_missing: Option<usize>,
 
         #[command(flatten)]
         paths: SourcePaths,

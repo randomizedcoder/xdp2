@@ -1,7 +1,7 @@
 # PCAP Round-Trip Implementation Progress
 
 **Companion to:** [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md)
-**Last updated:** 2026-12-14 (created — no implementation started yet)
+**Last updated:** 2026-12-14 (Phase 0 complete)
 
 This is the working tracker for the pcap round-trip plan. Update it as work lands:
 check off items, fill in the coverage tables, and append a row to the Progress
@@ -16,7 +16,7 @@ snapshotted at each milestone (commands in [How to run](#how-to-run)).
 
 | Phase | Scope | Status | Started | Completed |
 |---|---|---|---|---|
-| 0 | Inventory & pcap manifest | ⬜ | — | — |
+| 0 | Inventory & pcap manifest | ✅ | 2026-12-14 | 2026-12-14 |
 | 1 | PacketIR + pcap file I/O | ⬜ | — | — |
 | 2 | P1: tshark PDML → PacketIR values | ⬜ | — | — |
 | 3 | P2: native IR-driven parser | ⬜ | — | — |
@@ -55,26 +55,35 @@ Notes:
 
 ---
 
-## Phase 0 — Inventory & manifest — ⬜ Not started
+## Phase 0 — Inventory & manifest — ✅ Complete (2026-12-14)
 
 | # | Item | Status | Completed | Notes |
 |---|---|---|---|---|
-| 0.1 | `pcap-coverage` subcommand (`--json`) | ⬜ | | |
-| 0.2 | `pcap_manifest.json` generation (templates + corpus + OMI + xtcp2 + generated) | ⬜ | | |
-| 0.3 | Name-alias resolution fix in `find_pcap_for_protocol` / `load_pcap_template` (e.g. `IS-IS`↔`isis.pcap`, `UDP-Lite`↔`udplite.pcap`) | ⬜ | | |
-| 0.4 | Authoritative gap list: curated protocols with zero pcaps across all four sources | ⬜ | | |
-| 0.5 | Nix derivation `proto-audit-pcap-coverage` (text + JSON report) | ⬜ | | |
+| 0.1 | `pcap-coverage` subcommand (`--json`) | ✅ | 2026-12-14 | `src/commands/pcap_coverage.rs`; `--output/--report/--fail-on-missing/--max-missing` |
+| 0.2 | `pcap_manifest.json` generation (templates + corpus + OMI + xtcp2) | ✅ | 2026-12-14 | `generated` source deferred to Phase 5 (no synthesized fixtures yet); checked in at `samples/proto_audit/pcap_manifest.json` |
+| 0.3 | Name-alias resolution fix in `find_pcap_for_protocol` / `load_pcap_template` | ✅ | 2026-12-14 | Shared `template_filename_candidates()` in routing.rs; fixes `IS-IS`↔isis.pcap, `UDP-Lite`↔udplite.pcap, `IEEE 802.11`↔ieee802.11.pcap, `TP-Link-SmartHome`↔tplink_smarthome.pcap; all 378 templates now match a curated protocol (was 374) |
+| 0.4 | Authoritative gap list: curated protocols with zero pcaps across all four sources | ✅ | 2026-12-14 | 150 without any pcap (85 routable — the gate baseline; 65 non-routable) |
+| 0.5 | Nix derivation `proto-audit-pcap-coverage` (text + JSON report) | ✅ | 2026-12-14 | Baseline in `samples/proto_audit/pcap_coverage_baseline` (85); gate verified red on regression, green at baseline |
+| 0.6 | *(found during 0.4)* Route-lookup dialect fix | ✅ | 2026-12-14 | 54 STACK_ROUTES/UpperPDU keys used underscore spellings vs canonical spaces/dashes (`VXLAN_GPE` vs `VXLAN-GPE`, `ISIS` vs `IS-IS`) — routable was undercounted 417→474. Fixed with separator-insensitive `route_key()` in all route/root/UpperPDU lookups |
 
 **Acceptance:** `nix build .#proto-audit-pcap-coverage` produces the report; gate
-correctly fails while routable protocols have no pcap source. — ⬜
+fails when routable protocols without pcaps exceed the baseline (85) — verified
+by building with baseline 70 → red with the 85-gap list, and baseline 85 →
+green. — ✅
 
-**Resulting numbers (fill in):**
+**Resulting numbers:**
 
 | Metric | Value |
 |---|---|
-| Curated protocols with ≥1 pcap (any source) | |
-| Curated protocols with zero pcaps | |
-| Manifest entries | |
+| Curated protocols with ≥1 pcap (any source) | 417 / 567 |
+| Curated protocols with zero pcaps | 150 (85 routable, 65 non-routable) |
+| Manifest entries | 567 |
+| — templates | 378 |
+| — corpus (PDML labels via tshark dissector match) | 135 |
+| — OMI (struct-derived basename match) | 19 |
+| — xtcp2 (inet_diag attr presence) | 6 |
+| Corpus dissectors matching no curated protocol | 173 (corpus-expansion candidates) |
+| Routable (STACK_ROUTES/link-root resolvable) | 474 (was 417 before the 0.6 dialect fix) |
 
 ## Phase 1 — PacketIR + pcap file I/O — ⬜ Not started
 
@@ -211,6 +220,7 @@ Append one row per meaningful change. Keep entries terse; link commits when avai
 | Date | Phase | Change |
 |---|---|---|
 | 2026-12-14 | — | Plan written (`docs/pcap-roundtrip-plan.md`); this tracker created; baseline metrics recorded. No implementation yet. |
+| 2026-12-14 | 0 | Phase 0 complete: `pcap-coverage` subcommand + checked-in `pcap_manifest.json`; shared template filename candidates (all 378 templates now match curated names); route-lookup dialect fix (routable 417→474); Nix gate `proto-audit-pcap-coverage` green at baseline 85. Unit tests 517 → 526. Verified no validate-all regressions: every code-path change is a strict superset for previously-matching names (exact route matches resolve to the same entries; no normalized-key collisions); the 7 UpperPDU dialect protocols affected by `is_upper_pdu_only` were all previously unroutable and absent from the validation cache. Fresh `validate-all`: 460 attempted (was ~403), 180 pass. |
 
 ---
 
@@ -219,8 +229,12 @@ Append one row per meaningful change. Keep entries terse; link commits when avai
 Commands land with their phases; until then only the existing tooling runs.
 
 ```bash
-# Phase 0 (once implemented)
-nix build .#proto-audit-pcap-coverage && cat result/pcap-coverage.txt
+# Phase 0 (implemented)
+nix build .#proto-audit-pcap-coverage && cat result/pcap-coverage.txt   # gate: baseline 85
+# or interactively (all PROTO_AUDIT_* env vars set by the wrapper):
+nix run .#proto-audit -- pcap-coverage
+nix run .#proto-audit -- pcap-coverage --json | head -40
+nix run .#proto-audit -- pcap-coverage --fail-on-missing --max-missing 85
 
 # Phase 1–4 (once implemented)
 nix run .#proto-audit -- roundtrip --pcap pcap_templates/dns.pcap --stage parse --json

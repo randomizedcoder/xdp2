@@ -189,5 +189,20 @@ fn main() -> Result<()> {
             paths,
             json,
         } => cmd_validate_netlink(&proto, keep_lua, json, &paths),
+        Commands::PcapCoverage {
+            output,
+            report,
+            fail_on_missing,
+            max_missing,
+            paths,
+            json,
+        } => cmd_pcap_coverage(
+            output.as_deref(),
+            report.as_deref(),
+            fail_on_missing,
+            max_missing,
+            json,
+            &paths,
+        ),
     }
 }
