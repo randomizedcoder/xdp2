@@ -86,18 +86,19 @@ struct ManifestSummary {
 
 // ── Source scanning ─────────────────────────────────────────────────────────
 
-/// Directories to look for templates in, mirroring `load_pcap_template`'s
-/// search order (env var wins; fallbacks for running outside the Nix wrapper).
+/// Directories to look for templates in. Mirrors `load_pcap_template`'s
+/// search order, but scans every candidate in turn instead of stopping at
+/// the env-var directory — a coverage report should find pcaps wherever
+/// they are (the env var merely takes priority).
 fn template_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Ok(d) = std::env::var("PROTO_AUDIT_PCAP_TEMPLATES") {
         dirs.push(PathBuf::from(d));
-    } else {
-        dirs.push(PathBuf::from("pcap_templates"));
-        dirs.push(PathBuf::from("samples/proto_audit/pcap_templates"));
-        if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
-            dirs.push(PathBuf::from(&manifest).join("pcap_templates"));
-        }
+    }
+    dirs.push(PathBuf::from("pcap_templates"));
+    dirs.push(PathBuf::from("samples/proto_audit/pcap_templates"));
+    if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
+        dirs.push(PathBuf::from(&manifest).join("pcap_templates"));
     }
     dirs
 }

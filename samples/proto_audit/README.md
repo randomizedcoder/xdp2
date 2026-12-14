@@ -4,7 +4,7 @@ Extracts protocol header definitions from sixteen independent sources, normalize
 them to a common intermediate representation indexed by wire bit offset, and
 compares to find layout disagreements, coverage gaps, and type differences.
 
-**567 curated protocols** across every network layer (networking, trading, storage, telecom, industrial), code generation in 3 languages + PCAP wire output, 332 per-protocol overlay patches each for etherparse and libpcap, 378 PCAP templates for round-trip validation, 526 unit tests.
+**567 curated protocols** across every network layer (networking, trading, storage, telecom, industrial), code generation in 3 languages + PCAP wire output, 332 per-protocol overlay patches each for etherparse and libpcap, 378 PCAP templates for round-trip validation, 538 unit tests.
 
 ## Highlights
 
@@ -22,7 +22,7 @@ compares to find layout disagreements, coverage gaps, and type differences.
 - Nix-reproducible builds with pinned external sources and cached report derivation
 - Cross-generator round-trip verification (generate code → re-extract → compare to IR)
 - Corpus cross-source parsing (same PCAP through tshark + Scapy, value-level comparison)
-- 526 unit tests, JSON output on every command
+- 538 unit tests, JSON output on every command
 
 ## Vision
 
@@ -123,6 +123,7 @@ both tshark and Scapy, comparing parsed field values at the value level.
 | `corpus-parse --pcap F` | Parse PCAP through tshark + Scapy, compare field values across parsers |
 | `corpus` | PCAP corpus coverage inspection |
 | `pcap-coverage` | Per-protocol PCAP coverage manifest across templates/corpus/OMI/xtcp2 (pcap round-trip plan Phase 0) |
+| `roundtrip --pcap F` | PCAP → PacketIR → PCAP with byte-exact identity check; classic pcap (all magics) + pcapng (pcap round-trip plan Phase 1) |
 | `quality` | Validation quality analysis |
 | `generate-libpcap-patches` | Generate libpcap overlay patches from corpus PDML data |
 | `generate-etherparse-patches` | Generate etherparse Rust overlay patches from corpus PDML data |
@@ -184,7 +185,7 @@ documents these granularity differences as findings rather than patching them.
 ```bash
 nix build .#proto-audit          # wrapped with all source paths
 nix build .#proto-audit-bin      # raw binary (no env var defaults)
-nix develop --command cargo test  # 526 unit tests
+nix develop --command cargo test  # 538 unit tests
 ```
 
 The Nix wrapper sets all `PROTO_AUDIT_*` variables automatically.
@@ -220,6 +221,8 @@ samples/proto_audit/
   src/
     main.rs, commands.rs   CLI entry point + subcommands
     ir.rs, comparator.rs   IR types + cross-source field matching
+    pcapfile.rs            PCAP/pcapng file I/O (all magic variants, identity re-emit)
+    packet_ir.rs           PacketIR: per-packet instance layer (values, raw layers, payload)
     name_mapping/          567-protocol canonical name table (16 sources)
     type_mapping/          TOML loading + per-source type inference (9 modules)
     report/                Text/JSON output (matrix, findings)

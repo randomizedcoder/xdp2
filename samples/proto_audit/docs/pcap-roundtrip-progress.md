@@ -1,7 +1,7 @@
 # PCAP Round-Trip Implementation Progress
 
 **Companion to:** [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md)
-**Last updated:** 2026-12-14 (Phase 0 complete)
+**Last updated:** 2026-12-14 (Phases 0–1 complete)
 
 This is the working tracker for the pcap round-trip plan. Update it as work lands:
 check off items, fill in the coverage tables, and append a row to the Progress
@@ -17,7 +17,7 @@ snapshotted at each milestone (commands in [How to run](#how-to-run)).
 | Phase | Scope | Status | Started | Completed |
 |---|---|---|---|---|
 | 0 | Inventory & pcap manifest | ✅ | 2026-12-14 | 2026-12-14 |
-| 1 | PacketIR + pcap file I/O | ⬜ | — | — |
+| 1 | PacketIR + pcap file I/O | ✅ | 2026-12-14 | 2026-12-14 |
 | 2 | P1: tshark PDML → PacketIR values | ⬜ | — | — |
 | 3 | P2: native IR-driven parser | ⬜ | — | — |
 | 4 | Value-driven serializer + `roundtrip` command | ⬜ | — | — |
@@ -85,19 +85,30 @@ green. — ✅
 | Corpus dissectors matching no curated protocol | 173 (corpus-expansion candidates) |
 | Routable (STACK_ROUTES/link-root resolvable) | 474 (was 417 before the 0.6 dialect fix) |
 
-## Phase 1 — PacketIR + pcap file I/O — ⬜ Not started
+## Phase 1 — PacketIR + pcap file I/O — ✅ Complete (2026-12-14)
 
 | # | Item | Status | Completed | Notes |
 |---|---|---|---|---|
-| 1.1 | `pcapfile` module: read/write classic pcap (LE/BE, µs/ns magics) | ⬜ | | |
-| 1.2 | pcapng read support (framing + per-packet link type preserved) | ⬜ | | |
-| 1.3 | Multi-record round-trip (all records, not just first) | ⬜ | | |
-| 1.4 | `PacketIR` types (`PacketFile`/`PacketRecord`/`LayerInstance`/`FieldValue`) + serde JSON | ⬜ | | |
-| 1.5 | Refactor `netlink.rs` pcap parsing + template loading onto `pcapfile` | ⬜ | | |
-| 1.6 | Unit tests: every magic variant; unmodified-file read→write identity | ⬜ | | |
+| 1.1 | `pcapfile` module: read/write classic pcap (LE/BE, µs/ns magics) | ✅ | 2026-12-14 | `src/pcapfile.rs`; all four magic variants; endianness-sensitive field parsing verified per variant |
+| 1.2 | pcapng read support (framing + per-packet link type preserved) | ✅ | 2026-12-14 | SHB/IDB/EPB/SPB + verbatim re-emit of unknown blocks; per-interface link types + `if_tsresol`; LE and BE; byte order established from the SHB BOM before any length field |
+| 1.3 | Multi-record round-trip (all records, not just first) | ✅ | 2026-12-14 | Unit-tested (order/contents preserved); truncated tails and trailing garbage preserved for identity; all 378 repo templates are single-record |
+| 1.4 | `PacketIR` types (`PacketFile`/`PacketRecord`/`LayerInstance`/`FieldValue`) + serde JSON | ✅ | 2026-12-14 | `src/packet_ir.rs`; hex-serialized byte blobs (`HexBytes`); JSON round-trip tested |
+| 1.5 | Refactor `netlink.rs` pcap parsing + template loading onto `pcapfile` | ✅ | 2026-12-14 | `parse_netlink_pcap` and `load_pcap_template` now parse via pcapfile; xtcp2 scan (57 pcaps) + manifest results identical to pre-refactor (6 matches, 417 with pcap, 85 gaps) |
+| 1.6 | Unit tests: every magic variant; unmodified-file read→write identity | ✅ | 2026-12-14 | **378/378 templates byte-identical**; pcapng LE/BE, multi-interface, unknown-block, malformed-tail, truncated-record tests. Unit tests 526 → 538 |
 
 **Acceptance:** `roundtrip --pcap pcap_templates/dns.pcap --stage parse --json`
-prints layers, field values, payload. — ⬜
+prints PacketIR — framing + full-packet payload + identity check (read → write →
+104/104 bytes). Layer instances and field values land in Phase 2 (P1: tshark
+PDML → PacketIR) as planned. — ✅ (framing + payload + identity)
+
+**Resulting numbers:**
+
+| Metric | Value |
+|---|---|
+| Repo templates parsing + byte-identical re-emit | 378 / 378 |
+| Magic variants supported | 4 (classic pcap) + pcapng (2 byte orders) |
+| Unit tests | 538 (526 → 538) |
+| `roundtrip` command | `--pcap F [--stage parse] [--write F] [--json]` |
 
 ## Phase 2 — P1: tshark PDML → PacketIR values — ⬜ Not started
 
@@ -221,6 +232,7 @@ Append one row per meaningful change. Keep entries terse; link commits when avai
 |---|---|---|
 | 2026-12-14 | — | Plan written (`docs/pcap-roundtrip-plan.md`); this tracker created; baseline metrics recorded. No implementation yet. |
 | 2026-12-14 | 0 | Phase 0 complete: `pcap-coverage` subcommand + checked-in `pcap_manifest.json`; shared template filename candidates (all 378 templates now match curated names); route-lookup dialect fix (routable 417→474); Nix gate `proto-audit-pcap-coverage` green at baseline 85. Unit tests 517 → 526. Verified no validate-all regressions: every code-path change is a strict superset for previously-matching names (exact route matches resolve to the same entries; no normalized-key collisions); the 7 UpperPDU dialect protocols affected by `is_upper_pdu_only` were all previously unroutable and absent from the validation cache. Fresh `validate-all`: 460 attempted (was ~403), 180 pass. |
+| 2026-12-14 | 1 | Phase 1 complete: `pcapfile` module (all 4 classic magic variants + pcapng LE/BE, per-interface link types, `if_tsresol`, verbatim block re-emit); `packet_ir` instance layer (`HexBytes` serde); `roundtrip` command (`--stage parse`, `--write`, identity check); `parse_netlink_pcap` + `load_pcap_template` refactored onto pcapfile (xtcp2 scan + manifest unchanged: 6 matches, 417 with pcap, 85 gaps). 378/378 templates byte-identical read→write. Bugs caught by tests: BE magic written wrong (wrote swap_bytes through the wrong endianness — the magic *number* is constant, the file order writes it), pcapng SPB padding leaking into packet data, pcapng length fields read as LE before the SHB BOM could establish the order. Unit tests 526 → 538. |
 
 ---
 
@@ -236,8 +248,12 @@ nix run .#proto-audit -- pcap-coverage
 nix run .#proto-audit -- pcap-coverage --json | head -40
 nix run .#proto-audit -- pcap-coverage --fail-on-missing --max-missing 85
 
-# Phase 1–4 (once implemented)
+# Phase 1 (implemented)
+nix run .#proto-audit -- roundtrip --pcap pcap_templates/dns.pcap
 nix run .#proto-audit -- roundtrip --pcap pcap_templates/dns.pcap --stage parse --json
+nix run .#proto-audit -- roundtrip --pcap <file.pcapng> --write /tmp/re.pcap   # pcapng + identity check
+
+# Phase 2–4 (once implemented)
 nix run .#proto-audit -- roundtrip --pcap pcap_templates/tcp.pcap
 nix run .#proto-audit -- roundtrip --proto all --tier curated --json
 nix run .#proto-audit -- crosscheck --pcap pcap_templates/dns.pcap

@@ -3,7 +3,7 @@
 ## Current State (2026-04-29)
 
 567 curated protocols audited across 16 sources (XDP2, kernel, DPDK, nDPI, pppd, Scapy, tshark, etherparse, libpcap, Kaitai Struct, Suricata, OMI, xtcp2, RDMA, xdp2_headers, UE spec).
-526 unit tests including roundtrip, cross-source, PCAP generation, cross-generator, OMI triangle roundtrip, DPDK/nDPI/pppd extractor tests, nested struct/union resolution tests, xtcp2 Go struct parser tests, and exhaustive TOML coverage validation.
+538 unit tests including roundtrip, cross-source, PCAP generation, cross-generator, OMI triangle roundtrip, DPDK/nDPI/pppd extractor tests, nested struct/union resolution tests, xtcp2 Go struct parser tests, and exhaustive TOML coverage validation.
 333 protocols with Gold-tier round-trip validation (IR → PCAP → tshark → IR).
 378 PCAP templates with valid protocol content for round-trip validation.
 529 Rust ProtocolOps in xdp2-rs — 100% coverage of all Gold (333), Silver (41), and Bronze (63) tiers.
@@ -54,7 +54,7 @@ Achieved 100% parity between C proto_defs and Rust ProtocolOps across all valida
 - Fixed 16 ITCH v5/PITCH v2 NAME constant spacing mismatches
 - Aligned 73 canonical names in table.rs to match C/Rust conventions
 - Added 204 new ProtocolOps across 29 new module files
-- Curated protocols: 459→567, unit tests: 467→526, Rust ProtocolOps: 325→529
+- Curated protocols: 459→567, unit tests: 467→538, Rust ProtocolOps: 325→529
 
 #### SCSI/SAS/FC Storage + ML/HPC Protocols (2026-04-28)
 
@@ -202,6 +202,7 @@ Added missing imports for GTP, HomePlug_AV, HTTP2, and TLS record layer — enab
 |------|------------|-----------|-------|
 | 33 | Full Rust coverage: 529 ProtocolOps (100% Gold/Silver/Bronze), 73 canonical name fixes, check-rs CI gate passes | 567 | 517 |
 | 34 | PCAP round-trip plan Phase 0: pcap-coverage manifest + gap gate, route dialect fix (routable 417→474), all 378 templates match curated names | 567 | 526 |
+| 35 | PCAP round-trip plan Phase 1: pcapfile module (4 classic magics + pcapng LE/BE, per-interface link types), packet_ir instance layer, roundtrip command with byte-identity check (378/378 templates), netlink/template loading refactored onto pcapfile | 567 | 538 |
 | 32 | 50 SCSI/SAS/FC storage protocols, 23 ML/HPC protocols | 542 | 509 |
 | 31 | xtcp2 Go structs, 17 netlink messages, PCAP template expansion, Gold 206→333 | 459 | 467 |
 | 30 | 17 netlink message structs (5 subsystems), comment-semicolon parser fix, C type coverage expansion | 450 | 452 |

@@ -984,26 +984,18 @@ pub fn load_pcap_template(target: &str) -> Option<PcapTemplate> {
     let template_path = template_path?;
 
     let data = std::fs::read(&template_path).ok()?;
-    if data.len() < 24 + 16 {
-        return None; // Too short for global header + record header
-    }
-
-    // Parse global header (24 bytes, little-endian)
-    let link_type = u32::from_le_bytes([data[20], data[21], data[22], data[23]]);
-
-    // Parse first record header (16 bytes at offset 24)
-    let incl_len = u32::from_le_bytes([data[32], data[33], data[34], data[35]]) as usize;
-
-    // Extract packet bytes
-    let pkt_start = 40; // 24 (global) + 16 (record)
-    if pkt_start + incl_len > data.len() {
+    // Parse via the shared pcapfile module (pcap round-trip plan Phase 1.5).
+    // Any container the module supports works; the template just needs at
+    // least one well-formed, untruncated record.
+    let file = crate::pcapfile::read_pcap(&data).ok()?;
+    let first = file.packets.first()?;
+    if first.truncated {
         return None;
     }
-    let packet_bytes = data[pkt_start..pkt_start + incl_len].to_vec();
 
     Some(PcapTemplate {
         pcap_bytes: data,
-        packet_bytes,
-        link_type,
+        packet_bytes: first.data.clone(),
+        link_type: file.link_type(),
     })
 }

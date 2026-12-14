@@ -691,4 +691,24 @@ pub(crate) enum Commands {
         #[arg(long)]
         json: bool,
     },
+
+    /// PCAP → PacketIR → PCAP round trip with byte-exact comparison
+    /// (pcap round-trip plan Phase 1+)
+    Roundtrip {
+        /// Input PCAP file (classic pcap or pcapng)
+        #[arg(long)]
+        pcap: PathBuf,
+
+        /// Pipeline stage: parse (default; serialize/compare arrive in Phase 4)
+        #[arg(long, default_value = "parse")]
+        stage: String,
+
+        /// Write the re-serialized PCAP to this path
+        #[arg(long)]
+        write: Option<PathBuf>,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }

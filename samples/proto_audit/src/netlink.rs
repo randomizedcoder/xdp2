@@ -15,8 +15,6 @@ use crate::ir::ProtocolDef;
 // ---------------------------------------------------------------------------
 
 const PCAP_MAGIC_LE: u32 = 0xa1b2_c3d4;
-const PCAP_GLOBAL_HEADER_LEN: usize = 24;
-const PCAP_RECORD_HEADER_LEN: usize = 16;
 const DLT_NETLINK: u16 = 253;
 const NETLINK_COOKED_HEADER_LEN: usize = 16;
 const NLMSGHDR_LEN: usize = 16;
@@ -109,55 +107,27 @@ fn read_u32_le(data: &[u8], offset: usize) -> u32 {
 ///
 /// Each PCAP record may contain one or more netlink messages (bulk socket
 /// dumps have multiple messages per record). Stops at NLMSG_DONE (type=3).
+///
+/// File framing is handled by the shared `pcapfile` module (pcap round-trip
+/// plan Phase 1.5) — this function only parses the netlink payload of each
+/// captured record.
 pub fn parse_netlink_pcap(data: &[u8]) -> Result<Vec<NetlinkRecord>> {
-    if data.len() < PCAP_GLOBAL_HEADER_LEN {
-        anyhow::bail!("PCAP too short for global header");
-    }
+    let file = crate::pcapfile::read_pcap(data)
+        .map_err(|e| anyhow::anyhow!("parsing netlink PCAP: {}", e))?;
 
-    // Verify magic number
-    let magic = read_u32_le(data, 0);
-    if magic != PCAP_MAGIC_LE {
+    // Link type must be DLT_NETLINK (253) on some interface
+    if !file.link_types.iter().any(|&lt| lt == DLT_NETLINK as u32) {
         anyhow::bail!(
-            "Not a little-endian PCAP (magic: 0x{:08x}, expected 0x{:08x})",
-            magic,
-            PCAP_MAGIC_LE
-        );
-    }
-
-    // Verify link type at offset 20 (2 bytes FCS + 2 bytes link type, or
-    // just 4 bytes link_type depending on PCAP version — check last 2 bytes)
-    let link_type = read_u16_le(data, 22); // standard PCAP: link_type is at byte 20 as u32LE
-    let link_type_u32 = read_u32_le(data, 20);
-    let effective_link_type = if link_type == DLT_NETLINK {
-        DLT_NETLINK
-    } else if (link_type_u32 & 0xFFFF) as u16 == DLT_NETLINK {
-        DLT_NETLINK
-    } else {
-        anyhow::bail!(
-            "Not a netlink PCAP (link_type: {}, expected {})",
-            link_type_u32,
+            "Not a netlink PCAP (link_type(s): {:?}, expected {})",
+            file.link_types,
             DLT_NETLINK
         );
-    };
-    let _ = effective_link_type;
+    }
 
     let mut records = Vec::new();
-    let mut offset = PCAP_GLOBAL_HEADER_LEN;
-
-    while offset + PCAP_RECORD_HEADER_LEN <= data.len() {
-        let incl_len = read_u32_le(data, offset + 8) as usize;
-        let record_start = offset + PCAP_RECORD_HEADER_LEN;
-        let record_end = record_start + incl_len;
-
-        if record_end > data.len() {
-            break; // truncated record
-        }
-
-        let record_data = &data[record_start..record_end];
-        let mut msgs = parse_netlink_messages(record_data)?;
+    for packet in &file.packets {
+        let mut msgs = parse_netlink_messages(&packet.data)?;
         records.append(&mut msgs);
-
-        offset = record_end;
     }
 
     Ok(records)

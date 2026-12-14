@@ -12,6 +12,8 @@ mod generator;
 mod ir;
 mod name_mapping;
 mod netlink;
+mod packet_ir;
+mod pcapfile;
 mod report;
 mod type_mapping;
 
@@ -204,5 +206,11 @@ fn main() -> Result<()> {
             json,
             &paths,
         ),
+        Commands::Roundtrip {
+            pcap,
+            stage,
+            write,
+            json,
+        } => cmd_roundtrip(&pcap, &stage, write.as_deref(), json),
     }
 }
