@@ -63,7 +63,7 @@ impl ProtocolCoverage {
 
 /// Top-level manifest written by `--output`.
 #[derive(Serialize)]
-struct PcapManifest {
+pub(crate) struct PcapManifest {
     sources: BTreeMap<String, SourceStatus>,
     summary: ManifestSummary,
     protocols: BTreeMap<String, ProtocolCoverage>,
@@ -233,13 +233,20 @@ fn scan_xtcp2(
             .collect();
         attrs_present.sort();
         attrs_present.dedup();
+        // Store paths relative to the testdata root — the manifest is
+        // checked in and must not embed absolute store paths
+        let rel = pcap
+            .path
+            .strip_prefix(&root)
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| pcap.path.to_string_lossy().replace('\\', "/"));
         for attr_type in attrs_present {
             if let Some(names) = attr_to_protos.get(&attr_type) {
                 for name in names {
                     by_proto
                         .entry(name.clone())
                         .or_default()
-                        .push(pcap.path.to_string_lossy().replace('\\', "/"));
+                        .push(rel.clone());
                 }
             }
         }
@@ -252,6 +259,57 @@ fn scan_xtcp2(
 }
 
 // ── Manifest assembly ───────────────────────────────────────────────────────
+
+/// Round-trip pcap resolution for one protocol (plan §3.6 order: hand
+/// template > OMI > xtcp2; the corpus is PDML-only — no raw captures to
+/// round trip). Exposed for the Phase 4/5 `roundtrip --proto` scan.
+pub(crate) fn roundtrip_pcap_for(
+    manifest: &PcapManifest,
+    canonical: &str,
+    paths: &SourcePaths,
+) -> Option<PathBuf> {
+    let cov = manifest.protocols.get(canonical)?;
+
+    // 1. Hand templates (basenames resolved against the template dirs)
+    for name in &cov.templates {
+        for dir in crate::commands::template_dirs() {
+            let p = dir.join(name);
+            if p.exists() {
+                return Some(p);
+            }
+        }
+    }
+
+    // 2. OMI sample pcaps (paths relative to the omi-data-packets root)
+    if let Some(root) = paths
+        .omi_pcaps_dir
+        .as_ref()
+        .filter(|d| d.is_dir())
+    {
+        if let Some(rel) = cov.omi.first() {
+            let p = root.join(rel);
+            if p.exists() {
+                return Some(p);
+            }
+        }
+    }
+
+    // 3. xtcp2 netlink testdata (paths relative to the testdata root)
+    if let Some(rel) = cov.xtcp2.first() {
+        let root = paths
+            .xtcp2_pcaps
+            .clone()
+            .or_else(|| std::env::var("PROTO_AUDIT_XTCP2_PCAPS").ok().map(PathBuf::from));
+        if let Some(root) = root.filter(|d| d.is_dir()) {
+            let p = root.join(rel);
+            if p.exists() {
+                return Some(p);
+            }
+        }
+    }
+
+    None
+}
 
 /// Build the full coverage manifest from all available sources.
 pub(crate) fn build_pcap_manifest(paths: &SourcePaths) -> PcapManifest {

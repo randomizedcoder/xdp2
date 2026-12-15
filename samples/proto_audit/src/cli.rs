@@ -715,6 +715,11 @@ pub(crate) enum Commands {
         #[arg(long, default_value = "80.0")]
         gate: f64,
 
+        /// Ratchet floor: minimum ByteExact protocol count (the checked-in
+        /// roundtrip_baseline; pass 0 to skip)
+        #[arg(long, default_value = "0")]
+        min_byte_exact: usize,
+
         /// Write the per-protocol results to the roundtrip cache
         /// (PROTO_AUDIT_ROUNDTRIP_CACHE, default roundtrip_cache.json)
         #[arg(long)]

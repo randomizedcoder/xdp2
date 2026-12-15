@@ -59,6 +59,7 @@ pub(crate) fn cmd_roundtrip(
     proto: Option<&str>,
     tier: &str,
     gate: f64,
+    min_byte_exact: usize,
     update_cache: bool,
     write: Option<&Path>,
     json_output: bool,
@@ -72,7 +73,7 @@ pub(crate) fn cmd_roundtrip(
     // with per-protocol tier assignment. Wins over every other mode.
     if let Some(proto) = proto {
         return crate::commands::roundtrip_scan::serialize_scan_mode(
-            proto, tier, gate, update_cache, report, json_output, paths,
+            proto, tier, gate, min_byte_exact, update_cache, report, json_output, paths,
         );
     }
 

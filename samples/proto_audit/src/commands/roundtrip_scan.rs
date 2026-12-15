@@ -77,6 +77,8 @@ pub struct RecordVerdict {
     pub record: usize,
     pub tier: RoundtripTier,
     pub layers: usize,
+    /// Layer protocol names in this record (outermost first)
+    pub layer_names: Vec<String>,
     pub field_values: usize,
     pub original_len: usize,
     pub emitted_len: usize,
@@ -96,7 +98,16 @@ pub struct FileVerdict {
     pub failed: usize,
     /// Field values extracted across all records (0 → Passthrough)
     pub field_values: usize,
+    /// Whether the protocol's own layer appeared in the parse (set by the
+    /// per-protocol scan; a byte-exact file without it is a byte copy that
+    /// never exercised the target — NL_Diag_* on a netlink capture)
+    #[serde(default = "default_true")]
+    pub target_layer: bool,
     pub verdicts: Vec<RecordVerdict>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Round trip one record: parse (P2) → serialize (preserve) → compare.
@@ -152,6 +163,7 @@ pub(crate) fn roundtrip_record(
                         record: 0,
                         tier,
                         layers: layers.len(),
+                        layer_names: layers.iter().map(|l| l.protocol.clone()).collect(),
                         field_values,
                         original_len: data.len(),
                         emitted_len: emitted.len(),
@@ -166,6 +178,7 @@ pub(crate) fn roundtrip_record(
                     record: 0,
                     tier: RoundtripTier::Fail,
                     layers: layers.len(),
+                    layer_names: layers.iter().map(|l| l.protocol.clone()).collect(),
                     field_values,
                     original_len: data.len(),
                     emitted_len: 0,
@@ -280,14 +293,37 @@ pub(crate) fn roundtrip_file(pcap: &Path, paths: &SourcePaths) -> Result<FileVer
         field_exact,
         failed,
         field_values,
+        target_layer: true,
         verdicts,
     })
+}
+
+/// Honesty gate: a byte-exact file whose parse never produced the
+/// protocol's own layer is a byte copy (payload passthrough), not a round
+/// trip of the target. NL_Diag_* resolves to a netlink capture that parses
+/// only the Netlink layer; iSCSI stops at TCP; the OMI trading captures
+/// ride arbitrary per-capture ports no static route can match. Those
+/// protocols must not claim ByteExact.
+pub(crate) fn enforce_target_layer(mut fv: FileVerdict, canonical: &str) -> FileVerdict {
+    let key = crate::generator::route_key(canonical);
+    let found = fv
+        .verdicts
+        .iter()
+        .any(|v| v.layer_names.iter().any(|l| crate::generator::route_key(l) == key));
+    if !found && fv.tier == RoundtripTier::ByteExact {
+        fv.tier = RoundtripTier::Passthrough;
+    }
+    fv.target_layer = found;
+    fv
 }
 
 /// Cache entry (mirrors validation_cache.json's shape).
 #[derive(Debug, Clone, Serialize)]
 pub struct RoundtripCacheEntry {
     pub tier: String,
+    /// Whether the protocol's own layer appeared in the parse (a ByteExact
+    /// verdict without this is a byte copy that never exercised the target)
+    pub target_layer: bool,
     pub template: String,
     pub records: usize,
     pub byte_exact: usize,
@@ -313,14 +349,17 @@ pub(crate) fn serialize_scan_mode(
     proto: &str,
     tier_filter: &str,
     gate: f64,
+    min_byte_exact: usize,
     update_cache: bool,
     report: Option<&Path>,
     json_output: bool,
     paths: &SourcePaths,
 ) -> Result<()> {
+    let manifest = crate::commands::build_pcap_manifest(paths);
+
     if proto != "all" {
-        let pcap = crate::commands::find_pcap_for_protocol(proto)
-            .with_context(|| format!("no template pcap found for {}", proto))?;
+        let pcap = crate::commands::roundtrip_pcap_for(&manifest, proto, paths)
+            .with_context(|| format!("no round-trippable pcap found for {}", proto))?;
         let fv = roundtrip_file(&pcap, paths)?;
         let text = render_single(proto, &fv);
         emit(&text, &serde_json::to_value(&fv)?, report, json_output)?;
@@ -337,18 +376,19 @@ pub(crate) fn serialize_scan_mode(
         .map(|(name, _)| name.clone())
         .collect();
 
-    // Resolve templates first (cheap), then round-trip in parallel.
+    // Resolve pcaps first (plan §3.6 order: hand template > OMI > xtcp2),
+    // then round-trip in parallel.
     let mut with_template: Vec<(String, PathBuf)> = Vec::new();
     let mut no_template = 0usize;
     for name in &candidates {
-        match crate::commands::find_pcap_for_protocol(name) {
+        match crate::commands::roundtrip_pcap_for(&manifest, name, paths) {
             Some(p) => with_template.push((name.clone(), p)),
             None => no_template += 1,
         }
     }
 
     eprintln!(
-        "roundtrip --proto all: {} protocols, {} with templates, {} without",
+        "roundtrip --proto all: {} protocols, {} with pcaps (templates/OMI/xtcp2), {} without",
         candidates.len(),
         with_template.len(),
         no_template
@@ -358,7 +398,11 @@ pub(crate) fn serialize_scan_mode(
         use rayon::prelude::*;
         with_template
             .into_par_iter()
-            .filter_map(|(name, path)| roundtrip_file(&path, paths).ok().map(|fv| (name, fv)))
+            .filter_map(|(name, path)| {
+                let fv = roundtrip_file(&path, paths).ok()?;
+                let fv = enforce_target_layer(fv, &name);
+                Some((name, fv))
+            })
             .collect()
     };
     // Keep the candidate order for stable reports
@@ -406,6 +450,7 @@ pub(crate) fn serialize_scan_mode(
         "entries_detail": results.iter().map(|(n, fv)| serde_json::json!({
             "protocol": n,
             "tier": fv.tier,
+            "target_layer": fv.target_layer,
             "template": fv.path,
             "records": fv.records,
             "byte_exact": fv.byte_exact,
@@ -424,6 +469,7 @@ pub(crate) fn serialize_scan_mode(
                     name.clone(),
                     RoundtripCacheEntry {
                         tier: fv.tier.as_str().to_string(),
+                        target_layer: fv.target_layer,
                         template: fv
                             .path
                             .rsplit('/')
@@ -448,11 +494,22 @@ pub(crate) fn serialize_scan_mode(
 
     emit(&text, &json, report, json_output)?;
 
+    // Ratchet: at least `min_byte_exact` protocols ByteExact (the checked-in
+    // roundtrip_baseline; the 80% gate stays the Phase 5 target)
+    if byte_exact < min_byte_exact {
+        anyhow::bail!(
+            "ROUNDTRIP RATCHET FAILED: {} byte-exact < baseline {}",
+            byte_exact,
+            min_byte_exact
+        );
+    }
     if pct < gate {
         anyhow::bail!(
-            "ROUNDTRIP GATE FAILED: {:.1}% byte-exact < {:.1}% ({} fail, {} field_exact)",
+            "ROUNDTRIP GATE FAILED: {:.1}% byte-exact < {:.1}% ({} target-missing of {} passthrough, {} fail, {} field_exact)",
             pct,
             gate,
+            results.iter().filter(|(_, fv)| !fv.target_layer).count(),
+            passthrough,
             failed,
             field_exact
         );
@@ -553,6 +610,11 @@ fn render_scan(
     s.push_str(&format!(
         "byte_exact: {} ({:.1}%)  field_exact: {}  passthrough: {}  fail: {}\n",
         byte_exact, pct, field_exact, passthrough, failed
+    ));
+    s.push_str(&format!(
+        "  passthrough split: target-missing {} / 0-field-with-target {}\n",
+        results.iter().filter(|(_, fv)| fv.tier == RoundtripTier::Passthrough && !fv.target_layer).count(),
+        results.iter().filter(|(_, fv)| fv.tier == RoundtripTier::Passthrough && fv.target_layer).count(),
     ));
     s.push_str(&format!(
         "gate: {:.1}% byte-exact — {}\n\n",
@@ -683,6 +745,50 @@ mod tests {
         let site = diff_site(&rec.data, &emitted_m, &layers_orig).expect("diff site");
         assert_eq!(site.layer, "payload");
         assert!(site.hexdiff.contains("orig"));
+    }
+
+    /// The honesty gate: byte-exact without the protocol's own layer is
+    /// Passthrough, not ByteExact.
+    #[test]
+    fn target_layer_demotes_byte_exact() {
+        let mk = |names: Vec<&str>, tier: RoundtripTier| FileVerdict {
+            path: "t.pcap".into(),
+            records: 1,
+            tier,
+            byte_exact: 1,
+            field_exact: 0,
+            failed: 0,
+            field_values: 3,
+            target_layer: true,
+            verdicts: vec![RecordVerdict {
+                record: 0,
+                tier,
+                layers: names.len(),
+                layer_names: names.iter().map(|s| s.to_string()).collect(),
+                field_values: 3,
+                original_len: 10,
+                emitted_len: 10,
+                first_diff: None,
+                error: None,
+            }],
+        };
+        // Target present: tier survives
+        let fv = enforce_target_layer(
+            mk(vec!["Ethernet", "IPv4", "UDP", "DNS"], RoundtripTier::ByteExact),
+            "DNS",
+        );
+        assert_eq!(fv.tier, RoundtripTier::ByteExact);
+        assert!(fv.target_layer);
+        // Target absent: demoted to Passthrough
+        let fv = enforce_target_layer(
+            mk(vec!["Ethernet", "IPv4", "UDP"], RoundtripTier::ByteExact),
+            "DNS",
+        );
+        assert_eq!(fv.tier, RoundtripTier::Passthrough);
+        assert!(!fv.target_layer);
+        // Fail stays Fail (a real failure is never softened)
+        let fv = enforce_target_layer(mk(vec!["Ethernet"], RoundtripTier::Fail), "DNS");
+        assert_eq!(fv.tier, RoundtripTier::Fail);
     }
 
     /// Worst-of tier ordering.
