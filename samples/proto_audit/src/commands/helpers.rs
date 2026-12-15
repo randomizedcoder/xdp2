@@ -9,7 +9,7 @@ use crate::{
 
 /// Try to extract a protocol from a single source. Returns None on failure
 /// (missing path, protocol not found) rather than hard error.
-pub(super) fn try_extract(
+pub(crate) fn try_extract(
     source: &str,
     proto: &str,
     paths: &SourcePaths,
@@ -457,7 +457,7 @@ pub(super) fn try_discovered_route(
 
 /// Build a rich IR ProtocolDef by extracting from available sources and merging.
 /// Prefers kernel fields (most accurate struct layout), supplemented by scapy defaults.
-pub(super) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::ProtocolDef> {
+pub(crate) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::ProtocolDef> {
     // Try each source in priority order
     let source_priority = ["kernel", "xdp2_headers", "ue_spec", "xtcp2", "omi", "scapy", "tshark", "etherparse"];
     let mut best: Option<ir::ProtocolDef> = None;

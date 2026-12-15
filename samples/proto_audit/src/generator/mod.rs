@@ -19,6 +19,12 @@ pub mod xdp2_rs;
 
 pub use c::{generate_proto_def, generate_proto_def_synthetic, generate_proto_def_with_names, generate_libpcap_patch, generate_libpcap_toml_entry};
 pub use etherparse::{generate_etherparse, generate_etherparse_patch, generate_etherparse_toml_entry};
+// P2 packet parser (round-trip plan Phase 3) walks the routing tables
+pub use pcap::routing::{canonical_for_upper_pdu, root_for_link_type, stack_routes};
+/// Separator-insensitive lookup key for protocol names (route dialects).
+pub fn route_key(name: &str) -> String {
+    pcap::routing::route_key(name)
+}
 pub use kaitai::{generate_kaitai_ksy, generate_kaitai_patch};
 pub use omi::{generate_omi_struct, generate_omi_patch};
 pub use pcap::{generate_pcap, generate_pcap_with_discovery, is_root, load_pcap_template, stack_route_for, template_filename_candidates, PcapOutput};

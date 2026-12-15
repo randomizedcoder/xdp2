@@ -1,0 +1,583 @@
+//! P2: native IR-driven packet parser (pcap round-trip plan, Phase 3).
+//!
+//! Where P1 (`extractors::tshark`) uses tshark as the dissection oracle, P2
+//! walks the packet bytes directly from the tool's own merged IR
+//! (`commands::helpers::build_rich_ir` — the same definition validate and
+//! generate use):
+//!
+//! 1. the root protocol comes from the capture's link type (`LINK_ROOTS`);
+//! 2. each layer's fields are extracted at their IR bit offsets;
+//! 3. the next layer is resolved through `STACK_ROUTES` by dispatch-field
+//!    value (ether_type, ip protocol, UDP/TCP ports, …);
+//! 4. bytes past the last layer become `payload`.
+//!
+//! P2 works for every protocol with a curated IR definition — including ones
+//! tshark cannot dissect (Falcon, EDSA, UET-*), which is what makes it the
+//! default parser of the Phase 4 byte-exact gate.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use crate::ir::{Endian, FieldDef, FieldType, ProtocolDef};
+use crate::packet_ir::{FieldValue, HexBytes, LayerInstance};
+
+/// Memoized rich-IR resolver for the parser: canonical name → `ProtocolDef`.
+///
+/// `build_rich_ir` shells out per source (scapy python, tshark), so defs are
+/// computed once and shared across calls; workers (rayon) each get their own
+/// context or share one via `&P2Context` (interior mutability).
+pub struct P2Context<'a> {
+    paths: &'a crate::SourcePaths,
+    cache: Mutex<HashMap<String, Option<ProtocolDef>>>,
+}
+
+impl<'a> P2Context<'a> {
+    pub fn new(paths: &'a crate::SourcePaths) -> Self {
+        P2Context {
+            paths,
+            cache: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Rich IR def for a canonical protocol (memoized; None when no source
+    /// can build it).
+    pub fn def_for(&self, canonical: &str) -> Option<ProtocolDef> {
+        let key = crate::generator::route_key(canonical);
+        if let Some(hit) = self.cache.lock().unwrap().get(&key) {
+            return hit.clone();
+        }
+        let def = crate::commands::build_rich_ir(canonical, self.paths).ok();
+        self.cache
+            .lock()
+            .unwrap()
+            .insert(key, def.clone());
+        def
+    }
+}
+
+/// Maximum layer chain depth (defensive: no stack can be deeper in practice).
+const MAX_DEPTH: usize = 32;
+
+/// Parse the exported_pdu TLV preamble: `tag 0x000C` (dissector name,
+/// padded to 4 bytes) followed by TLVs until the 4-byte end marker
+/// (tag 0, length 0). Returns the UpperPDU layer, the preamble length, and
+/// the inner protocol named by the dissector TLV.
+fn parse_upper_pdu(data: &[u8], offset: usize) -> Option<(LayerInstance, usize, String)> {
+    let (preamble_len, dissector) = upper_pdu_parts(data, offset)?;
+    let canonical = crate::generator::canonical_for_upper_pdu(&dissector)?;
+    let layer = LayerInstance {
+        protocol: "UpperPDU".to_string(),
+        dissector: Some(dissector),
+        offset_bytes: offset,
+        len_bytes: preamble_len,
+        fields: Vec::new(),
+        raw: HexBytes(data[offset..offset + preamble_len].to_vec()),
+    };
+    Some((layer, preamble_len, canonical.to_string()))
+}
+
+/// (preamble length incl. end marker, dissector name) of one exported_pdu
+/// record starting at `offset`.
+fn upper_pdu_parts(data: &[u8], offset: usize) -> Option<(usize, String)> {
+    let mut pos = offset;
+    let mut dissector: Option<String> = None;
+    for _ in 0..16 {
+        if pos + 4 > data.len() {
+            return None;
+        }
+        let tag = u16::from_be_bytes([data[pos], data[pos + 1]]);
+        let len = u16::from_be_bytes([data[pos + 2], data[pos + 3]]) as usize;
+        pos += 4;
+        if tag == 0 {
+            return Some((pos - offset, dissector?));
+        }
+        if pos + len > data.len() {
+            return None;
+        }
+        if tag == 0x000C {
+            let bytes = &data[pos..pos + len];
+            dissector = Some(String::from_utf8_lossy(bytes).trim_end_matches('\0').to_string());
+        }
+        pos += (len + 3) & !3;
+    }
+    None
+}
+
+/// Parse one packet's bytes into protocol layers, starting from the link-type
+/// root. Bytes not covered by any layer are left to the caller (payload).
+pub fn parse_packet(data: &[u8], link_type: u32, ctx: &P2Context) -> Vec<LayerInstance> {
+    let Some(root) = crate::generator::root_for_link_type(link_type) else {
+        return Vec::new();
+    };
+    let mut layers = Vec::new();
+    let mut offset = 0usize;
+    let mut proto = root.to_string();
+    for _ in 0..MAX_DEPTH {
+        let Some(def) = ctx.def_for(&proto) else {
+            break;
+        };
+        // exported_pdu (DLT_WIRESHARK_UPPER_PDU): a TLV preamble naming the
+        // inner dissector, then the payload — no IR def describes it, so the
+        // parser resolves the inner protocol from the dissector table
+        if proto == "UpperPDU" {
+            let Some((layer, preamble_len, inner)) = parse_upper_pdu(data, offset) else {
+                break;
+            };
+            layers.push(layer);
+            offset += preamble_len;
+            if offset >= data.len() {
+                break;
+            }
+            proto = inner;
+            continue;
+        }
+        let Some(mut parsed) = parse_layer(data, offset, &def) else {
+            break;
+        };
+        // Resolve the next layer before fixing this layer's display length:
+        // a dispatching parent covers only its header.
+        match dispatch_child(&def, &parsed.layer.fields) {
+            Some(next) => {
+                let next_offset = offset + parsed.header_len;
+                if next_offset >= data.len() {
+                    layers.push(parsed.layer);
+                    break;
+                }
+                if parsed.layer.len_bytes > parsed.header_len {
+                    parsed.layer.len_bytes = parsed.header_len;
+                    parsed.layer.raw.0.truncate(parsed.header_len);
+                }
+                layers.push(parsed.layer);
+                proto = next;
+                offset = next_offset;
+            }
+            None => {
+                layers.push(parsed.layer);
+                break;
+            }
+        }
+    }
+    layers
+}
+
+/// One parsed layer plus the header length used for chaining.
+struct ParsedLayer {
+    layer: LayerInstance,
+    /// Bytes the next layer starts at (header length, options included).
+    header_len: usize,
+}
+
+/// Extract one layer's fields from `data` at `offset` using the IR def.
+fn parse_layer(data: &[u8], offset: usize, def: &ProtocolDef) -> Option<ParsedLayer> {
+    let min_len = (def.min_header_bits as usize + 7) / 8;
+    let avail = data.len().saturating_sub(offset);
+    if avail < min_len || min_len == 0 {
+        return None;
+    }
+    let layer = &data[offset..];
+
+    let mut fields = Vec::with_capacity(def.fields.len());
+    for f in &def.fields {
+        // Fixed-header fields only (matches `serialize_header`; options and
+        // trailing variable parts arrive with Phase 5)
+        if f.size_bits == 0 || f.offset_bits + f.size_bits > def.min_header_bits {
+            continue;
+        }
+        let Some(raw) = extract_field_bits(layer, f) else {
+            continue;
+        };
+        fields.push(FieldValue {
+            name: f.name.clone(),
+            offset_bits: f.offset_bits,
+            size_bits: f.size_bits,
+            raw,
+            value: None,
+            show: None,
+        });
+    }
+
+    let header_len = header_length(def, &fields, min_len, avail);
+    let extent = layer_extent(def, &fields, header_len, avail);
+    Some(ParsedLayer {
+        layer: LayerInstance {
+            protocol: def.name.clone(),
+            dissector: None,
+            offset_bytes: offset,
+            len_bytes: extent,
+            fields,
+            raw: HexBytes(layer[..extent].to_vec()),
+        },
+        header_len,
+    })
+}
+
+/// Header length (where the next layer starts): a length field with a
+/// multiplier counts header units (IPv4 ihl×4, TCP data_offset×4); otherwise
+/// the minimum header.
+///
+/// Not every source marks its length fields (`is_length`), so well-known
+/// header-length fields carry their semantics here — the same protocol
+/// knowledge the generator's fixups encode (`fixup_ipv4`, `fixup_ipv6`, …).
+/// (name, multiplier, additional octets)
+const KNOWN_HEADER_LENGTH_FIELDS: &[(&str, u32, u32)] = &[
+    ("ihl", 4, 0),            // IPv4: 32-bit words
+    ("doff", 4, 0),           // kernel tcphdr
+    ("dataofs", 4, 0),        // scapy TCP
+    ("data_offset", 4, 0),    // embedded TCP
+    ("hdr_ext_len", 8, 8),    // IPv6 EH: 8-octet units after the first 8
+];
+
+fn header_length(def: &ProtocolDef, fields: &[FieldValue], min_len: usize, avail: usize) -> usize {
+    for f in &def.fields {
+        if !f.is_length {
+            continue;
+        }
+        if f.offset_bits + f.size_bits > def.min_header_bits {
+            continue;
+        }
+        let Some(mult) = f.length_multiplier.filter(|m| *m > 1) else {
+            continue;
+        };
+        if let Some(v) = field_u64(fields, &f.name) {
+            let len = v as usize * mult as usize;
+            if len >= min_len && offset_fits(len, avail) {
+                return len;
+            }
+        }
+    }
+    // Well-known length fields the source didn't mark: trust the wire value
+    // over the def's (possibly inflated) minimum — e.g. scapy models IPv4
+    // `options` into min_header_bits=22 even when ihl says 20
+    for (name, mult, add) in KNOWN_HEADER_LENGTH_FIELDS {
+        if let Some(v) = field_u64(fields, name) {
+            let len = v as usize * *mult as usize + *add as usize;
+            if len >= 8 && offset_fits(len, avail) {
+                return len;
+            }
+        }
+    }
+    min_len
+}
+
+/// Display length (what the layer covers): a plain length field's value
+/// (UDP length, IPv4 total_length) clamped to the captured bytes; falls back
+/// to the header length.
+fn layer_extent(def: &ProtocolDef, fields: &[FieldValue], header_len: usize, avail: usize) -> usize {
+    for f in &def.fields {
+        if !f.is_length || f.length_multiplier.filter(|m| *m > 1).is_some() {
+            continue;
+        }
+        if f.offset_bits + f.size_bits > def.min_header_bits {
+            continue;
+        }
+        let Some(v) = field_u64(fields, &f.name) else {
+            continue;
+        };
+        // IPv6 payload_length counts bytes after the fixed 40-byte header
+        // (name-keyed, same special case as the generator's fixups)
+        let len = if f.name == "payload_length" {
+            v as usize + 40
+        } else {
+            v as usize
+        };
+        if len >= header_len && offset_fits(len, avail) {
+            return len.min(avail);
+        }
+    }
+    header_len.min(avail)
+}
+
+fn offset_fits(len: usize, avail: usize) -> bool {
+    len > 0 && len <= avail
+}
+
+/// The field's raw wire bits, packed right-justified into whole bytes:
+/// sub-byte fields carry their masked value (IPv4 version → `04` for `0x45…`),
+/// so `raw_to_u64` decodes the numeric value directly. Byte-aligned fields
+/// copy their bytes verbatim.
+pub fn extract_field_bits(layer: &[u8], f: &FieldDef) -> Option<HexBytes> {
+    let off = f.offset_bits as usize;
+    let size = f.size_bits as usize;
+    if size == 0 || off + size > layer.len() * 8 {
+        return None;
+    }
+    let out_len = (size + 7) / 8;
+    let mut out = vec![0u8; out_len];
+    if off % 8 == 0 && size % 8 == 0 {
+        out.copy_from_slice(&layer[off / 8..off / 8 + size / 8]);
+        return Some(HexBytes(out));
+    }
+    // Unaligned / sub-byte: gather bits right-justified. The field's last
+    // bit lands at bit 0 of the packed bytes.
+    let pad = out_len * 8 - size;
+    for (i, out_byte) in out.iter_mut().enumerate() {
+        for j in 0..8 {
+            let bit = i * 8 + j; // position within the packed output
+            if bit < pad || bit >= pad + size {
+                continue;
+            }
+            let src_bit = off + (bit - pad);
+            let byte = layer[src_bit / 8];
+            let mask = 1u8 << (7 - (src_bit % 8));
+            if byte & mask != 0 {
+                *out_byte |= 1u8 << (7 - (bit % 8));
+            }
+        }
+    }
+    Some(HexBytes(out))
+}
+
+/// Decode a parsed field's raw bits as an unsigned integer (big-endian
+/// over the packed bytes; sub-byte fields decode their masked bits).
+pub fn field_u64(fields: &[FieldValue], name: &str) -> Option<u64> {
+    let fv = fields.iter().find(|v| v.name == name)?;
+    raw_to_u64(&fv.raw.0)
+}
+
+/// Big-endian decode of up to 8 packed bytes.
+pub fn raw_to_u64(raw: &[u8]) -> Option<u64> {
+    if raw.len() > 8 {
+        return None;
+    }
+    let mut v: u64 = 0;
+    for b in raw {
+        v = (v << 8) | *b as u64;
+    }
+    Some(v)
+}
+
+/// Resolve the next protocol through `STACK_ROUTES`: routes whose parent is
+/// this protocol and whose dispatch field carries the routed value.
+/// L2 encapsulators that carry an inner ethertype (VLAN, QinQ, PBB, SNAP)
+/// inherit the Ethernet routes — no need to duplicate the whole ether_type
+/// subtree per parent.
+fn dispatch_child(def: &ProtocolDef, fields: &[FieldValue]) -> Option<String> {
+    if let Some(child) = dispatch_child_via(def, fields, &crate::generator::route_key(&def.name)) {
+        return Some(child);
+    }
+    // Ethertype fallback: an ether_type dispatch field means the parent
+    // forwards the Ethernet namespace (VLAN 0x8100 → IPv4 0x0800 → …)
+    if def
+        .dispatch_field
+        .as_deref()
+        .is_some_and(|f| name_eq(f, "ether_type"))
+    {
+        return dispatch_child_via(def, fields, "ethernet");
+    }
+    None
+}
+
+fn dispatch_child_via(
+    def: &ProtocolDef,
+    fields: &[FieldValue],
+    parent_key: &str,
+) -> Option<String> {
+    for (child, parent, route_field, route_value) in crate::generator::stack_routes() {
+        if crate::generator::route_key(parent) != parent_key {
+            continue;
+        }
+        if let Some(v) = route_field_value(def, fields, route_field) {
+            if v == *route_value {
+                return Some(child.to_string());
+            }
+        }
+        // Port dispatch is bidirectional: server→client packets carry the
+        // well-known port as source, not destination
+        let alt = if *route_field == "dst_port" {
+            Some("src_port")
+        } else if *route_field == "src_port" {
+            Some("dst_port")
+        } else {
+            None
+        };
+        if let Some(alt) = alt {
+            if let Some(v) = route_field_value(def, fields, alt) {
+                if v == *route_value {
+                    return Some(child.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Route dispatch-field dialect groups: the routing table's field names vs
+/// the spellings each IR source uses (kernel `h_proto`/`dest`, scapy
+/// `proto`/`sport`, embedded `ether_type`). Separator-insensitive comparison
+/// alone doesn't cross dialects, so dispatch fields get explicit synonyms.
+const ROUTE_FIELD_ALIASES: &[(&str, &[&str])] = &[
+    (
+        "ether_type",
+        &["ethertype", "type", "h_proto", "eth_proto", "ether_proto", "proto_id"],
+    ),
+    (
+        "protocol",
+        &["proto", "next_protocol", "ip_proto", "protocol_num", "next_proto", "protonum"],
+    ),
+    ("next_header", &["nexthdr", "nxt", "next_header_raw", "nh"]),
+    ("dst_port", &["dest", "dport", "destination_port", "dest_port", "destination"]),
+    ("src_port", &["source", "sport", "source_port"]),
+    ("protocol_type", &["proto", "protocol", "next_proto", "etype", "protocol_id"]),
+    ("packet_type", &["type", "packettype"]),
+    ("opcode", &["op_code", "operation", "cmd", "command"]),
+    ("lnh", &["lnh", "next_header"]),
+    ("cid", &["cid", "channel_id"]),
+    ("protocol_id", &["protocol_id", "proto_id", "protocol", "proto"]),
+];
+
+/// Whether an IR field name is a dialect spelling of the route's dispatch
+/// field.
+fn is_route_field(field_name: &str, route_field: &str) -> bool {
+    if name_eq(field_name, route_field) {
+        return true;
+    }
+    ROUTE_FIELD_ALIASES
+        .iter()
+        .find(|(rf, _)| rf == &route_field)
+        .map(|(_, aliases)| aliases.iter().any(|a| name_eq(field_name, a)))
+        .unwrap_or(false)
+}
+
+/// Read a dispatch field's value: matches the route's field name (with its
+/// dialect synonyms) against the def's field name or any of its source
+/// names (kernel/scapy/… spellings).
+fn route_field_value(
+    def: &ProtocolDef,
+    fields: &[FieldValue],
+    route_field: &str,
+) -> Option<u64> {
+    let matches = |names: &std::collections::BTreeMap<String, String>| {
+        names
+            .values()
+            .any(|n| is_route_field(n, route_field))
+    };
+    for f in &def.fields {
+        if is_route_field(&f.name, route_field) || matches(&f.source_names) {
+            if let Some(fv) = fields.iter().find(|v| v.name == f.name) {
+                return raw_to_u64(&fv.raw.0);
+            }
+        }
+    }
+    None
+}
+
+/// Case/separator-insensitive field-name comparison (route "ether_type" vs
+/// IR "ethertype", kernel "h_proto" only matches if a source name agrees).
+fn name_eq(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+        || crate::generator::route_key(a) == crate::generator::route_key(b)
+}
+
+#[allow(unused)] // FieldType/Endian carry Phase 5 semantics
+fn _phase5(_f: &FieldDef, _t: FieldType, _e: Endian) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_bits_byte_aligned() {
+        let layer = [0x45, 0x00, 0x00, 0x1c];
+        let f = FieldDef::new("total_length", 16, 16, FieldType::Uint);
+        assert_eq!(extract_field_bits(&layer, &f).unwrap(), HexBytes(vec![0x00, 0x1c]));
+    }
+
+    #[test]
+    fn test_extract_bits_sub_byte_msb_first() {
+        // IPv4 version/ihl from 0x45: version(4b)=4, ihl(4b)=5
+        let layer = [0x45];
+        let version = FieldDef::new("version", 0, 4, FieldType::Uint);
+        let ihl = FieldDef::new("ihl", 4, 4, FieldType::Uint);
+        assert_eq!(extract_field_bits(&layer, &version).unwrap(), HexBytes(vec![0x04]));
+        assert_eq!(extract_field_bits(&layer, &ihl).unwrap(), HexBytes(vec![0x05]));
+        // IPv4 flags(3b@48) + fragment_offset(13b@51) from 0x4F/0xFF
+        let layer = [0x45, 0x00, 0x00, 0x1c, 0x00, 0x00, 0x4f, 0xff];
+        let flags = FieldDef::new("flags", 48, 3, FieldType::Flags);
+        let frag = FieldDef::new("fragment_offset", 51, 13, FieldType::Uint);
+        assert_eq!(extract_field_bits(&layer, &flags).unwrap(), HexBytes(vec![0x02])); // DF
+        assert_eq!(extract_field_bits(&layer, &frag).unwrap(), HexBytes(vec![0x0f, 0xff]));
+    }
+
+    #[test]
+    fn test_extract_bits_out_of_bounds() {
+        let layer = [0x45, 0x00];
+        let f = FieldDef::new("in_bounds", 8, 8, FieldType::Uint);
+        assert!(extract_field_bits(&layer, &f).is_some());
+        let f = FieldDef::new("too_far", 9, 8, FieldType::Uint);
+        assert!(extract_field_bits(&layer, &f).is_none());
+        // Beyond the fixed header is the caller's decision, not the
+        // extractor's (bounds are against the bytes handed in)
+        let f = FieldDef::new("overrun", 0, 24, FieldType::Uint);
+        assert!(extract_field_bits(&layer, &f).is_none());
+    }
+
+    #[test]
+    fn test_raw_to_u64() {
+        assert_eq!(raw_to_u64(&[0x01, 0x02]), Some(0x0102));
+        assert_eq!(raw_to_u64(&[0x04]), Some(4));
+        assert_eq!(raw_to_u64(&[0; 9]), None);
+    }
+
+    #[test]
+    fn test_parse_packet_dns_template_stack() {
+        // Real dns.pcap template: Ethernet → IPv4 → UDP → DNS (P2 walks the
+        // bytes via the embedded defs + STACK_ROUTES)
+        let paths = crate::SourcePaths::default();
+        let ctx = P2Context::new(&paths);
+        let bytes = std::fs::read("pcap_templates/dns.pcap").unwrap();
+        let parsed = crate::pcapfile::read_pcap(&bytes).unwrap();
+        let pkt = &parsed.packets[0];
+        let layers = parse_packet(&pkt.data, parsed.link_type(), &ctx);
+
+        let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+        assert_eq!(names, ["Ethernet", "IPv4", "UDP", "DNS"], "stack chain");
+        // Offsets match tshark's: eth@0 ip@14 udp@34 dns@42
+        assert_eq!(layers[0].offset_bytes, 0);
+        assert_eq!(layers[1].offset_bytes, 14);
+        assert_eq!(layers[1].len_bytes, 20); // ihl*4
+        assert_eq!(layers[2].offset_bytes, 34);
+        assert_eq!(layers[2].len_bytes, 8);
+        assert_eq!(layers[3].offset_bytes, 42);
+        // Field values: eth 3, ip 12, udp 4 (DNS def has no kernel struct)
+        assert_eq!(layers[0].fields.len(), 3);
+        assert_eq!(layers[1].fields.len(), 12);
+        assert_eq!(layers[2].fields.len(), 4);
+        // ip.proto == 17 (UDP)
+        let proto = layers[1].fields.iter().find(|f| f.name == "protocol").unwrap();
+        assert_eq!(raw_to_u64(&proto.raw.0), Some(17));
+        // udp dst port 53
+        let dport = layers[2].fields.iter().find(|f| f.name == "dst_port").unwrap();
+        assert_eq!(raw_to_u64(&dport.raw.0), Some(53));
+    }
+
+    #[test]
+    fn test_parse_packet_vlan_template() {
+        // vlan.pcap is a bare Ethernet+VLAN header (inner ethertype 0x0000,
+        // no payload): the chain covers both layers and stops cleanly.
+        // The ethertype fallback is exercised by the QinQ/double-tag case in
+        // the crosscheck corpus.
+        let paths = crate::SourcePaths::default();
+        let ctx = P2Context::new(&paths);
+        let bytes = std::fs::read("pcap_templates/vlan.pcap").unwrap();
+        let parsed = crate::pcapfile::read_pcap(&bytes).unwrap();
+        let pkt = &parsed.packets[0];
+        let layers = parse_packet(&pkt.data, parsed.link_type(), &ctx);
+        let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+        assert_eq!(names, ["Ethernet", "VLAN"], "stack chain");
+        let vlan = &layers[1];
+        assert_eq!(vlan.offset_bytes, 14);
+        assert_eq!(vlan.len_bytes, 4);
+        assert_eq!(vlan.fields.len(), 4);
+        let get = |n: &str| raw_to_u64(&vlan.fields.iter().find(|f| f.name == n).unwrap().raw.0);
+        assert_eq!(get("priority"), Some(0));
+        assert_eq!(get("dei"), Some(0));
+        assert_eq!(get("vid"), Some(1)); // TCI 0x0001
+        assert_eq!(get("ether_type"), Some(0x0000));
+    }
+}
+
+
+
+
+
+

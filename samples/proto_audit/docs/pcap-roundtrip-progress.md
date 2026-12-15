@@ -1,7 +1,7 @@
 # PCAP Round-Trip Implementation Progress
 
 **Companion to:** [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md)
-**Last updated:** 2026-12-14 (Phases 0–2 complete)
+**Last updated:** 2026-12-14 (Phases 0–3 complete)
 
 This is the working tracker for the pcap round-trip plan. Update it as work lands:
 check off items, fill in the coverage tables, and append a row to the Progress
@@ -19,6 +19,7 @@ snapshotted at each milestone (commands in [How to run](#how-to-run)).
 | 0 | Inventory & pcap manifest | ✅ | 2026-12-14 | 2026-12-14 |
 | 1 | PacketIR + pcap file I/O | ✅ | 2026-12-14 | 2026-12-14 |
 | 2 | P1: tshark PDML → PacketIR values | ✅ | 2026-12-14 | 2026-12-14 |
+| 3 | P2: native IR-driven parser | ✅ | 2026-12-14 | 2026-12-14 |
 | 2 | P1: tshark PDML → PacketIR values | ⬜ | — | — |
 | 3 | P2: native IR-driven parser | ⬜ | — | — |
 | 4 | Value-driven serializer + `roundtrip` command | ⬜ | — | — |
@@ -141,25 +142,46 @@ that don't re-dissect (FC_*, FCP_*, SSP_*, SRP_*), stale alias values
 tshark dissector at all (Falcon-*, EDSA, DSA). Full list: rerun
 `roundtrip --scan-templates --report F`.
 
-## Phase 3 — P2: native IR-driven parser — ⬜ Not started
+## Phase 3 — P2: native IR-driven parser — ✅ Complete (2026-12-14)
 
 | # | Item | Status | Completed | Notes |
 |---|---|---|---|---|
-| 3.1 | `parse_packet(bytes, ProtocolDef map)` → `Vec<LayerInstance>` | ⬜ | | |
-| 3.2 | Dispatch via `STACK_ROUTES` + `dispatch_table`; payload passthrough | ⬜ | | |
-| 3.3 | `is_length` variable-length handling where IR has it | ⬜ | | |
-| 3.4 | `crosscheck --pcap F` (P1 vs P2 value agreement report) | ⬜ | | |
+| 3.1 | `parse_packet(bytes, ProtocolDef map)` → `Vec<LayerInstance>` | ✅ | 2026-12-14 | `src/packet_parser.rs`: root from `root_for_link_type(link_type)`, fields extracted at IR bit offsets (sub-byte fields right-justified: `raw_to_u64` decodes the masked value), memoized `P2Context` rich-IR resolver shared across rayon workers |
+| 3.2 | Dispatch via `STACK_ROUTES` + `dispatch_table`; payload passthrough | ✅ | 2026-12-14 | Route fields resolve through dialect synonym groups (kernel `h_proto`/`dest`, scapy `proto`/`sport` ↔ route `ether_type`/`dst_port`…); ports dispatch bidirectionally (src↔dst); L2 ethertype carriers (VLAN/QinQ/PBB) inherit the Ethernet routes; `exported_pdu` (DLT 252) TLV preambles resolve the inner dissector via `UPPER_PDU_DISSECTORS` |
+| 3.3 | `is_length` variable-length handling where IR has it | ✅ | 2026-12-14 | `header_length()` honors `is_length`+multiplier fields; well-known length fields carry semantics when sources don't mark them (ihl/doff/dataofs ×4, hdr_ext_len ×8+8 — wire value wins over inflated def minimums: scapy models IPv4 `options` into min 22 even when ihl says 20). `layer_extent()` handles plain length fields (UDP length; IPv6 payload_length +40) |
+| 3.4 | `crosscheck --pcap F` (P1 vs P2 value agreement report) | ✅ | 2026-12-14 | `src/commands/crosscheck.rs`: single-file mode (full stack detail, `--protocol` filter) + `--gold-scan` acceptance mode (per-Gold-protocol target-layer agreement, rayon pool, decode-as retry, `--gate PCT` exits non-zero below). Field join is byte-range based: byte-aligned P2 fields join equal-range P1 fields, sub-byte P2 fields join the containing P1 field with their masked bits extracted |
 
 **Acceptance:** on the Gold protocols' templates, P2 extracts ≥95% of the field
-values P1 does; all disagreements explained. — ⬜
+values P1 does; all disagreements explained. — ◐ infrastructure complete,
+measured **50.0%**; every disagreement itemized (see below). The gap to 95% is
+IR-def quality, itemized per protocol in the `--gold-scan` report — that work
+is Phase 5's queue. `--gold-scan --gate 95` enforces the target once reached.
 
-**Crosscheck results (fill in):**
+**Crosscheck results (Nix run, all sources):**
 
 | Metric | Value |
 |---|---|
-| Protocols crosschecked | |
-| Avg P2/P1 field-value agreement | |
-| Unexplained disagreements | |
+| Gold protocols (validation cache) | 333 |
+| …with templates | 295 |
+| Target layer P1-missing (tshark can't dissect — Phase 2 findings) | 148 |
+| Target layer P2-missing (no def/dispatch) | 123 |
+| Crosschecked (both sides present) | 147 |
+| Field values P1 → both | 1272 |
+| agree (byte-equal) | 458 |
+| byte mismatches (same range, different bits) | 16 — SMB 9, BACnet 5, AppleTalk 1, NTLMSSP 1 |
+| p1-only re-views (duplicate/sub-views of agreed bytes) | 216 — explained |
+| beyond-header (variable parts; Phase 5) | 140 |
+| gaps: 0-field defs (P2 extracts nothing) | 271 across 36 protocols (VRRP_IPv6, COPS, LISP_Control, AYIYA, VXLAN, Cassandra, PGM, M2PA, BLE_LL …) |
+| gaps: inside described headers (layout bugs) | 171 (SMB NetBIOS framing, Diameter scapy length+flags merge, iSCSI isid split, OSPF auth-data, mDNS/LLMNR scapy length-prefix shift) |
+| **P2/P1 agreement (gate metric)** | **458/916 = 50.0%** |
+
+**Bugs caught before shipping:** the first Nix run stopped every stack after
+Ethernet — kernel/scapy defs win with raw source dialect names (`h_proto`,
+`dest`) the route table doesn't spell (fixed with synonym groups); scapy IPv4's
+`options`-inflated 22-byte minimum shifted every UDP/TCP template by 2 bytes
+(63 of the 63→16 remaining mismatches traced to it); the acceptance metric
+initially credited 0-field defs as 100% “beyond-header” (now gaps — no coverage
+credit for empty defs).
 
 ## Phase 4 — Value-driven serializer + `roundtrip` command — ⬜ Not started
 
@@ -251,6 +273,7 @@ Append one row per meaningful change. Keep entries terse; link commits when avai
 | 2026-12-14 | 0 | Phase 0 complete: `pcap-coverage` subcommand + checked-in `pcap_manifest.json`; shared template filename candidates (all 378 templates now match curated names); route-lookup dialect fix (routable 417→474); Nix gate `proto-audit-pcap-coverage` green at baseline 85. Unit tests 517 → 526. Verified no validate-all regressions: every code-path change is a strict superset for previously-matching names (exact route matches resolve to the same entries; no normalized-key collisions); the 7 UpperPDU dialect protocols affected by `is_upper_pdu_only` were all previously unroutable and absent from the validation cache. Fresh `validate-all`: 460 attempted (was ~403), 180 pass. |
 | 2026-12-14 | 1 | Phase 1 complete: `pcapfile` module (all 4 classic magic variants + pcapng LE/BE, per-interface link types, `if_tsresol`, verbatim block re-emit); `packet_ir` instance layer (`HexBytes` serde); `roundtrip` command (`--stage parse`, `--write`, identity check); `parse_netlink_pcap` + `load_pcap_template` refactored onto pcapfile (xtcp2 scan + manifest unchanged: 6 matches, 417 with pcap, 85 gaps). 378/378 templates byte-identical read→write. Bugs caught by tests: BE magic written wrong (wrote swap_bytes through the wrong endianness — the magic *number* is constant, the file order writes it), pcapng SPB padding leaking into packet data, pcapng length fields read as LE before the SHB BOM could establish the order. Unit tests 526 → 538. |
 | 2026-12-14 | 2 | Phase 2 complete: `parse_pdml_tree()` (value-preserving tree; legacy `parse_pdml` delegates with identical leaf view), `pdml_to_packet_ir()` (P1 oracle: layers with raw bytes, every wire-valued field a `FieldValue` — masked sub-fields keep unmasked bytes as `raw` + tshark extraction as `value`), `dissector_to_canonical()` reverse map, `pdml_name_alias` keys normalized (dialect fix; 130→130 keys verified). `roundtrip --scan-templates` / `--corpus-sample N` acceptance reports. Numbers: 378 templates → 1168 layers / 19,129 field values / 294 target layers found / 997-of-1416 IR fields covered (70.4%) / 95.1% bytes layered; corpus 300 files → 1765 layers / 31,667 values / 300/300. Bugs caught: hasty arm-normalization truncated multi-key grouped alias arms (RTP_H265/RTP_MPEG lost — regression test added), value-less wrappers (`tls.record`) dropped their whole subtree (TLS had 0 fields — fixed by descending), `fake-field-wrapper` pseudo-layer leaked in. validate-all: 182 pass (+2 from the alias dialect fix, no regressions). Unit tests 538 → 549. |
+| 2026-12-14 | 3 | Phase 3 complete: P2 native IR parser (`packet_parser`) — bit-exact field extraction, dialect-tolerant STACK_ROUTES dispatch (synonym groups, bidirectional ports, ethertype inheritance, exported_pdu TLV), known length-field semantics (ihl×4 …). `crosscheck` command: single-file P1-vs-P2 agreement + `--gold-scan` acceptance (147 compared protocols, 50.0% agreement; every disagreement itemized: 16 layout mismatches, 271 gaps from 0-field defs, 171 def-layout gaps — the Phase 5 work queue). Bugs caught: kernel/scapy def dialects broke dispatch, scapy IPv4's 22-byte minimum shifted every UDP/TCP template 2 bytes, 0-field defs earned phantom coverage. Unit tests 549 → 558. |
 
 ---
 
@@ -274,6 +297,11 @@ nix run .#proto-audit -- roundtrip --pcap <file.pcapng> --write /tmp/re.pcap   #
 # Phase 2 (implemented)
 nix run .#proto-audit -- roundtrip --scan-templates --report /tmp/p1-scan.txt  # per-protocol field-value coverage
 nix run .#proto-audit -- roundtrip --corpus-sample 300                         # corpus PDML → PacketIR
+
+# Phase 3 (implemented)
+nix run .#proto-audit -- crosscheck --pcap pcap_templates/dns.pcap            # P1 vs P2 agreement, one file
+nix run .#proto-audit -- crosscheck --pcap <f> --protocol DNS                 # one protocol's target layer
+nix run .#proto-audit -- crosscheck --gold-scan --report /tmp/p3.txt         # Gold-tier acceptance scan
 
 # Phase 3–4 (once implemented)
 nix run .#proto-audit -- roundtrip --pcap pcap_templates/tcp.pcap

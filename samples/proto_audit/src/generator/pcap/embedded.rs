@@ -75,7 +75,9 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("dst_port", 16, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("seq", 32, 32, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("ack", 64, 32, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("data_offset", 96, 4, FieldType::Uint).with_default_value("5"),
+                    FieldDef::new("data_offset", 96, 4, FieldType::Uint)
+                        .with_length(Some(4))
+                        .with_default_value("5"),
                     FieldDef::new("reserved", 100, 3, FieldType::Pad),
                     FieldDef::new("flags", 103, 9, FieldType::Flags),
                     FieldDef::new("window", 112, 16, FieldType::Uint).with_endian(Endian::Big),
@@ -525,6 +527,32 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_endian(Endian::Big)
                         .with_default_value("281474976710655"), // 0xFFFFFFFFFFFF
                 ]),
+        ),
+        // ── VLAN (802.1Q, 32 bits: TCI + inner ethertype) ──
+        "VLAN" => Some(
+            ProtocolDef::new("VLAN", 32)
+                .with_fields(vec![
+                    FieldDef::new("priority", 0, 3, FieldType::Uint),
+                    FieldDef::new("dei", 3, 1, FieldType::Uint),
+                    FieldDef::new("vid", 4, 12, FieldType::Uint),
+                    FieldDef::new("ether_type", 16, 16, FieldType::Enum)
+                        .with_endian(Endian::Big)
+                        .with_dispatch(),
+                ])
+                .with_dispatch_field("ether_type"),
+        ),
+        // ── QinQ (802.1ad, same layout as VLAN) ──
+        "QinQ" => Some(
+            ProtocolDef::new("QinQ", 32)
+                .with_fields(vec![
+                    FieldDef::new("priority", 0, 3, FieldType::Uint),
+                    FieldDef::new("dei", 3, 1, FieldType::Uint),
+                    FieldDef::new("vid", 4, 12, FieldType::Uint),
+                    FieldDef::new("ether_type", 16, 16, FieldType::Enum)
+                        .with_endian(Endian::Big)
+                        .with_dispatch(),
+                ])
+                .with_dispatch_field("ether_type"),
         ),
         // ── PBB (Provider Backbone Bridging I-TAG, 32 bits) ──
         "PBB" => Some(

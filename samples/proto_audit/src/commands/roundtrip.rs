@@ -256,7 +256,7 @@ struct ScanSummary {
 
 /// Directory candidates for `pcap_templates/` (env var first, then repo
 /// locations) — mirrors `pcap_coverage`.
-fn template_dirs() -> Vec<PathBuf> {
+pub(crate) fn template_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Ok(d) = std::env::var("PROTO_AUDIT_PCAP_TEMPLATES") {
         dirs.push(PathBuf::from(d));
@@ -621,7 +621,7 @@ fn tree_contains(tree: &[Vec<extractors::tshark::PdmlProtoNode>], canonical: &st
 }
 
 /// tshark dissector names under which the canonical protocol's layer appears.
-fn dissector_names_for(canonical: &str) -> Vec<&'static str> {
+pub(crate) fn dissector_names_for(canonical: &str) -> Vec<&'static str> {
     let mut names = Vec::new();
     if let Some(pn) = name_mapping::find_by_canonical(canonical) {
         if let Some(t) = pn.tshark {

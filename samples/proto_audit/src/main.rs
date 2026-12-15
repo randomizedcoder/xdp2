@@ -13,6 +13,7 @@ mod ir;
 mod name_mapping;
 mod netlink;
 mod packet_ir;
+pub mod packet_parser;
 mod pcapfile;
 mod report;
 mod type_mapping;
@@ -222,6 +223,23 @@ fn main() -> Result<()> {
             scan_templates,
             corpus_sample.unwrap_or(0),
             report.as_deref(),
+            &paths,
+        ),
+
+        Commands::Crosscheck {
+            protocol,
+            gold_scan,
+            gate,
+            report,
+            json,
+            paths,
+        } => cmd_crosscheck(
+            paths.pcap.as_deref(),
+            protocol.as_deref(),
+            gold_scan,
+            gate,
+            report.as_deref(),
+            json,
             &paths,
         ),
     }

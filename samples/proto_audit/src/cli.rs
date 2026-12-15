@@ -723,4 +723,33 @@ pub(crate) enum Commands {
         #[clap(flatten)]
         paths: SourcePaths,
     },
+
+    /// Cross-check the tshark oracle (P1) against the native IR parser (P2)
+    /// on a capture, or measure the Phase 3 acceptance gate over every
+    /// Gold-tier protocol's template (--gold-scan)
+    Crosscheck {
+        /// Restrict the report to one protocol's layer
+        #[arg(long)]
+        protocol: Option<String>,
+
+        /// Phase 3 acceptance: scan every Gold-tier protocol's template and
+        /// measure target-layer field-value agreement
+        #[arg(long)]
+        gold_scan: bool,
+
+        /// Minimum aggregate P2 coverage for --gold-scan to pass (percent)
+        #[arg(long, default_value = "95.0")]
+        gate: f64,
+
+        /// Write the report to this path (a .json sibling is written too)
+        #[arg(long)]
+        report: Option<PathBuf>,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+
+        #[clap(flatten)]
+        paths: SourcePaths,
+    },
 }

@@ -47,6 +47,39 @@ pub fn is_root(name: &str) -> bool {
     LINK_ROOTS.iter().any(|(root, _)| route_key(root) == key)
 }
 
+/// First link-layer root protocol registered for a PCAP Data Link Type
+/// (DLT 1 → "Ethernet", which shadows Ethernet_802_3 in declaration order).
+/// Returns None for link types with no registered root protocol.
+pub fn root_for_link_type(dlt: u32) -> Option<&'static str> {
+    LINK_ROOTS
+        .iter()
+        .find(|(_, d)| *d == dlt)
+        .map(|(root, _)| *root)
+}
+
+/// The stack routing table: (child, parent, parent_dispatch_field,
+/// dispatch_value). P2 (`packet_parser`) walks packets by these routes; the
+/// generator builds stacks with them.
+pub fn stack_routes() -> &'static [(&'static str, &'static str, &'static str, u64)] {
+    STACK_ROUTES
+}
+
+/// Wireshark Upper PDU dissector table (canonical → exported_pdu dissector
+/// name), used by P2 to resolve the inner protocol of DLT_WIRESHARK_UPPER_PDU
+/// captures.
+pub fn upper_pdu_dissectors() -> &'static [(&'static str, &'static str)] {
+    UPPER_PDU_DISSECTORS
+}
+
+/// Canonical protocol whose exported_pdu dissector name matches (first
+/// declaration wins for dissectors shared by a protocol family).
+pub fn canonical_for_upper_pdu(dissector: &str) -> Option<&'static str> {
+    UPPER_PDU_DISSECTORS
+        .iter()
+        .find(|(_, d)| *d == dissector)
+        .map(|(canonical, _)| *canonical)
+}
+
 /// Get the PCAP Data Link Type for a root protocol.
 fn dlt_for_root(name: &str) -> u32 {
     let key = route_key(name);

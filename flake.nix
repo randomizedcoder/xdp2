@@ -138,6 +138,7 @@
             export PROTO_AUDIT_PYTHON="''${PROTO_AUDIT_PYTHON:-${protoAuditSources.scapyPython}/bin/python3}"
             export PROTO_AUDIT_TSHARK_BIN="''${PROTO_AUDIT_TSHARK_BIN:-${protoAuditSources.tshark}/bin/tshark}"
             export PROTO_AUDIT_PCAP="''${PROTO_AUDIT_PCAP:-${test-pcap}/combo.pcap}"
+            export PROTO_AUDIT_VALIDATION_CACHE="''${PROTO_AUDIT_VALIDATION_CACHE:-${./samples/proto_audit/validation_cache.json}}"
             export PROTO_AUDIT_ETHERPARSE_SRC="''${PROTO_AUDIT_ETHERPARSE_SRC:-${protoAuditSources.etherparseSrc}}"
             export PROTO_AUDIT_LIBPCAP_SRC="''${PROTO_AUDIT_LIBPCAP_SRC:-${protoAuditSources.libpcapSrc}}"
             export PROTO_AUDIT_TSHARK_REGISTRY="''${PROTO_AUDIT_TSHARK_REGISTRY:-${protoAuditSources.tsharkRegistry}/tshark_registry.json}"
@@ -440,6 +441,34 @@
         #     Userspace libflowdis A/B. Requires two xdp2 closures
         #     pre-built and nix-copy-closure'd to HOST.
         series3-traffic-ab = import ./nix/series3-traffic-ab.nix {
+          inherit pkgs;
+        };
+        # iperf2 latency A/B (jitter + one-way delay). iperf2 reports
+        # per-packet latency iperf3 does not — the track where a small
+        # latency win from the cheaper dissector is made visible.
+        #   nix run .#series3-latency-ab -- GEN DUT DUT_V4 DUT_V6 [N]
+        series3-latency-ab = import ./nix/series3-latency-ab.nix {
+          inherit pkgs;
+        };
+        # "Freed CPU -> more simultaneous streams": sweep iperf3 -P and
+        # record aggregate throughput + receiver softirq CPU at each
+        # stream count, A/B on the gate. The cloud cost-per-vCPU story.
+        #   nix run .#series3-stream-scaling-ab -- GEN DUT DUT_V4
+        series3-stream-scaling-ab = import ./nix/series3-stream-scaling-ab.nix {
+          inherit pkgs;
+        };
+        # T2 direct evidence: flow_dissector cycle share in the LIVE RX
+        # softirq (perf record system-wide during a UDP blast), gate
+        # off vs on — the on-real-traffic analogue of the ns/pkt bench.
+        #   nix run .#series3-perf-annotate-live -- GEN DUT DUT_V4
+        series3-perf-annotate-live = import ./nix/series3-perf-annotate-live.nix {
+          inherit pkgs;
+        };
+        # T6: dual-link CPU-bound aggregate throughput. Both back-to-back
+        # ports driven at once so the receiver saturates and the fast
+        # path's freed CPU shows up as higher aggregate Gbps.
+        #   nix run .#series3-dual-link-ab -- GEN DUT DUT_A_V4 DUT_B_V4
+        series3-dual-link-ab = import ./nix/series3-dual-link-ab.nix {
           inherit pkgs;
         };
         series3-microbench = import ./nix/series3-microbench.nix {
@@ -1391,6 +1420,20 @@
           # (microbench) and
           # perf-results/2026-06-09-series3-cross-uarch/ (traffic A/B).
           inherit series3-traffic-ab;
+          # Willem-revalidation tracks (2026-08): real eth+IP+TCP/UDP
+          # evidence — latency, freed-CPU stream scaling, and live
+          # dissector cycle share. Usage:
+          #   SYSCTL_PATH=net.flow_dissector.eth_ip \
+          #     nix run .#series3-latency-ab -- hp2 hp5 10.10.0.5 fd10:10:0::5 5
+          #   nix run .#series3-stream-scaling-ab -- hp2 hp5 10.10.0.5
+          #   nix run .#series3-perf-annotate-live -- hp2 hp5 10.10.0.5
+          inherit series3-latency-ab;
+          inherit series3-stream-scaling-ab;
+          inherit series3-perf-annotate-live;
+          # T6 dual-link CPU-bound aggregate throughput. Usage:
+          #   SYSCTL_PATH=net.flow_dissector.eth_ip \
+          #     nix run .#series3-dual-link-ab -- hp2 hp5 10.10.0.5 10.10.1.5
+          inherit series3-dual-link-ab;
           inherit series3-microbench;
           inherit series3-pcap-microbench;
           inherit series3-soak;

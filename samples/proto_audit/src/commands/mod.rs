@@ -1,5 +1,6 @@
 mod extract;
 mod generate;
+mod crosscheck;
 mod helpers;
 mod metadata;
 mod pcap_coverage;
@@ -8,6 +9,7 @@ mod reporting;
 mod roundtrip;
 mod validate;
 
+pub(crate) use crosscheck::*;
 pub(crate) use extract::*;
 pub(crate) use generate::*;
 pub(super) use helpers::*;
