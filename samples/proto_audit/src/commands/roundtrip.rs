@@ -57,6 +57,9 @@ pub(crate) fn cmd_roundtrip(
     pcap: Option<&Path>,
     stage: &str,
     proto: Option<&str>,
+    synthesize_fixtures: bool,
+    output: &Path,
+    dry_run: bool,
     tier: &str,
     gate: f64,
     min_byte_exact: usize,
@@ -68,6 +71,13 @@ pub(crate) fn cmd_roundtrip(
     report: Option<&Path>,
     paths: &SourcePaths,
 ) -> Result<()> {
+    // Phase 5.3: regenerate stub templates with def-driven payloads
+    if synthesize_fixtures {
+        return crate::commands::roundtrip_scan::synthesize_fixtures_mode(
+            output, dry_run, paths,
+        );
+    }
+
     // --proto (single name or all) is the Phase 4 value-driven round trip:
     // pcap → P2 PacketIR → preserve-mode serialize → byte-exact comparison
     // with per-protocol tier assignment. Wins over every other mode.
@@ -247,7 +257,7 @@ fn serialize_stage_single(
     json_output: bool,
     paths: &SourcePaths,
 ) -> Result<()> {
-    let fv = crate::commands::roundtrip_scan::roundtrip_file(pcap, paths)?;
+    let fv = crate::commands::roundtrip_scan::roundtrip_file(pcap, paths, None)?;
 
     if let Some(path) = write {
         // Rebuild the pcap with each record's re-serialized bytes

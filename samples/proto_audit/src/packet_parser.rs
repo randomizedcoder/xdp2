@@ -28,7 +28,7 @@ use crate::packet_ir::{FieldValue, HexBytes, LayerInstance};
 /// context or share one via `&P2Context` (interior mutability).
 pub struct P2Context<'a> {
     paths: &'a crate::SourcePaths,
-    cache: Mutex<HashMap<String, Option<ProtocolDef>>>,
+    cache: Mutex<HashMap<String, Vec<ProtocolDef>>>,
 }
 
 impl<'a> P2Context<'a> {
@@ -39,19 +39,22 @@ impl<'a> P2Context<'a> {
         }
     }
 
-    /// Rich IR def for a canonical protocol (memoized; None when no source
-    /// can build it).
-    pub fn def_for(&self, canonical: &str) -> Option<ProtocolDef> {
+    /// Ranked IR defs for a canonical protocol (memoized): most fields
+    /// first, ties by source priority. Empty when no source can build it.
+    pub fn def_candidates(&self, canonical: &str) -> Vec<ProtocolDef> {
         let key = crate::generator::route_key(canonical);
         if let Some(hit) = self.cache.lock().unwrap().get(&key) {
             return hit.clone();
         }
-        let def = crate::commands::build_rich_ir(canonical, self.paths).ok();
-        self.cache
-            .lock()
-            .unwrap()
-            .insert(key, def.clone());
-        def
+        let cands = crate::commands::build_rich_ir_candidates(canonical, self.paths);
+        self.cache.lock().unwrap().insert(key, cands.clone());
+        cands
+    }
+
+    /// Best rich IR def for a canonical protocol (the head of the ranked
+    /// candidate list; None when no source can build it).
+    pub fn def_for(&self, canonical: &str) -> Option<ProtocolDef> {
+        self.def_candidates(canonical).into_iter().next()
     }
 }
 
@@ -62,9 +65,16 @@ const MAX_DEPTH: usize = 32;
 /// padded to 4 bytes) followed by TLVs until the 4-byte end marker
 /// (tag 0, length 0). Returns the UpperPDU layer, the preamble length, and
 /// the inner protocol named by the dissector TLV.
-fn parse_upper_pdu(data: &[u8], offset: usize) -> Option<(LayerInstance, usize, String)> {
+fn parse_upper_pdu(
+    data: &[u8],
+    offset: usize,
+    target: Option<&str>,
+) -> Option<(LayerInstance, usize, String)> {
     let (preamble_len, dissector) = upper_pdu_parts(data, offset)?;
-    let canonical = crate::generator::canonical_for_upper_pdu(&dissector)?;
+    let canonical = match target {
+        Some(t) => t.to_string(),
+        None => crate::generator::canonical_for_upper_pdu(&dissector)?.to_string(),
+    };
     let layer = LayerInstance {
         protocol: "UpperPDU".to_string(),
         dissector: Some(dissector),
@@ -77,8 +87,10 @@ fn parse_upper_pdu(data: &[u8], offset: usize) -> Option<(LayerInstance, usize, 
 }
 
 /// (preamble length incl. end marker, dissector name) of one exported_pdu
-/// record starting at `offset`.
-fn upper_pdu_parts(data: &[u8], offset: usize) -> Option<(usize, String)> {
+/// record starting at `offset`. TLVs are unpadded — Wireshark's exported_pdu
+/// reader hands the inner dissector everything after the end marker, so a
+/// padded name TLV would leak pad bytes into the inner payload.
+pub fn upper_pdu_parts(data: &[u8], offset: usize) -> Option<(usize, String)> {
     let mut pos = offset;
     let mut dissector: Option<String> = None;
     for _ in 0..16 {
@@ -98,7 +110,7 @@ fn upper_pdu_parts(data: &[u8], offset: usize) -> Option<(usize, String)> {
             let bytes = &data[pos..pos + len];
             dissector = Some(String::from_utf8_lossy(bytes).trim_end_matches('\0').to_string());
         }
-        pos += (len + 3) & !3;
+        pos += len;
     }
     None
 }
@@ -106,6 +118,20 @@ fn upper_pdu_parts(data: &[u8], offset: usize) -> Option<(usize, String)> {
 /// Parse one packet's bytes into protocol layers, starting from the link-type
 /// root. Bytes not covered by any layer are left to the caller (payload).
 pub fn parse_packet(data: &[u8], link_type: u32, ctx: &P2Context) -> Vec<LayerInstance> {
+    parse_packet_as(data, link_type, ctx, None)
+}
+
+/// Parse with an optional target-protocol hint (decode-as semantics): after
+/// an exported_pdu preamble, the hint names the inner protocol directly —
+/// the dissector table is only consulted without one. The roundtrip scan
+/// knows each template's protocol; generic dissectors ("fc.els" covers eight
+/// ELS messages) cannot pick the right one from the preamble alone.
+pub fn parse_packet_as(
+    data: &[u8],
+    link_type: u32,
+    ctx: &P2Context,
+    target: Option<&str>,
+) -> Vec<LayerInstance> {
     let Some(root) = crate::generator::root_for_link_type(link_type) else {
         return Vec::new();
     };
@@ -113,14 +139,12 @@ pub fn parse_packet(data: &[u8], link_type: u32, ctx: &P2Context) -> Vec<LayerIn
     let mut offset = 0usize;
     let mut proto = root.to_string();
     for _ in 0..MAX_DEPTH {
-        let Some(def) = ctx.def_for(&proto) else {
-            break;
-        };
         // exported_pdu (DLT_WIRESHARK_UPPER_PDU): a TLV preamble naming the
-        // inner dissector, then the payload — no IR def describes it, so the
-        // parser resolves the inner protocol from the dissector table
+        // inner dissector, then the payload — no IR def describes the
+        // preamble, so this arm runs before the def lookup and resolves the
+        // inner protocol from the dissector table (or the decode-as target)
         if proto == "UpperPDU" {
-            let Some((layer, preamble_len, inner)) = parse_upper_pdu(data, offset) else {
+            let Some((layer, preamble_len, inner)) = parse_upper_pdu(data, offset, target) else {
                 break;
             };
             layers.push(layer);
@@ -131,6 +155,24 @@ pub fn parse_packet(data: &[u8], link_type: u32, ctx: &P2Context) -> Vec<LayerIn
             proto = inner;
             continue;
         }
+        // Fits-aware def choice: try the ranked candidates until one's
+        // minimum header fits the available bytes (etherparse's FC header
+        // carries 13 fields but a 28-byte minimum — real FC frames are 24)
+        let mut def = None;
+        for cand in ctx.def_candidates(&proto) {
+            let min_len = (cand.min_header_bits as usize + 7) / 8;
+            if min_len > 0 && data.len().saturating_sub(offset) >= min_len {
+                def = Some(cand);
+                break;
+            }
+        }
+        let Some(def) = def else {
+            if std::env::var("P2_DEBUG").is_ok() {
+                eprintln!("[p2] no fitting def for {} at offset {} (avail {})",
+                    proto, offset, data.len().saturating_sub(offset));
+            }
+            break;
+        };
         let Some(mut parsed) = parse_layer(data, offset, &def) else {
             break;
         };
@@ -172,6 +214,9 @@ fn parse_layer(data: &[u8], offset: usize, def: &ProtocolDef) -> Option<ParsedLa
     let min_len = (def.min_header_bits as usize + 7) / 8;
     let avail = data.len().saturating_sub(offset);
     if avail < min_len || min_len == 0 {
+        if std::env::var("P2_DEBUG").is_ok() {
+            eprintln!("[p2] parse_layer {} rejected: avail {} < min {}", def.name, avail, min_len);
+        }
         return None;
     }
     let layer = &data[offset..];

@@ -503,6 +503,58 @@ pub(crate) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::Prot
     Ok(def)
 }
 
+/// All source defs for a protocol, ranked: most fields first, ties broken by
+/// source priority (kernel > xdp2_headers > …). Includes embedded and 0-field
+/// fallbacks last — even a field-less def gives the native parser (P2) a
+/// layer to anchor on (plan §3.2: exported_pdu targets with no def fields).
+///
+/// The native parser tries candidates in order until one's minimum header
+/// fits the available bytes: etherparse's FC header (13 fields, min 28) is
+/// richer than kernel's (12 fields, min 24), but a real FC frame is 24 bytes
+/// — the fits-aware walk picks the def that matches the wire.
+pub(crate) fn build_rich_ir_candidates(proto: &str, paths: &SourcePaths) -> Vec<ir::ProtocolDef> {
+    let source_priority = [
+        "kernel", "xdp2_headers", "ue_spec", "xtcp2", "omi", "scapy", "tshark", "etherparse",
+    ];
+    let mut cands: Vec<(usize, ir::ProtocolDef)> = Vec::new();
+    for (i, source) in source_priority.iter().enumerate() {
+        if let Some(def) = try_extract(source, proto, paths) {
+            cands.push((i, def));
+        }
+    }
+    // Embedded defs only when no source produced fields (same rule as
+    // build_rich_ir, so the candidate order never contradicts it)
+    if !cands.iter().any(|(_, d)| !d.fields.is_empty()) {
+        if let Some(mut edef) = crate::generator::pcap::embedded_proto(proto) {
+            if !edef.fields.is_empty() {
+                edef.generation_source = Some("embedded".to_string());
+                cands.push((source_priority.len(), edef));
+            }
+        }
+    }
+    // Name-mapping fallback last (0 fields, but its minimum header still
+    // anchors a layer — same rule build_rich_ir applies)
+    if let Some(names) = name_mapping::find_by_canonical(proto) {
+        let mut def = ir::ProtocolDef::new(names.canonical, names.min_header_bytes * 8);
+        if names.variable_length {
+            def = def.with_variable_length();
+        }
+        cands.push((source_priority.len() + 1, def));
+    }
+    cands.sort_by(|a, b| {
+        b.1.fields
+            .len()
+            .cmp(&a.1.fields.len())
+            .then(a.0.cmp(&b.0))
+    });
+    cands.into_iter().map(|(_, mut d)| {
+        if let Some(names) = name_mapping::find_by_canonical(proto) {
+            inject_standards_metadata(&mut d, &names);
+        }
+        d
+    }).collect()
+}
+
 /// Build a rich IR for a discovered (non-curated) protocol.
 /// Priority: scapy batch → tshark PDML batch → tshark registry → per-protocol fallback.
 pub(super) fn build_rich_ir_discovered(

@@ -37,7 +37,7 @@ struct SourceStatus {
 
 /// PCAP coverage of a single protocol across all sources.
 #[derive(Serialize, Default)]
-struct ProtocolCoverage {
+pub(crate) struct ProtocolCoverage {
     /// Canonical name
     canonical: String,
     /// Has a PCAP generation path (STACK_ROUTES entry or link-layer root)
@@ -66,7 +66,7 @@ impl ProtocolCoverage {
 pub(crate) struct PcapManifest {
     sources: BTreeMap<String, SourceStatus>,
     summary: ManifestSummary,
-    protocols: BTreeMap<String, ProtocolCoverage>,
+    pub(crate) protocols: BTreeMap<String, ProtocolCoverage>,
 }
 
 #[derive(Serialize)]

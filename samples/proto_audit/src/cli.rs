@@ -707,6 +707,20 @@ pub(crate) enum Commands {
         #[arg(long)]
         proto: Option<String>,
 
+        /// Phase 5.3: regenerate preamble-only exported_pdu stub templates
+        /// with def-driven payload fixtures into --output (default
+        /// pcap_templates/). Never touches files a def can already parse
+        #[arg(long)]
+        synthesize_fixtures: bool,
+
+        /// Output directory for --synthesize-fixtures
+        #[arg(long, default_value = "pcap_templates")]
+        output: PathBuf,
+
+        /// Report what --synthesize-fixtures would do without writing
+        #[arg(long)]
+        dry_run: bool,
+
         /// Tier filter for --proto all (curated|gold|silver|discovered)
         #[arg(long, default_value = "curated")]
         tier: String,

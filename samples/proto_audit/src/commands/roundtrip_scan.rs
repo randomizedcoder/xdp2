@@ -111,12 +111,15 @@ fn default_true() -> bool {
 }
 
 /// Round trip one record: parse (P2) → serialize (preserve) → compare.
+/// `target` names the file's protocol for exported_pdu templates whose
+/// dissector is generic (decode-as semantics; None = pure stack walk).
 pub(crate) fn roundtrip_record(
     data: &[u8],
     link_type: u32,
     ctx: &P2Context,
+    target: Option<&str>,
 ) -> (RecordVerdict, Vec<u8>) {
-    let layers = packet_parser::parse_packet(data, link_type, ctx);
+    let layers = packet_parser::parse_packet_as(data, link_type, ctx, target);
     let field_values: usize = layers.iter().map(|l| l.fields.len()).sum();
     let payload_start = layers
         .last()
@@ -151,8 +154,17 @@ pub(crate) fn roundtrip_record(
     let (verdict, emitted) =
         match packet_parser::serialize_packet_preserve(&layers, payload, data.len()) {
             Ok(emitted) => {
-                let layers2 = packet_parser::parse_packet(&emitted, link_type, ctx);
+                let layers2 = packet_parser::parse_packet_as(&emitted, link_type, ctx, target);
                 let tier = tier_of(&emitted, &layers2);
+                // No described fields anywhere: a byte-equal emission is a
+                // byte copy by construction, not a round trip (plan §3.5).
+                // The file-level check keeps the aggregate honest; this
+                // keeps the record verdict honest too.
+                let tier = if field_values == 0 && tier == RoundtripTier::ByteExact {
+                    RoundtripTier::Passthrough
+                } else {
+                    tier
+                };
                 let first_diff = if tier == RoundtripTier::ByteExact {
                     None
                 } else {
@@ -245,7 +257,11 @@ fn hex_window(a: &[u8], b: &[u8], at: usize) -> String {
 }
 
 /// Round trip every record of a pcap file; assign the file tier.
-pub(crate) fn roundtrip_file(pcap: &Path, paths: &SourcePaths) -> Result<FileVerdict> {
+pub(crate) fn roundtrip_file(
+    pcap: &Path,
+    paths: &SourcePaths,
+    target: Option<&str>,
+) -> Result<FileVerdict> {
     let bytes = std::fs::read(pcap)
         .with_context(|| format!("reading {}", pcap.display()))?;
     let parsed = pcapfile::read_pcap(&bytes)
@@ -262,12 +278,14 @@ pub(crate) fn roundtrip_file(pcap: &Path, paths: &SourcePaths) -> Result<FileVer
     let mut any_fields = false;
 
     for (i, rec) in parsed.packets.iter().enumerate() {
-        let (mut v, _) = roundtrip_record(&rec.data, link_type, &ctx);
+        let (mut v, _) = roundtrip_record(&rec.data, link_type, &ctx, target);
         v.record = i;
         match v.tier {
             RoundtripTier::ByteExact => byte_exact += 1,
             RoundtripTier::FieldExact => field_exact += 1,
-            _ => failed += 1,
+            RoundtripTier::Fail => failed += 1,
+            // Passthrough: a byte copy, neither a round trip nor a failure
+            RoundtripTier::Passthrough => {}
         }
         field_values += v.field_values;
         any_fields |= v.field_values > 0;
@@ -317,6 +335,161 @@ pub(crate) fn enforce_target_layer(mut fv: FileVerdict, canonical: &str) -> File
     fv
 }
 
+/// Field overrides for synthesized fixtures: a zero-packed header can carry
+/// an invalid command/magic byte that makes the real dissector (the P1
+/// oracle) bail — tshark's fcels rejects ELS command 0x00, so a FLOGI
+/// fixture that never dissects would score as an oracle gap. Values are
+/// per FC-LS (command codes). Fields come from the kernel defs (`compare
+/// --proto`); the generic CT header dissects with revision 0.
+const SYNTH_FIELD_OVERRIDES: &[(&str, &str, u64)] = &[
+    ("FC_ELS_FLOGI", "fl_cmd", 0x04), // ELS_FLOGI
+    ("FC_ELS_LOGO", "fl_cmd", 0x05), // ELS_LOGO
+    ("FC_ELS_PRLI", "prli_cmd", 0x20), // ELS_PRLI
+    ("FC_ELS_ADISC", "adisc_cmd", 0x52), // ELS_ADISC
+    ("FC_ELS_RSCN", "rscn_cmd", 0x61), // ELS_RSCN
+    ("FC_ELS_SCR", "scr_cmd", 0x62), // ELS_SCR
+    ("FC_ELS_LS_ACC", "la_cmd", 0x02), // LS_ACC
+    ("FC_ELS_LS_RJT", "er_cmd", 0x01), // LS_RJT
+];
+
+/// Plan §5.3/§5.4: regenerate exported_pdu stub templates with def-driven
+/// payload fixtures.
+///
+/// The 44 storage-family templates committed in April 2026 carry only the
+/// exported_pdu preamble (dissector name TLV + end marker) — zero protocol
+/// bytes, so no def can parse them and the round trip never exercises the
+/// target. This rebuilds each stub as preamble + `serialize_header(def)`:
+/// the generator's own default packing of the richest IR def, frozen as a
+/// checked-in fixture. Real captures are never touched: a file is only
+/// regenerated when NO candidate def fits the bytes it has.
+pub(crate) fn synthesize_fixtures_mode(
+    output: &Path,
+    dry_run: bool,
+    paths: &SourcePaths,
+) -> Result<()> {
+    let manifest = crate::commands::build_pcap_manifest(paths);
+    let ctx = P2Context::new(paths);
+    let mut replaced = 0usize;
+    let mut kept = 0usize;
+
+    for (canonical, cov) in &manifest.protocols {
+        let Some(path) = crate::commands::roundtrip_pcap_for(&manifest, canonical, paths) else {
+            continue;
+        };
+        let Ok(bytes) = std::fs::read(&path) else { continue };
+        let Ok(parsed) = pcapfile::read_pcap(&bytes) else { continue };
+        if parsed.packets.is_empty() || parsed.link_type() != 252 {
+            continue; // not an exported_pdu template
+        }
+
+        // Dissector name: UPPER_PDU_DISSECTORS is the source of truth when it
+        // names one (canonical match), else the stub's own preamble (labels
+        // for protocols tshark cannot dissect stay as-authored)
+        let Some((_, preserved)) = packet_parser::upper_pdu_parts(&parsed.packets[0].data, 0)
+        else {
+            continue; // not a preamble-style template
+        };
+        let key = crate::generator::route_key(canonical);
+        let dissector = crate::generator::pcap::upper_pdu_dissectors()
+            .iter()
+            .find(|(p, _)| crate::generator::route_key(p) == key)
+            .map(|(_, d)| d.to_string())
+            .unwrap_or(preserved);
+
+        // Stub test: no candidate def fits any record's payload — the file
+        // cannot exercise the protocol as-is
+        let cands = ctx.def_candidates(canonical);
+        if cands.is_empty() {
+            continue;
+        }
+        let fits = |rec: &pcapfile::PacketRecord| -> bool {
+            let Some((preamble_len, _)) = packet_parser::upper_pdu_parts(&rec.data, 0) else {
+                return true; // not preamble-shaped: treat as real capture
+            };
+            let payload = rec.data.len() - preamble_len;
+            cands.iter().any(|d| {
+                let min_len = (d.min_header_bits as usize + 7) / 8;
+                min_len > 0 && payload >= min_len
+            })
+        };
+        if parsed.packets.iter().any(fits) {
+            continue; // a def parses some record: keep the real capture
+        }
+
+        // Payload from the richest def that fits its own header (the parse
+        // walk picks the same one)
+        let Some(def) = cands
+            .iter()
+            .find(|d| d.min_header_bits > 0 && d.fields.len() > 0)
+            .or_else(|| cands.iter().find(|d| d.min_header_bits > 0))
+        else {
+            continue; // nothing to synthesize from
+        };
+        let mut overrides = std::collections::BTreeMap::new();
+        for (p, field, value) in SYNTH_FIELD_OVERRIDES {
+            if crate::generator::route_key(p) == key
+                && def.fields.iter().any(|f| f.name == *field)
+            {
+                overrides.insert(field.to_string(), *value);
+            }
+        }
+        let payload = crate::generator::pcap::serialize_header(def, &overrides);
+        let packet = crate::generator::pcap::upper_pdu_preamble(&dissector);
+        let total_len = packet.len() + payload.len();
+        let mut pkt = packet;
+        pkt.extend_from_slice(&payload);
+
+        let file = pcapfile::PcapFile {
+            format: pcapfile::FileFormat::Pcap,
+            byte_order: pcapfile::ByteOrder::Little,
+            precision: pcapfile::TimestampPrecision::Micro,
+            global_header: Some(pcapfile::PcapGlobalHeader {
+                version_major: 2,
+                version_minor: 4,
+                thiszone: 0,
+                sigfigs: 0,
+                snaplen: 65535,
+                link_type: 252,
+            }),
+            link_types: vec![252],
+            tsresol: vec![],
+            packets: vec![pcapfile::PacketRecord {
+                ts_sec: 0,
+                ts_frac: 0,
+                incl_len: total_len as u32,
+                orig_len: total_len as u32,
+                data: pkt,
+                truncated: false,
+                interface: 0,
+                precision: pcapfile::TimestampPrecision::Micro,
+            }],
+            blocks: vec![],
+            trailing: vec![],
+        };
+        let out_bytes = pcapfile::write_pcap(&file);
+        let dest = output.join(
+            path.file_name()
+                .context("template basename")?,
+        );
+        if dry_run {
+            println!("  would regenerate {} ({} payload bytes)", dest.display(), payload.len());
+        } else {
+            std::fs::write(&dest, &out_bytes)
+                .with_context(|| format!("writing {}", dest.display()))?;
+        }
+        replaced += 1;
+        let _ = &mut kept;
+    }
+
+    println!(
+        "synthesize-fixtures: {} stub templates {} (output: {})",
+        replaced,
+        if dry_run { "would be regenerated" } else { "regenerated" },
+        output.display()
+    );
+    Ok(())
+}
+
 /// Cache entry (mirrors validation_cache.json's shape).
 #[derive(Debug, Clone, Serialize)]
 pub struct RoundtripCacheEntry {
@@ -360,7 +533,8 @@ pub(crate) fn serialize_scan_mode(
     if proto != "all" {
         let pcap = crate::commands::roundtrip_pcap_for(&manifest, proto, paths)
             .with_context(|| format!("no round-trippable pcap found for {}", proto))?;
-        let fv = roundtrip_file(&pcap, paths)?;
+        let fv = roundtrip_file(&pcap, paths, Some(proto))?;
+        let fv = enforce_target_layer(fv, proto);
         let text = render_single(proto, &fv);
         emit(&text, &serde_json::to_value(&fv)?, report, json_output)?;
         return Ok(());
@@ -399,7 +573,7 @@ pub(crate) fn serialize_scan_mode(
         with_template
             .into_par_iter()
             .filter_map(|(name, path)| {
-                let fv = roundtrip_file(&path, paths).ok()?;
+                let fv = roundtrip_file(&path, paths, Some(&name)).ok()?;
                 let fv = enforce_target_layer(fv, &name);
                 Some((name, fv))
             })
@@ -673,7 +847,7 @@ mod tests {
     #[test]
     fn dns_template_round_trips_byte_exact() {
         let pcap = template("dns.pcap").expect("dns.pcap template");
-        let fv = roundtrip_file(&pcap, &test_paths()).expect("round trip dns.pcap");
+        let fv = roundtrip_file(&pcap, &test_paths(), None).expect("round trip dns.pcap");
         assert!(fv.field_values > 0, "DNS fields should be extracted");
         assert_eq!(fv.tier, RoundtripTier::ByteExact, "dns.pcap: {:?}", fv.verdicts);
     }
@@ -691,7 +865,7 @@ mod tests {
         let link_type = parsed.link_type();
 
         // Baseline: byte-exact
-        let (v, emitted) = roundtrip_record(&rec.data, link_type, &ctx);
+        let (v, emitted) = roundtrip_record(&rec.data, link_type, &ctx, None);
         assert_eq!(v.tier, RoundtripTier::ByteExact);
 
         // Flip a payload byte of the ORIGINAL and re-run: the round trip is
@@ -818,4 +992,78 @@ mod tests {
             .expect_err("hole must be rejected");
         assert!(err.contains("coverage hole"), "{}", err);
     }
+
+    /// Build one exported_pdu record: dissector-name TLV (tag 0x000C,
+    /// unpadded — Wireshark's format) + end marker + payload — the shape
+    /// of the synthesized fixtures (plan §5.3).
+    fn upper_pdu_record(dissector: &str, payload: &[u8]) -> Vec<u8> {
+        let mut data = vec![0x00, 0x0c];
+        data.extend_from_slice(&(dissector.len() as u16).to_be_bytes());
+        data.extend_from_slice(dissector.as_bytes());
+        data.extend_from_slice(&[0, 0, 0, 0]); // end marker
+        data.extend_from_slice(payload);
+        data
+    }
+
+    /// Plan §5.4: the decode-as target names the inner protocol directly —
+    /// generic dissectors ("fcels" covers eight ELS messages) cannot pick
+    /// the right one from the preamble alone. With the hint the embedded FC
+    /// def parses; without it the table maps "fcels" to FC_ELS_FLOGI,
+    /// which has no embedded def, so the walk stops after the preamble.
+    #[test]
+    fn upper_pdu_target_hint_parses_inner_layer() {
+        let data = upper_pdu_record("fcels", &[0x22; 24]);
+        let paths = test_paths();
+        let ctx = P2Context::new(&paths);
+        let layers = packet_parser::parse_packet_as(&data, 252, &ctx, Some("FC"));
+        assert_eq!(layers.len(), 2, "stack: UpperPDU + FC");
+        assert_eq!(layers[0].protocol, "UpperPDU");
+        assert_eq!(layers[1].protocol, "FC");
+        assert_eq!(layers[1].offset_bytes, 13, "payload after the unpadded preamble");
+        assert_eq!(layers[1].fields.len(), 12, "embedded FC def: 12 fields");
+
+        let no_hint = packet_parser::parse_packet_as(&data, 252, &ctx, None);
+        assert_eq!(no_hint.len(), 1, "generic dissector has no embedded def");
+    }
+
+    /// A preamble-only record (the original stub templates) never claims
+    /// ByteExact: no described fields → Passthrough, not a round trip.
+    #[test]
+    fn stub_preamble_only_is_passthrough() {
+        let data = upper_pdu_record("srp", &[]);
+        let paths = test_paths();
+        let ctx = P2Context::new(&paths);
+        let (v, emitted) = roundtrip_record(&data, 252, &ctx, Some("SRP_Login_Req"));
+        assert_eq!(v.tier, RoundtripTier::Passthrough, "byte copy, not a round trip");
+        assert_eq!(emitted, data, "stub bytes are preserved verbatim");
+    }
+
+    /// Fits-aware def choice: a def whose minimum header exceeds the
+    /// available bytes is skipped — etherparse's FC def carries 13 fields
+    /// but demands 28 bytes, while real FC frames are 24. Here: 16 available
+    /// bytes fit no FC candidate at all, so only the preamble parses.
+    #[test]
+    fn def_too_tall_for_bytes_is_skipped() {
+        let data = upper_pdu_record("fcels", &[0x22; 16]); // 16 < 24-byte FC min
+        let paths = test_paths();
+        let ctx = P2Context::new(&paths);
+        let layers = packet_parser::parse_packet_as(&data, 252, &ctx, Some("FC"));
+        assert_eq!(layers.len(), 1, "no fitting FC def: only the preamble");
+        assert_eq!(layers[0].protocol, "UpperPDU");
+    }
+
+    /// A synthesized fixture (preamble + def-packed payload) round trips
+    /// byte-exact through the value-driven serializer (plan §5.4 acceptance).
+    #[test]
+    fn upper_pdu_fixture_round_trips_byte_exact() {
+        let data = upper_pdu_record("fcels", &[0x22; 24]);
+        let paths = test_paths();
+        let ctx = P2Context::new(&paths);
+        let (v, emitted) = roundtrip_record(&data, 252, &ctx, Some("FC"));
+        assert_eq!(v.tier, RoundtripTier::ByteExact, "{:?}", v);
+        assert_eq!(v.layers, 2);
+        assert_eq!(v.field_values, 12);
+        assert_eq!(emitted, data);
+    }
 }
+

@@ -1,7 +1,7 @@
 # PCAP Round-Trip Implementation Progress
 
 **Companion to:** [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md)
-**Last updated:** 2026-12-14 (Phases 0–4 complete; Phase 5 in progress)
+**Last updated:** 2026-12-14 (Phases 0–4 complete; Phase 5 in progress, increment 2)
 
 This is the working tracker for the pcap round-trip plan. Update it as work lands:
 check off items, fill in the coverage tables, and append a row to the Progress
@@ -22,10 +22,6 @@ snapshotted at each milestone (commands in [How to run](#how-to-run)).
 | 3 | P2: native IR-driven parser | ✅ | 2026-12-14 | 2026-12-14 |
 | 4 | Value-driven serializer + roundtrip command | ✅ | 2026-12-14 | 2026-12-14 |
 | 5 | Gap filling | ◐ | 2026-12-14 | |
-| 2 | P1: tshark PDML → PacketIR values | ⬜ | — | — |
-| 3 | P2: native IR-driven parser | ⬜ | — | — |
-| 4 | Value-driven serializer + `roundtrip` command | ⬜ | — | — |
-| 5 | Gap filling (templates, OMI/xtcp2 wiring, synthesis) | ⬜ | — | — |
 | 6 | CI gates & reports | ⬜ | — | — |
 
 ## Baseline Metrics (pre-implementation snapshot)
@@ -218,7 +214,7 @@ FIS, SAS, SDP, BT ATT/SMP) — the same set Phase 3's crosscheck flagged as
 0-field defs. They are the Phase 5 work queue; each one that gains fields
 moves ByteExact up (the gate ratchets).
 
-## Phase 5 — Gap filling — ◐ In progress (increment 1: 2026-12-14)
+## Phase 5 — Gap filling — ◐ In progress (increments 1–2: 2026-12-14)
 
 | # | Item | Status | Completed | Notes |
 |---|---|---|---|---|
@@ -227,10 +223,11 @@ moves ByteExact up (the gate ratchets).
 | 5.3 | Synthesize pcaps for UET-*/Falcon/SUNH | ⬜ | | All 24 UET + SUE + SUNH + Falcon-Base-Hdr are **non-routable** (no STACK_ROUTES path — UET rides RoCEv2 = IB GRH/BTH, whose routes to UET don't exist yet). Synthesis needs the UE-spec encapsulation route first |
 | 5.4 | Author templates for the remaining singles | ⬜ | | 85 routable protocols without any pcap source (see pcap-coverage) |
 | 5.5 | Target-layer honesty gate + baseline ratchet | ✅ | 2026-12-14 | `enforce_target_layer`: a byte-exact file whose parse never produced the protocol's own layer is a byte copy, not a ByteExact round trip. **Restates the Phase 4 baseline 88.6% → 44.4% (179/403)**; `--min-byte-exact` (checked-in `roundtrip_baseline` = 179) is the no-regression ratchet, `--gate 80` stays the target. All 224 Passthrough are target-missing; each is itemized in `roundtrip_cache.json` (target_layer field) |
+| 5.6 | Storage-family fixture synthesis (plan §5.3/§5.4) | ◐ | 2026-12-14 | The 44 DLT-252 storage templates (FC*/FCP*/SSP*/SRP*, NVMe_RDMA_CM, ATA FIS, L2CAP…) were preamble-only stubs — zero protocol bytes, so no def could parse them. **Increment 2**: (a) `build_rich_ir_candidates` — fits-aware ranked def choice (most fields first, ties by source priority; etherparse's 13-field/28-byte FC def no longer beats kernel's 12-field/24-byte one on a 24-byte frame); (b) `parse_packet_as(data, link, ctx, target)` — decode-as semantics for exported_pdu (the roundtrip scan names the template's protocol; generic dissectors like `fcels` cover eight ELS messages); (c) `roundtrip --synthesize-fixtures` — regenerates stub templates as preamble + `serialize_header(def)` payload (richest fitting def + per-protocol command overrides, e.g. ELS opcode bytes), only files where no candidate fits any record; (d) **exported_pdu preamble format fixed to Wireshark's**: TLV values are NOT padded (verified empirically — tshark hands the inner dissector everything after the end marker, so our padded names leaked pad bytes into the payload; `fc.ct`→`fcct`/`fc.els`→`fcels` name fixes give P1 oracles for fcct/nfs-rpc). **39 of 44 stubs regenerated; 244/403 ByteExact (60.5%, was 179/44.4%)**; ratchet `roundtrip_baseline` 179 → 244. Remainder: HCI family on DLT 187 (synthesizer is DLT-252-only); `fcels`/`fcp` need FC framing context so ELS/FCP stay P2-only (no P1 oracle) |
 
 **Acceptance:** every curated protocol either (a) has ≥1 pcap passing
 ByteExact/FieldExact round trip, or (b) appears on a documented exceptions
-list with a reason. — ◐ 179 ByteExact of 403 measured; exceptions list below.
+list with a reason. — ◐ 244 ByteExact of 403 measured; exceptions list below.
 
 **Exceptions list (documented reasons, tracked work):**
 
@@ -239,7 +236,7 @@ list with a reason. — ◐ 179 ByteExact of 403 measured; exceptions list below
 | Market-data payload (OMI) | EOBI_v3_*, ITCH v5 *, PITCH v2 *, SoupBinTCP_Login* (19) | real captures, arbitrary per-capture ports; no static port route | payload dispatch heuristics, or template-directed dissection |
 | Netlink attrs (xtcp2) | NL_Diag_BBRInfo/DCTCPInfo/MemInfo/SkMemInfo/TCPInfo/VegasInfo (6) | capture parses only the Netlink layer; attrs are not layers | netlink-attr layer synthesis in P2 |
 | OMI, no capture | EOBI_TradeReport, ITCH v5 BrokenTrade/StockDirectory, SoupBinTCP_LoginRejected/PacketHeader/SequencedData, SBE_MDP3_* (8) | no matching pcap in omi-data-packets | author/synthesize |
-| Exported-PDU families | FC*/FCP*/SSP*/SRP*, NVMe_RDMA_CM, HCI, L2CAP, ATA FIS, SAS, SDP, BT ATT/SMP (43) | templates are DLT 252; UpperPDU resolves the dissector but the target defs are 0-field fallbacks | author field defs (same queue as the crosscheck's 0-field findings) |
+| Exported-PDU families | FC*/FCP*/SSP*/SRP*, NVMe_RDMA_CM, L2CAP, ATA FIS, SAS, SDP, BT ATT/SMP (43) | templates were preamble-only stubs; UpperPDU resolved the dissector but 0 protocol bytes followed | **Increment 2 closed 39**: synthesized fixtures + decode-as target + fits-aware defs (now ByteExact). Remainder: HCI family on DLT 187 (synthesizer is DLT-252-only), SDP (btsdp) etc. tracked below |
 | Payload protocols, no route | iSCSI_* (17), NVMe_* (9), AMQP, CARP, GRE, CAN XL, CFLOW, CIFS, CNP, DHCP_Option, RTP variants, SCTP tunneled variants… (~110) | stack walk stops at the carrier (TCP/UDP/exported_pdu); no port/ethertype route reaches the target | add routes + defs per protocol (the crosscheck's 123 P2-missing is the same queue) |
 | Non-routable UET cluster | UET-*/SUE-*/SUNH/Falcon-Base-Hdr (30) | no STACK_ROUTES path (needs IB GRH/BTH → UET encapsulation) | Phase 5.3 |
 
@@ -263,7 +260,8 @@ pcap or appears on the exceptions list. — ⬜
 
 | Date | Zero-pcap protocols | ByteExact | FieldExact | Fail | Exceptions |
 |---|---|---|---|---|---|
-| | | | | | |
+| 2026-12-14 (inc 1) | 170 | 179 | 0 | 0 | 224 target-missing |
+| 2026-12-14 (inc 2) | 170 | 244 | 0 | 0 | 159 passthrough (156 target-missing + 3 zero-field) |
 
 **Exceptions list (fill in as discovered):**
 
@@ -315,6 +313,7 @@ Append one row per meaningful change. Keep entries terse; link commits when avai
 | 2026-12-14 | 3 | Phase 3 complete: P2 native IR parser (`packet_parser`) — bit-exact field extraction, dialect-tolerant STACK_ROUTES dispatch (synonym groups, bidirectional ports, ethertype inheritance, exported_pdu TLV), known length-field semantics (ihl×4 …). `crosscheck` command: single-file P1-vs-P2 agreement + `--gold-scan` acceptance (147 compared protocols, 50.0% agreement; every disagreement itemized: 16 layout mismatches, 271 gaps from 0-field defs, 171 def-layout gaps — the Phase 5 work queue). Bugs caught: kernel/scapy def dialects broke dispatch, scapy IPv4's 22-byte minimum shifted every UDP/TCP template 2 bytes, 0-field defs earned phantom coverage. Unit tests 549 → 558. |
 | 2026-12-14 | 4 | Phase 4 complete: preserve-mode serializer (serialize_packet_preserve — layers must tile, fields re-packed from extracted values via pack_field, payload verbatim), roundtrip --stage serialize (per-record tiers, first-diff layer/field/bit + hexdiff, --write), roundtrip --proto all (rayon over every curated protocol with a template, --gate 80 default, roundtrip_cache.json persisted). Baseline: 378 templates → 335 ByteExact (88.6%), 43 Passthrough (exported_pdu families, Phase 5 queue), 0 Fail. Unit tests 558 → 563. |
 | 2026-12-14 | 5.1 | Phase 5 increment 1: pcap resolution widened to template > OMI > xtcp2 (roundtrip --proto all measures 403: +19 OMI, +6 xtcp2); target-layer honesty gate (byte-exact files whose parse never produced the protocol's own layer are Passthrough — restates the Phase 4 baseline 88.6% → 44.4% honest, 179/403); --min-byte-exact ratchet with roundtrip_baseline; xtcp2 manifest paths made relative (absolute store paths removed); exceptions list opened (market-data ports arbitrary, netlink attrs not layers, 8 OMI protocols without captures). Unit tests 563 → 564. |
+| 2026-12-14 | 5.6 | Phase 5 increment 2 (storage-family fixtures): diagnosed the 44 DLT-252 storage templates as preamble-only stubs (April 2026; zero protocol bytes → unparseable by any def, and tshark cannot dissect DLT-252 without the full preamble protocol); unblocked with (a) fits-aware ranked def candidates — build_rich_ir_candidates (etherparse's 13-field FC def demanded 28 bytes; kernel's 12-field def matches the 24-byte wire), (b) parse_packet_as target hint (decode-as semantics: the scan names the template's protocol; `fcels` covers eight ELS messages), (c) roundtrip --synthesize-fixtures: regenerates a stub as preamble + serialize_header(richest fitting def + SYNTH_FIELD_OVERRIDES command bytes), only when no candidate def fits any record (39 of 44 regenerated; 5 kept — their payloads already parse). Record-level honesty: a 0-field byte-equal emission is Passthrough per record too (file aggregate unchanged; the `failed` counter no longer counts Passthrough). exported_pdu preamble format corrected to Wireshark's (TLV values unpadded — padded names leaked pad bytes into the inner dissector's payload, verified via tshark handoff positions; fc.els→fcels, fc.ct→fcct per `-G dissectors`; 33 templates re-normalized); UPPER_PDU_DISSECTORS deduped (stale fc.els/fc.ct block); wrong-family (SDP→btsdp) entry dropped (SDP = Session Description, dissector `sdp`). P1 oracle gains: fcct, nfs→rpc+nfs, exact handoffs for btatt/btsmp/btle/wol; fcels/fcp/ata/sas/scsi-srp have no standalone oracle (need FC framing context / no dissector) — documented. **Gold-scan re-measured: P1-missing 148→119, P2-missing 123→93, compared 147→176, mismatch 16→15; gate coverage 50.0%→45.8% (the 29 newly-compared families bring thin-P2-def gaps — same def-layout queue, more honestly measured)**. Test-flake fix: roundtrip_tests::pcap_generate_tcp_stack_correct's unrestored set_var raced the NoTemplatesGuard's drop (template:TCP vs synthetic stack, ~1/8 runs) — shared NoTemplatesGuard (single ENV_MUTEX). Unit tests 564 → 568. |
 
 ---
 
@@ -347,6 +346,11 @@ nix run .#proto-audit -- crosscheck --gold-scan --report /tmp/p3.txt         # G
 # Phase 4 (implemented)
 nix run .#proto-audit -- roundtrip --pcap pcap_templates/dns.pcap --stage serialize   # value-driven round trip
 nix run .#proto-audit -- roundtrip --proto all --gate 80                              # acceptance gate
+
+# Phase 5 increment 2 (implemented)
+nix run .#proto-audit -- roundtrip --synthesize-fixtures --dry-run                  # which stub templates would be regenerated
+nix run .#proto-audit -- roundtrip --synthesize-fixtures --output pcap_templates     # regenerate them in place
+nix run .#proto-audit -- roundtrip --proto FC_ELS_FLOGI                            # decode-as round trip of one fixture
 
 # Phase 3–4 (once implemented)
 nix run .#proto-audit -- roundtrip --pcap pcap_templates/tcp.pcap

@@ -123,6 +123,14 @@ pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("IB_LRH", "infiniband"),
     ("ATM", "atm"),
     ("FDDI", "fddi"),
+    // Storage families (plan Phase 5): exported_pdu stub templates. Generic
+    // dissectors cover whole families — first declaration wins for the auto
+    // stack walk; the roundtrip scan uses the template's own protocol
+    // instead (decode-as semantics)
+    ("L2CAP", "btl2cap"),
+    ("BT ATT", "btatt"),
+    ("BT SMP", "btsmp"),
+    ("BLE_LL", "btle"),
     // Phase 5b
     ("SCCP", "sccp"),
     ("ISUP", "isup"),
@@ -194,17 +202,17 @@ pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("FCP_RSP", "fcp"),
     ("FCP_RSP_EXT", "fcp"),
     ("FCP_SRR", "fcp"),
-    ("FC_ELS_FLOGI", "fc.els"),
-    ("FC_ELS_LOGO", "fc.els"),
-    ("FC_ELS_PRLI", "fc.els"),
-    ("FC_ELS_ADISC", "fc.els"),
-    ("FC_ELS_RSCN", "fc.els"),
-    ("FC_ELS_SCR", "fc.els"),
-    ("FC_ELS_LS_ACC", "fc.els"),
-    ("FC_ELS_LS_RJT", "fc.els"),
-    ("FC_CT_HDR", "fc.ct"),
-    ("FC_NS_GID_FT", "fc.ct"),
-    ("FC_NS_GPN_FT_Rsp", "fc.ct"),
+    ("FC_ELS_FLOGI", "fcels"),
+    ("FC_ELS_LOGO", "fcels"),
+    ("FC_ELS_PRLI", "fcels"),
+    ("FC_ELS_ADISC", "fcels"),
+    ("FC_ELS_RSCN", "fcels"),
+    ("FC_ELS_SCR", "fcels"),
+    ("FC_ELS_LS_ACC", "fcels"),
+    ("FC_ELS_LS_RJT", "fcels"),
+    ("FC_CT_HDR", "fcct"),
+    ("FC_NS_GID_FT", "fcct"),
+    ("FC_NS_GPN_FT_Rsp", "fcct"),
     ("SSP_Frame_Hdr", "sas"),
     ("SSP_Command_IU", "sas"),
     ("SSP_Response_IU", "sas"),
@@ -754,18 +762,15 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
 const PCAP_UNSUPPORTED: &[&str] = &[];
 
 /// Build the Wireshark Upper PDU TLV preamble for a given dissector name.
-pub(super) fn upper_pdu_preamble(dissector: &str) -> Vec<u8> {
+pub(crate) fn upper_pdu_preamble(dissector: &str) -> Vec<u8> {
     let mut buf = Vec::new();
-    // Tag 0x000C = EXP_PDU_TAG_DISSECTOR_NAME (triggers dissection)
+    // Tag 0x000C = EXP_PDU_TAG_DISSECTOR_NAME (triggers dissection).
+    // The value is NOT padded: Wireshark's exported_pdu reader hands the
+    // inner dissector everything after this TLV (verified empirically —
+    // a padded name leaks pad bytes into the inner protocol's payload)
     buf.extend_from_slice(&0x000Cu16.to_be_bytes());
-    let name_len = dissector.len();
-    buf.extend_from_slice(&(name_len as u16).to_be_bytes());
+    buf.extend_from_slice(&(dissector.len() as u16).to_be_bytes());
     buf.extend_from_slice(dissector.as_bytes());
-    // Wireshark EXP_PDU TLV values must be padded to 4-byte boundary
-    let padded_len = (name_len + 3) & !3;
-    for _ in name_len..padded_len {
-        buf.push(0);
-    }
     // End marker
     buf.extend_from_slice(&[0, 0, 0, 0]);
     buf

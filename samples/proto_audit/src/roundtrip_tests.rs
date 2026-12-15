@@ -813,6 +813,9 @@ use crate::ir::ProtocolDef;
 
 #[test]
 fn pcap_generate_ipv4_valid_checksum() {
+    // Synthetic stack: never consult pcap_templates (deterministic under
+    // parallel test runs — a real ipv4.pcap template changes the bytes)
+    let _guard = crate::generator::pcap::test_util::NoTemplatesGuard::new();
     let protos = BTreeMap::new();
     let target = ProtocolDef::new("IPv4", 160);
     let output = pcap::generate_pcap(&target, &protos).unwrap();
@@ -825,8 +828,8 @@ fn pcap_generate_ipv4_valid_checksum() {
 #[test]
 fn pcap_generate_tcp_stack_correct() {
     // Point to non-existent dir so test exercises synthetic stack construction
-    let _prev = std::env::var("PROTO_AUDIT_PCAP_TEMPLATES").ok();
-    std::env::set_var("PROTO_AUDIT_PCAP_TEMPLATES", "/nonexistent_pcap_templates");
+    // (guard restores the value — a leaked set_var races every other test)
+    let _guard = crate::generator::pcap::test_util::NoTemplatesGuard::new();
     let mut protos = BTreeMap::new();
     protos.insert(
         "TCP".to_string(),
@@ -858,6 +861,7 @@ fn pcap_generate_tcp_stack_correct() {
 
 #[test]
 fn pcap_generate_udp_stack_correct() {
+    let _guard = crate::generator::pcap::test_util::NoTemplatesGuard::new();
     let mut protos = BTreeMap::new();
     protos.insert(
         "UDP".to_string(),
@@ -879,6 +883,7 @@ fn pcap_generate_udp_stack_correct() {
 
 #[test]
 fn pcap_file_starts_with_magic() {
+    let _guard = crate::generator::pcap::test_util::NoTemplatesGuard::new();
     let protos = BTreeMap::new();
     let target = ProtocolDef::new("IPv4", 160);
     let output = pcap::generate_pcap(&target, &protos).unwrap();

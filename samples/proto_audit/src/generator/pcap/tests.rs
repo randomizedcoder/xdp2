@@ -28,34 +28,12 @@ use super::serialize::{
         build_protocol_stack(target, all_protos, &ds, &dp)
     }
 
-    /// Mutex to serialize tests that modify PROTO_AUDIT_PCAP_TEMPLATES.
-    /// env::set_var is process-global, so concurrent tests race without this.
-    static ENV_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     /// Helper: temporarily redirect PROTO_AUDIT_PCAP_TEMPLATES to a
     /// non-existent directory so generate_pcap uses synthetic stack
     /// construction instead of template lookup. Holds ENV_MUTEX to
     /// prevent concurrent tests from seeing the modified env var.
-    struct NoTemplatesGuard {
-        prev: Option<String>,
-        _lock: std::sync::MutexGuard<'static, ()>,
-    }
-    impl NoTemplatesGuard {
-        fn new() -> Self {
-            let lock = ENV_MUTEX.lock().unwrap();
-            let prev = std::env::var("PROTO_AUDIT_PCAP_TEMPLATES").ok();
-            std::env::set_var("PROTO_AUDIT_PCAP_TEMPLATES", "/nonexistent_pcap_templates");
-            Self { prev, _lock: lock }
-        }
-    }
-    impl Drop for NoTemplatesGuard {
-        fn drop(&mut self) {
-            match &self.prev {
-                Some(v) => std::env::set_var("PROTO_AUDIT_PCAP_TEMPLATES", v),
-                None => std::env::remove_var("PROTO_AUDIT_PCAP_TEMPLATES"),
-            }
-        }
-    }
+    /// (Shared with roundtrip_tests — one mutex serializes both.)
+    use super::test_util::NoTemplatesGuard;
 
     #[test]
     fn test_route_key_normalization() {
@@ -1463,22 +1441,22 @@ use super::serialize::{
         assert_eq!(&buf[8..12], &[0, 0, 0, 0]);
         assert_eq!(buf.len(), 12);
 
-        // Test padding: "stt" (3 bytes) should be padded to 4
+        // Test no padding: "stt" (3 bytes) is written unpadded — Wireshark's
+        // exported_pdu reader hands the inner dissector everything after the
+        // end marker, so padded names would leak pad bytes into the payload
         let buf2 = upper_pdu_preamble("stt");
         assert_eq!(&buf2[0..2], &[0x00, 0x0C]);
-        assert_eq!(&buf2[2..4], &[0x00, 0x03]); // actual len=3
+        assert_eq!(&buf2[2..4], &[0x00, 0x03]); // len=3
         assert_eq!(&buf2[4..7], b"stt");
-        assert_eq!(buf2[7], 0); // padding byte
-        assert_eq!(&buf2[8..12], &[0, 0, 0, 0]); // end marker
-        assert_eq!(buf2.len(), 12);
+        assert_eq!(&buf2[7..11], &[0, 0, 0, 0]); // end marker right after
+        assert_eq!(buf2.len(), 11);
 
-        // Test "btsdp" (5 bytes) → padded to 8
+        // Test "btsdp" (5 bytes) — also unpadded
         let buf3 = upper_pdu_preamble("btsdp");
-        assert_eq!(&buf3[2..4], &[0x00, 0x05]); // actual len=5
+        assert_eq!(&buf3[2..4], &[0x00, 0x05]); // len=5
         assert_eq!(&buf3[4..9], b"btsdp");
-        assert_eq!(&buf3[9..12], &[0, 0, 0]); // 3 padding bytes
-        assert_eq!(&buf3[12..16], &[0, 0, 0, 0]); // end marker
-        assert_eq!(buf3.len(), 16);
+        assert_eq!(&buf3[9..13], &[0, 0, 0, 0]); // end marker
+        assert_eq!(buf3.len(), 13);
     }
 
     #[test]
