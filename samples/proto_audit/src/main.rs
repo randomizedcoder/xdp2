@@ -209,6 +209,10 @@ fn main() -> Result<()> {
         ),
         Commands::Roundtrip {
             stage,
+            proto,
+            tier,
+            gate,
+            update_cache,
             write,
             scan_templates,
             corpus_sample,
@@ -218,6 +222,10 @@ fn main() -> Result<()> {
         } => cmd_roundtrip(
             paths.pcap.as_deref(),
             &stage,
+            proto.as_deref(),
+            &tier,
+            gate,
+            update_cache,
             write.as_deref(),
             json,
             scan_templates,

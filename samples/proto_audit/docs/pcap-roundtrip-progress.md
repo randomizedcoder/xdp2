@@ -1,7 +1,7 @@
 # PCAP Round-Trip Implementation Progress
 
 **Companion to:** [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md)
-**Last updated:** 2026-12-14 (Phases 0–3 complete)
+**Last updated:** 2026-12-14 (Phases 0–4 complete)
 
 This is the working tracker for the pcap round-trip plan. Update it as work lands:
 check off items, fill in the coverage tables, and append a row to the Progress
@@ -20,6 +20,7 @@ snapshotted at each milestone (commands in [How to run](#how-to-run)).
 | 1 | PacketIR + pcap file I/O | ✅ | 2026-12-14 | 2026-12-14 |
 | 2 | P1: tshark PDML → PacketIR values | ✅ | 2026-12-14 | 2026-12-14 |
 | 3 | P2: native IR-driven parser | ✅ | 2026-12-14 | 2026-12-14 |
+| 4 | Value-driven serializer + roundtrip command | ✅ | 2026-12-14 | 2026-12-14 |
 | 2 | P1: tshark PDML → PacketIR values | ⬜ | — | — |
 | 3 | P2: native IR-driven parser | ⬜ | — | — |
 | 4 | Value-driven serializer + `roundtrip` command | ⬜ | — | — |
@@ -183,29 +184,35 @@ Ethernet — kernel/scapy defs win with raw source dialect names (`h_proto`,
 initially credited 0-field defs as 100% “beyond-header” (now gaps — no coverage
 credit for empty defs).
 
-## Phase 4 — Value-driven serializer + `roundtrip` command — ⬜ Not started
+## Phase 4 — Value-driven serializer + `roundtrip` command — ✅ Complete (2026-12-14)
 
 | # | Item | Status | Completed | Notes |
 |---|---|---|---|---|
-| 4.1 | `serialize_packet(PacketIR)` in `preserve` mode (values + payload verbatim, fixups off) | ⬜ | | |
-| 4.2 | `roundtrip --pcap F [--proto P]` single-file mode | ⬜ | | |
-| 4.3 | `roundtrip --proto all [--tier curated]` batch mode + roundtrip cache | ⬜ | | |
-| 4.4 | Tier assignment (ByteExact / FieldExact / Fail / Passthrough) | ⬜ | | |
-| 4.5 | Diff report: first differing layer/field/bit + hexdiff | ⬜ | | |
-| 4.6 | Sanity test: one flipped payload byte must fail the gate | ⬜ | | |
+| 4.1 | `serialize_packet(PacketIR)` in `preserve` mode (values + payload verbatim, fixups off) | ✅ | 2026-12-14 | `packet_parser::serialize_packet_preserve`: layers must tile the packet (coverage holes / overshoots rejected); described fields ≤64 bits re-packed from their extracted values through `pack_field` — the generator's own packing — so extract/pack run as two independent code paths (sub-byte, byte-aligned, 48-bit all covered by `preserve_serializer_inverts_extraction`); wider fields and undescribed bytes pass through from the layer's raw; payload copied verbatim |
+| 4.2 | `roundtrip --pcap F [--proto P]` single-file mode | ✅ | 2026-12-14 | `--stage serialize`: per-record tiers, `--write` re-serialized pcap, first-diff sites; `--proto P` resolves the protocol's template (same alias table as `load_pcap_template`) |
+| 4.3 | `roundtrip --proto all [--tier curated]` batch mode + roundtrip cache | ✅ | 2026-12-14 | Rayon-parallel over every curated protocol with a template (mirrors `validate`'s enumeration); `--update-cache` writes `roundtrip_cache.json` (PROTO_AUDIT_ROUNDTRIP_CACHE, exported by the Nix wrapper); `--gate PCT` (default 80) exits non-zero below |
+| 4.4 | Tier assignment (ByteExact / FieldExact / Fail / Passthrough) | ✅ | 2026-12-14 | ByteExact = all records identical; FieldExact = bytes differ but re-parsed field values **and payload bytes** survive (framing/padding-only diffs — payload bytes are content, not framing); Fail = values/payload differ or serializer rejected the IR; Passthrough = no described fields (byte copy by construction) |
+| 4.5 | Diff report: first differing layer/field/bit + hexdiff | ✅ | 2026-12-14 | First differing byte → layer → containing field (bit index within the field), ±8-byte side-by-side hex window; serializer errors (tiling bugs) reported per record |
+| 4.6 | Sanity test: one flipped payload byte must fail the gate | ✅ | 2026-12-14 | `flipped_payload_byte_fails`: a one-byte payload mutation of an otherwise exact packet classifies as Fail (never FieldExact), diff site names the payload |
 
 **Acceptance:** baseline over all templates; ≥80% ByteExact on first run
-(measure, remainder become work items). — ⬜
+(measure, remainder become work items). — ✅ **88.6%** (335/378), gate 80% PASS.
 
-**Baseline run (fill in):**
+**Baseline run (Nix, all sources, `roundtrip --proto all`):**
 
 | Tier | Count |
 |---|---|
-| ByteExact | |
-| FieldExact | |
-| Fail | |
-| Passthrough | |
-| Error (no parse path) | |
+| Measured (curated with template) | 378 (189 without) |
+| ByteExact | 335 (88.6%) |
+| FieldExact | 0 |
+| Fail | 0 |
+| Passthrough | 43 |
+
+The 43 Passthrough protocols are the exported_pdu families whose targets
+have no field defs yet (FC*/FCP*/SSP*/SRP*, NVMe_RDMA_CM, HCI, L2CAP, ATA
+FIS, SAS, SDP, BT ATT/SMP) — the same set Phase 3's crosscheck flagged as
+0-field defs. They are the Phase 5 work queue; each one that gains fields
+moves ByteExact up (the gate ratchets).
 
 ## Phase 5 — Gap filling — ⬜ Not started
 
@@ -274,6 +281,7 @@ Append one row per meaningful change. Keep entries terse; link commits when avai
 | 2026-12-14 | 1 | Phase 1 complete: `pcapfile` module (all 4 classic magic variants + pcapng LE/BE, per-interface link types, `if_tsresol`, verbatim block re-emit); `packet_ir` instance layer (`HexBytes` serde); `roundtrip` command (`--stage parse`, `--write`, identity check); `parse_netlink_pcap` + `load_pcap_template` refactored onto pcapfile (xtcp2 scan + manifest unchanged: 6 matches, 417 with pcap, 85 gaps). 378/378 templates byte-identical read→write. Bugs caught by tests: BE magic written wrong (wrote swap_bytes through the wrong endianness — the magic *number* is constant, the file order writes it), pcapng SPB padding leaking into packet data, pcapng length fields read as LE before the SHB BOM could establish the order. Unit tests 526 → 538. |
 | 2026-12-14 | 2 | Phase 2 complete: `parse_pdml_tree()` (value-preserving tree; legacy `parse_pdml` delegates with identical leaf view), `pdml_to_packet_ir()` (P1 oracle: layers with raw bytes, every wire-valued field a `FieldValue` — masked sub-fields keep unmasked bytes as `raw` + tshark extraction as `value`), `dissector_to_canonical()` reverse map, `pdml_name_alias` keys normalized (dialect fix; 130→130 keys verified). `roundtrip --scan-templates` / `--corpus-sample N` acceptance reports. Numbers: 378 templates → 1168 layers / 19,129 field values / 294 target layers found / 997-of-1416 IR fields covered (70.4%) / 95.1% bytes layered; corpus 300 files → 1765 layers / 31,667 values / 300/300. Bugs caught: hasty arm-normalization truncated multi-key grouped alias arms (RTP_H265/RTP_MPEG lost — regression test added), value-less wrappers (`tls.record`) dropped their whole subtree (TLS had 0 fields — fixed by descending), `fake-field-wrapper` pseudo-layer leaked in. validate-all: 182 pass (+2 from the alias dialect fix, no regressions). Unit tests 538 → 549. |
 | 2026-12-14 | 3 | Phase 3 complete: P2 native IR parser (`packet_parser`) — bit-exact field extraction, dialect-tolerant STACK_ROUTES dispatch (synonym groups, bidirectional ports, ethertype inheritance, exported_pdu TLV), known length-field semantics (ihl×4 …). `crosscheck` command: single-file P1-vs-P2 agreement + `--gold-scan` acceptance (147 compared protocols, 50.0% agreement; every disagreement itemized: 16 layout mismatches, 271 gaps from 0-field defs, 171 def-layout gaps — the Phase 5 work queue). Bugs caught: kernel/scapy def dialects broke dispatch, scapy IPv4's 22-byte minimum shifted every UDP/TCP template 2 bytes, 0-field defs earned phantom coverage. Unit tests 549 → 558. |
+| 2026-12-14 | 4 | Phase 4 complete: preserve-mode serializer (serialize_packet_preserve — layers must tile, fields re-packed from extracted values via pack_field, payload verbatim), roundtrip --stage serialize (per-record tiers, first-diff layer/field/bit + hexdiff, --write), roundtrip --proto all (rayon over every curated protocol with a template, --gate 80 default, roundtrip_cache.json persisted). Baseline: 378 templates → 335 ByteExact (88.6%), 43 Passthrough (exported_pdu families, Phase 5 queue), 0 Fail. Unit tests 558 → 563. |
 
 ---
 
@@ -302,6 +310,10 @@ nix run .#proto-audit -- roundtrip --corpus-sample 300                         #
 nix run .#proto-audit -- crosscheck --pcap pcap_templates/dns.pcap            # P1 vs P2 agreement, one file
 nix run .#proto-audit -- crosscheck --pcap <f> --protocol DNS                 # one protocol's target layer
 nix run .#proto-audit -- crosscheck --gold-scan --report /tmp/p3.txt         # Gold-tier acceptance scan
+
+# Phase 4 (implemented)
+nix run .#proto-audit -- roundtrip --pcap pcap_templates/dns.pcap --stage serialize   # value-driven round trip
+nix run .#proto-audit -- roundtrip --proto all --gate 80                              # acceptance gate
 
 # Phase 3–4 (once implemented)
 nix run .#proto-audit -- roundtrip --pcap pcap_templates/tcp.pcap

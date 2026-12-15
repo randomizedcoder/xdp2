@@ -695,9 +695,30 @@ pub(crate) enum Commands {
     /// PCAP → PacketIR → PCAP round trip with byte-exact comparison
     /// (pcap round-trip plan Phase 1+)
     Roundtrip {
-        /// Pipeline stage: parse (default; serialize/compare arrive in Phase 4)
+        /// Pipeline stage: parse (framing identity) or serialize (Phase 4:
+        /// value-driven P2 parse → preserve-mode serialize → byte-exact
+        /// comparison with per-record tier + first-diff report)
         #[arg(long, default_value = "parse")]
         stage: String,
+
+        /// Round trip one protocol's template, or `all` for every curated
+        /// protocol with a template (Phase 4 acceptance). Wins over
+        /// --scan-templates/--corpus-sample/--pcap
+        #[arg(long)]
+        proto: Option<String>,
+
+        /// Tier filter for --proto all (curated|gold|silver|discovered)
+        #[arg(long, default_value = "curated")]
+        tier: String,
+
+        /// Minimum ByteExact share (%) for --proto all to pass
+        #[arg(long, default_value = "80.0")]
+        gate: f64,
+
+        /// Write the per-protocol results to the roundtrip cache
+        /// (PROTO_AUDIT_ROUNDTRIP_CACHE, default roundtrip_cache.json)
+        #[arg(long)]
+        update_cache: bool,
 
         /// Write the re-serialized PCAP to this path
         #[arg(long)]

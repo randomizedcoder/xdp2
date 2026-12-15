@@ -7,6 +7,7 @@ mod pcap_coverage;
 mod pipeline;
 mod reporting;
 mod roundtrip;
+mod roundtrip_scan;
 mod validate;
 
 pub(crate) use crosscheck::*;
@@ -18,4 +19,5 @@ pub(crate) use pcap_coverage::*;
 pub(crate) use pipeline::*;
 pub(crate) use reporting::*;
 pub(crate) use roundtrip::*;
+pub(crate) use roundtrip_scan::*;
 pub(crate) use validate::*;

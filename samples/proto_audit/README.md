@@ -4,7 +4,7 @@ Extracts protocol header definitions from sixteen independent sources, normalize
 them to a common intermediate representation indexed by wire bit offset, and
 compares to find layout disagreements, coverage gaps, and type differences.
 
-**567 curated protocols** across every network layer (networking, trading, storage, telecom, industrial), code generation in 3 languages + PCAP wire output, 332 per-protocol overlay patches each for etherparse and libpcap, 378 PCAP templates for round-trip validation, 558 unit tests.
+**567 curated protocols** across every network layer (networking, trading, storage, telecom, industrial), code generation in 3 languages + PCAP wire output, 332 per-protocol overlay patches each for etherparse and libpcap, 378 PCAP templates for round-trip validation, 563 unit tests.
 
 ## Highlights
 
@@ -22,7 +22,7 @@ compares to find layout disagreements, coverage gaps, and type differences.
 - Nix-reproducible builds with pinned external sources and cached report derivation
 - Cross-generator round-trip verification (generate code → re-extract → compare to IR)
 - Corpus cross-source parsing (same PCAP through tshark + Scapy, value-level comparison)
-- 558 unit tests, JSON output on every command
+- 563 unit tests, JSON output on every command
 
 ## Vision
 
@@ -126,6 +126,7 @@ both tshark and Scapy, comparing parsed field values at the value level.
 | `roundtrip --pcap F` | PCAP → PacketIR → PCAP with byte-exact identity check; classic pcap (all magics) + pcapng (pcap round-trip plan Phase 1) |
 | `roundtrip --scan-templates` / `--corpus-sample N` | P1 (tshark PDML) dissection of every template / corpus sample with per-protocol field-value coverage report (pcap round-trip plan Phase 2) |
 | `crosscheck --pcap F` / `--gold-scan` | P2 (native IR parser) vs P1 (tshark) field-value agreement on a capture / over every Gold-tier protocol's template with a `--gate` threshold (pcap round-trip plan Phase 3) |
+| `roundtrip --pcap F --stage serialize` / `--proto all` | P2 parse → preserve-mode serializer → byte-exact comparison, per-protocol tiers (ByteExact 88.6% baseline / FieldExact / Fail / Passthrough) with a `--gate` threshold and roundtrip_cache.json (pcap round-trip plan Phase 4) |
 | `quality` | Validation quality analysis |
 | `generate-libpcap-patches` | Generate libpcap overlay patches from corpus PDML data |
 | `generate-etherparse-patches` | Generate etherparse Rust overlay patches from corpus PDML data |
@@ -187,7 +188,7 @@ documents these granularity differences as findings rather than patching them.
 ```bash
 nix build .#proto-audit          # wrapped with all source paths
 nix build .#proto-audit-bin      # raw binary (no env var defaults)
-nix develop --command cargo test  # 558 unit tests
+nix develop --command cargo test  # 563 unit tests
 ```
 
 The Nix wrapper sets all `PROTO_AUDIT_*` variables automatically.

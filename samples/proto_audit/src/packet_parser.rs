@@ -346,6 +346,77 @@ pub fn raw_to_u64(raw: &[u8]) -> Option<u64> {
     Some(v)
 }
 
+/// Serialize one packet's IR back to bytes — preserve mode (plan §3.4).
+///
+/// Layers must tile the packet contiguously; the trailing payload is copied
+/// verbatim. Described fields (≤64 bits) are re-packed from their extracted
+/// values through `pack_field` — the same packing the generator uses — so the
+/// round trip exercises the extract/pack pair as two independent code paths.
+/// Fields wider than 64 bits and bytes no field describes pass through from
+/// the layer's raw bytes. Fixups (checksums, lengths) stay off: the values
+/// came from the wire. Target: byte-exact.
+pub fn serialize_packet_preserve(
+    layers: &[LayerInstance],
+    payload: &[u8],
+    packet_len: usize,
+) -> Result<Vec<u8>, String> {
+    let mut buf = vec![0u8; packet_len];
+    let mut cursor = 0usize;
+    for layer in layers {
+        if layer.offset_bytes != cursor {
+            return Err(format!(
+                "coverage hole at byte {}: layer '{}' starts at byte {}",
+                cursor, layer.protocol, layer.offset_bytes
+            ));
+        }
+        let raw = &layer.raw.0;
+        if raw.is_empty() {
+            return Err(format!("layer '{}' has no bytes", layer.protocol));
+        }
+        if cursor + raw.len() > packet_len {
+            return Err(format!(
+                "layer '{}' extends past the packet: {} + {} > {}",
+                layer.protocol,
+                cursor,
+                raw.len(),
+                packet_len
+            ));
+        }
+        buf[cursor..cursor + raw.len()].copy_from_slice(raw);
+        let base = cursor;
+        let layer_end = cursor + raw.len();
+        for fv in &layer.fields {
+            if fv.size_bits == 0 || fv.size_bits > 64 {
+                continue; // no u64 value; raw bytes already carry the field
+            }
+            if fv.offset_bits + fv.size_bits > (raw.len() * 8) as u32 {
+                continue;
+            }
+            let Some(value) = raw_to_u64(&fv.raw.0) else {
+                continue;
+            };
+            let fd = crate::ir::FieldDef::new(
+                &fv.name,
+                fv.offset_bits,
+                fv.size_bits,
+                crate::ir::FieldType::Uint,
+            );
+            crate::generator::pcap::pack_field(&mut buf[base..layer_end], &fd, value);
+        }
+        cursor = layer_end;
+    }
+    if cursor + payload.len() != packet_len {
+        return Err(format!(
+            "payload tiling: layers cover {} bytes, payload is {}, packet is {}",
+            cursor,
+            payload.len(),
+            packet_len
+        ));
+    }
+    buf[cursor..].copy_from_slice(payload);
+    Ok(buf)
+}
+
 /// Resolve the next protocol through `STACK_ROUTES`: routes whose parent is
 /// this protocol and whose dispatch field carries the routed value.
 /// L2 encapsulators that carry an inner ethertype (VLAN, QinQ, PBB, SNAP)
@@ -574,10 +645,49 @@ mod tests {
         assert_eq!(get("vid"), Some(1)); // TCI 0x0001
         assert_eq!(get("ether_type"), Some(0x0000));
     }
+
+    /// Extract/pack are inverses: serialize_packet_preserve rebuilds the
+    /// exact wire bits from extracted values, including sub-byte fields.
+    #[test]
+    fn preserve_serializer_inverts_extraction() {
+        let mut layer_bytes = vec![0u8; 8];
+        // Field A: 3 bits at offset 5; Field B: 12 bits at offset 24;
+        // Field C: 48 bits at offset 16 — exercise sub-byte, byte-aligned,
+        // and >32-bit packing through pack_field
+        let fa = crate::ir::FieldDef::new("a", 5, 3, crate::ir::FieldType::Uint);
+        let fb = crate::ir::FieldDef::new("b", 24, 12, crate::ir::FieldType::Uint);
+        let fc = crate::ir::FieldDef::new("c", 16, 48, crate::ir::FieldType::Uint);
+        // seed distinct bit patterns via packing
+        crate::generator::pcap::pack_field(&mut layer_bytes, &fa, 0b101);
+        crate::generator::pcap::pack_field(&mut layer_bytes, &fb, 0x9A7);
+        crate::generator::pcap::pack_field(&mut layer_bytes, &fc, 0x010203040506);
+        let fields = [&fa, &fb, &fc]
+            .iter()
+            .map(|f| FieldValue {
+                name: f.name.clone(),
+                offset_bits: f.offset_bits,
+                size_bits: f.size_bits,
+                raw: extract_field_bits(&layer_bytes, f).unwrap(),
+                value: None,
+                show: None,
+            })
+            .collect::<Vec<_>>();
+        let layer = crate::packet_ir::LayerInstance {
+            protocol: "T".into(),
+            dissector: None,
+            offset_bytes: 0,
+            len_bytes: 8,
+            fields,
+            raw: crate::packet_ir::HexBytes(layer_bytes.clone()),
+        };
+        // Blank buffer: every described bit must come back from the values
+        let blank = vec![0u8; 8];
+        let layer_blank = crate::packet_ir::LayerInstance {
+            raw: crate::packet_ir::HexBytes(blank),
+            ..layer.clone()
+        };
+        let out =
+            serialize_packet_preserve(std::slice::from_ref(&layer_blank), &[], 8).expect("serialize");
+        assert_eq!(out, layer_bytes, "preserve must rebuild the exact bits");
+    }
 }
-
-
-
-
-
-

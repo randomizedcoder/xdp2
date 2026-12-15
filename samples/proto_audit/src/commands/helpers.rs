@@ -1212,7 +1212,7 @@ pub(super) fn load_validation_cache() -> std::collections::BTreeMap<String, disc
         .collect()
 }
 
-pub(super) fn chrono_timestamp() -> String {
+pub(crate) fn chrono_timestamp() -> String {
     use std::time::SystemTime;
     let dur = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)

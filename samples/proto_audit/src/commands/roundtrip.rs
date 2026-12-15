@@ -52,9 +52,14 @@ struct RoundtripOutput {
     packet_ir: packet_ir::PacketFile,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn cmd_roundtrip(
     pcap: Option<&Path>,
     stage: &str,
+    proto: Option<&str>,
+    tier: &str,
+    gate: f64,
+    update_cache: bool,
     write: Option<&Path>,
     json_output: bool,
     scan_templates: bool,
@@ -62,10 +67,26 @@ pub(crate) fn cmd_roundtrip(
     report: Option<&Path>,
     paths: &SourcePaths,
 ) -> Result<()> {
+    // --proto (single name or all) is the Phase 4 value-driven round trip:
+    // pcap → P2 PacketIR → preserve-mode serialize → byte-exact comparison
+    // with per-protocol tier assignment. Wins over every other mode.
+    if let Some(proto) = proto {
+        return crate::commands::roundtrip_scan::serialize_scan_mode(
+            proto, tier, gate, update_cache, report, json_output, paths,
+        );
+    }
+
     match stage {
         "parse" => {}
+        "serialize" => {
+            // Single-file value-driven round trip (Phase 4)
+            let pcap = pcap.ok_or_else(|| {
+                anyhow::anyhow!("--stage serialize needs --pcap FILE (or use --proto all)")
+            })?;
+            return serialize_stage_single(pcap, write, report, json_output, paths);
+        }
         other => anyhow::bail!(
-            "unknown stage '{}' (available: parse; serialize/compare arrive in Phase 4)",
+            "unknown stage '{}' (available: parse, serialize)",
             other
         ),
     }
@@ -213,6 +234,56 @@ fn roundtrip_single(
         );
     }
 
+    Ok(())
+}
+
+/// Single-file serialize stage (Phase 4): P2 parse → preserve serialize →
+/// byte-exact comparison, per-record tiers + first-diff sites.
+fn serialize_stage_single(
+    pcap: &Path,
+    write: Option<&Path>,
+    report: Option<&Path>,
+    json_output: bool,
+    paths: &SourcePaths,
+) -> Result<()> {
+    let fv = crate::commands::roundtrip_scan::roundtrip_file(pcap, paths)?;
+
+    if let Some(path) = write {
+        // Rebuild the pcap with each record's re-serialized bytes
+        let bytes = std::fs::read(pcap)?;
+        let parsed = pcapfile::read_pcap(&bytes).map_err(|e| anyhow::anyhow!("{}", e))?;
+        let ctx = crate::packet_parser::P2Context::new(paths);
+        let link_type = parsed.link_type();
+        let mut out = parsed.clone();
+        for rec in out.packets.iter_mut() {
+            let layers = crate::packet_parser::parse_packet(&rec.data, link_type, &ctx);
+            let payload_start = layers
+                .last()
+                .map(|l| l.offset_bytes + l.raw.0.len())
+                .unwrap_or(0);
+            let payload = rec.data[payload_start.min(rec.data.len())..].to_vec();
+            if let Ok(emitted) =
+                crate::packet_parser::serialize_packet_preserve(&layers, &payload, rec.data.len())
+            {
+                rec.data = emitted;
+            }
+        }
+        let emitted = pcapfile::write_pcap(&out);
+        std::fs::write(path, &emitted)
+            .with_context(|| format!("writing {}", path.display()))?;
+        eprintln!("  Re-serialized PCAP written to {}", path.display());
+    }
+
+    let text = crate::commands::roundtrip_scan::render_single_for_stage(&fv);
+    if let Some(path) = report {
+        std::fs::write(path, &text)?;
+        eprintln!("  report written to {}", path.display());
+    }
+    if json_output {
+        println!("{}", serde_json::to_string_pretty(&fv)?);
+    } else {
+        println!("{}", text);
+    }
     Ok(())
 }
 
