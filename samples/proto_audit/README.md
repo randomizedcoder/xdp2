@@ -127,6 +127,7 @@ both tshark and Scapy, comparing parsed field values at the value level.
 | `roundtrip --scan-templates` / `--corpus-sample N` | P1 (tshark PDML) dissection of every template / corpus sample with per-protocol field-value coverage report (pcap round-trip plan Phase 2) |
 | `crosscheck --pcap F` / `--gold-scan` | P2 (native IR parser) vs P1 (tshark) field-value agreement on a capture / over every Gold-tier protocol's template with a `--gate` threshold (pcap round-trip plan Phase 3) |
 | `roundtrip --pcap F --stage serialize` / `--proto all` | P2 parse → preserve-mode serializer → byte-exact comparison, per-protocol tiers (ByteExact / FieldExact / Fail / Passthrough; a byte-exact file whose parse never produced the protocol's own layer is Passthrough) with a `--gate` target, `--min-byte-exact` ratchet (roundtrip_baseline), pcap resolution template > OMI > xtcp2, and roundtrip_cache.json (pcap round-trip plan Phases 4–5) |
+| `roundtrip --synthesize-fixtures [--dry-run]` | Regenerate preamble-only exported_pdu stub templates as preamble + def-packed payload (plan §5.3): fits-aware def candidates, decode-as target semantics, Wireshark-format (unpadded TLV) preambles |
 | `quality` | Validation quality analysis |
 | `generate-libpcap-patches` | Generate libpcap overlay patches from corpus PDML data |
 | `generate-etherparse-patches` | Generate etherparse Rust overlay patches from corpus PDML data |
