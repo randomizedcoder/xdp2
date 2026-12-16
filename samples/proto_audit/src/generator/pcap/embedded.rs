@@ -1760,6 +1760,80 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 ])
                 .with_dispatch_field("type"),
         ),
+        // ── ICMPv6 subtype overlays (RFC 2710 / 3810 / 4861) ──
+        // Every ICMPv6-message def from the extracted sources buries or
+        // misnames the type byte (kernel `struct mld_msg` shows the embedded
+        // `struct icmp6hdr mld_hdr` as one opaque 64-bit field; etherparse's
+        // MLD/IPv6_ND defs start at `code` and never restate it), so the
+        // overlay restate check cannot fire. Hand-flattened, mirroring the
+        // kernel layouts: the first 4 bytes are the ICMPv6 common header,
+        // the subtype PDU re-describes it.
+        "MLD" => Some(
+            ProtocolDef::new("MLD", 192)
+                .with_fields(vec![
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("code", 8, 8, FieldType::Uint),
+                    FieldDef::new("cksum", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("max_resp_delay", 32, 16, FieldType::Uint)
+                        .with_endian(Endian::Big),
+                    FieldDef::new("reserved", 48, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("mcast_addr", 64, 128, FieldType::Ipv6Addr)
+                        .with_endian(Endian::Big),
+                ])
+                .with_dispatch_field("type"),
+        ),
+        "MLD_Report_v1" => Some(
+            ProtocolDef::new("MLD_Report_v1", 192)
+                .with_fields(vec![
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("code", 8, 8, FieldType::Uint),
+                    FieldDef::new("cksum", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("unused", 32, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("reserved", 48, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("mcast_addr", 64, 128, FieldType::Ipv6Addr)
+                        .with_endian(Endian::Big),
+                ])
+                .with_dispatch_field("type"),
+        ),
+        "IPv6_ND" => Some(
+            ProtocolDef::new("IPv6_ND", 192)
+                .with_fields(vec![
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("code", 8, 8, FieldType::Uint),
+                    FieldDef::new("cksum", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("reserved", 32, 32, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("target_addr", 64, 128, FieldType::Ipv6Addr)
+                        .with_endian(Endian::Big),
+                ])
+                .with_dispatch_field("type"),
+        ),
+        "MLDv2_Query" => Some(
+            ProtocolDef::new("MLDv2_Query", 208)
+                .with_fields(vec![
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("code", 8, 8, FieldType::Uint),
+                    FieldDef::new("cksum", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("max_resp_code", 32, 8, FieldType::Uint),
+                    FieldDef::new("reserved", 40, 8, FieldType::Uint),
+                    FieldDef::new("sqrv", 48, 8, FieldType::Uint),
+                    FieldDef::new("qqic", 56, 8, FieldType::Uint),
+                    FieldDef::new("num_sources", 64, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("mcast_addr", 80, 128, FieldType::Ipv6Addr)
+                        .with_endian(Endian::Big),
+                ])
+                .with_dispatch_field("type"),
+        ),
+        "MLDv2_Report" => Some(
+            ProtocolDef::new("MLDv2_Report", 64)
+                .with_fields(vec![
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("code", 8, 8, FieldType::Uint),
+                    FieldDef::new("cksum", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("reserved", 32, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("num_records", 48, 16, FieldType::Uint).with_endian(Endian::Big),
+                ])
+                .with_dispatch_field("type"),
+        ),
         // ── Falcon Transport Protocol overlays ──
         "Falcon-Version-OV" => Some(
             ProtocolDef::new("Falcon-Version-OV", 8)

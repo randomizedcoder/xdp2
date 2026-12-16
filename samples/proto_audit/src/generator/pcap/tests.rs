@@ -735,6 +735,10 @@ fn test_fixup_ipv6_payload_length() {
 
 #[test]
 fn test_fixup_ipv6_with_payload() {
+    // Isolate from pcap_templates: this tests the SYNTHETIC fixup (the
+    // template-first path returns icmpv6.pcap verbatim — its frame is not
+    // 58 bytes and carries no synthesized payload_length to check).
+    let _guard = NoTemplatesGuard::new();
     // ICMPv6 over IPv6: should have payload_length = icmpv6 header size
     let mut protos = BTreeMap::new();
     let icmpv6_def = ProtocolDef::new("ICMPv6", 32).with_fields(vec![

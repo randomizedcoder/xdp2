@@ -1669,3 +1669,177 @@ fn overlay_def_match_semantics() {
         "ether_type"
     ));
 }
+
+/// IEEE 802.3: an Ethernet ethertype value below 1500 is a LENGTH — the
+/// payload is LLC (DSAP/SSAP/control), and BPDU-bearing templates ride the
+/// dsap route. The whole chain must tile: LLC's 3-byte header (the tshark
+/// def's 8-byte minimum carries the SNAP subtree; header_length caps the
+/// layer by the control byte), then STP's 35 bytes.
+#[test]
+fn stp_llc_chain_parses() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let data = std::fs::read("pcap_templates/stp.pcap").unwrap();
+    let f = crate::pcapfile::read_pcap(&data).unwrap();
+    let layers = crate::packet_parser::parse_packet_as(
+        &f.packets[0].data,
+        f.link_types[0],
+        &ctx,
+        Some("STP"),
+    );
+    let names: Vec<(String, usize, usize)> = layers
+        .iter()
+        .map(|l| (l.protocol.clone(), l.offset_bytes, l.len_bytes))
+        .collect();
+    // [Ethernet 0+14, LLC 14+3, STP 17+35] — the record is exactly 52 bytes
+    assert_eq!(
+        names,
+        vec![
+            ("Ethernet".into(), 0, 14),
+            ("LLC".into(), 14, 3),
+            ("STP".into(), 17, 35),
+        ]
+    );
+    assert_eq!(layers[2].fields.len(), 12);
+}
+
+/// CDP rides 802.3 → LLC (dsap 0xAA) → SNAP (Cisco OUI, PID 0x2000) → CDP:
+/// a four-layer chain where every hop dispatches on a different field.
+#[test]
+fn cdp_snaps_through_llc() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let data = std::fs::read("pcap_templates/cdp.pcap").unwrap();
+    let f = crate::pcapfile::read_pcap(&data).unwrap();
+    let layers = crate::packet_parser::parse_packet_as(
+        &f.packets[0].data,
+        f.link_types[0],
+        &ctx,
+        Some("CDP"),
+    );
+    let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+    assert_eq!(names, vec!["Ethernet", "LLC", "SNAP", "CDP"]);
+    assert_eq!(layers[1].offset_bytes, 14);
+    assert_eq!(layers[1].len_bytes, 3);
+    assert_eq!(layers[2].offset_bytes, 17);
+    assert_eq!(layers[2].len_bytes, 5);
+}
+
+/// ICMPv6 subtypes re-describe the ICMPv6 common header (the kernel def
+/// buries type inside the opaque mld_hdr; the hand-flattened embedded defs
+/// restate it at offset 0): MLD overlays the ICMPv6 layer, it does not
+/// follow it.
+#[test]
+fn icmpv6_subtypes_overlay_common_header() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    for (template, target, layer_len, nfields) in [
+        ("mld", "MLD", 24, 6),
+        ("mldv2_query", "MLDv2_Query", 26, 9),
+        ("mldv2_report", "MLDv2_Report", 8, 5),
+        ("ipv6_nd", "IPv6_ND", 24, 5),
+    ] {
+        let data = std::fs::read(format!("pcap_templates/{}.pcap", template)).unwrap();
+        let f = crate::pcapfile::read_pcap(&data).unwrap();
+        let layers = crate::packet_parser::parse_packet_as(
+            &f.packets[0].data,
+            f.link_types[0],
+            &ctx,
+            Some(target),
+        );
+        let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["Ethernet", "IPv6", target],
+            "{}: subtype replaces the generic ICMPv6 layer",
+            template
+        );
+        assert_eq!(layers[2].offset_bytes, 54, "{}", template);
+        assert_eq!(layers[2].len_bytes, layer_len, "{}", template);
+        assert_eq!(layers[2].fields.len(), nfields, "{}", template);
+    }
+}
+
+/// Decode-as preference: when the target protocol's own route fires on the
+/// parsed field value, it must not be shadowed by an earlier generic route
+/// that shares the value — GVRP and MVRP both route ether_type 0x88F5.
+#[test]
+fn decode_as_prefers_target_route() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let data = std::fs::read("pcap_templates/gvrp.pcap").unwrap();
+    let f = crate::pcapfile::read_pcap(&data).unwrap();
+    let generic = crate::packet_parser::parse_packet(&f.packets[0].data, f.link_types[0], &ctx);
+    assert_eq!(
+        generic.iter().map(|l| l.protocol.as_str()).collect::<Vec<_>>(),
+        vec!["Ethernet", "MVRP"],
+        "generic parse keeps the first-matching route"
+    );
+    let hinted = crate::packet_parser::parse_packet_as(
+        &f.packets[0].data,
+        f.link_types[0],
+        &ctx,
+        Some("GVRP"),
+    );
+    assert_eq!(
+        hinted.iter().map(|l| l.protocol.as_str()).collect::<Vec<_>>(),
+        vec!["Ethernet", "GVRP"],
+        "the decode-as target claims its own route"
+    );
+}
+
+/// Route children may use a dialect spelling ("ISIS" vs the canonical
+/// "IS-IS"): an extraction miss under the route spelling must not poison
+/// the route-key cache for the canonical spelling (and the retry must
+/// find the etherparse def either way).
+#[test]
+fn def_candidates_survive_dialect_spellings() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    // The route spelling first — it must not poison the cache entry.
+    let via_route = ctx.def_candidates("ISIS");
+    assert!(
+        via_route.iter().any(|d| !d.fields.is_empty()),
+        "ISIS route spelling must resolve to the IS-IS def"
+    );
+    let via_canonical = ctx.def_candidates("IS-IS");
+    assert_eq!(
+        via_route.len(),
+        via_canonical.len(),
+        "dialect spellings share one cache entry"
+    );
+    assert!(via_canonical.iter().any(|d| d.fields.len() == 8));
+}
+
+/// A def whose every field carries a foreign dissector prefix is another
+/// protocol's tree (tshark's SNAP def repeats the LLC subtree): such
+/// hybrids are demoted in the ranking and never qualify as overlays.
+#[test]
+fn foreign_tree_defs_demoted() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let snap = ctx.def_candidates("SNAP");
+    assert!(
+        snap.first().is_some_and(|d| d.fields.len() == 2 && d.min_header_bits == 40),
+        "the 5-byte own-named SNAP def ranks first, not the 8-byte LLC hybrid"
+    );
+    assert!(crate::commands::all_fields_foreign(&snap[snap.len() - 1]));
+}

@@ -508,6 +508,22 @@ pub(crate) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::Prot
 /// fallbacks last — even a field-less def gives the native parser (P2) a
 /// layer to anchor on (plan §3.2: exported_pdu targets with no def fields).
 ///
+/// A def whose every field carries a FOREIGN dissector prefix describes
+/// another protocol's tree (tshark's SNAP def repeats the LLC subtree:
+/// llc.dsap/llc.ssap/llc.oui/llc.type). Such hybrids are demoted in the
+/// candidate ranking and never qualify as opcode overlays — the tshark
+/// SNAP def "restates" LLC's dsap because it IS the LLC def.
+pub(crate) fn all_fields_foreign(d: &ir::ProtocolDef) -> bool {
+    !d.fields.is_empty()
+        && d.fields.iter().all(|f| {
+            f.name
+                .split_once('.')
+                .is_some_and(|(p, _)| {
+                    crate::generator::route_key(p) != crate::generator::route_key(&d.name)
+                })
+        })
+}
+
 /// The native parser tries candidates in order until one's minimum header
 /// fits the available bytes: etherparse's FC header (13 fields, min 28) is
 /// richer than kernel's (12 fields, min 24), but a real FC frame is 24 bytes
@@ -542,10 +558,12 @@ pub(crate) fn build_rich_ir_candidates(proto: &str, paths: &SourcePaths) -> Vec<
         cands.push((source_priority.len() + 1, def));
     }
     cands.sort_by(|a, b| {
-        b.1.fields
-            .len()
-            .cmp(&a.1.fields.len())
-            .then(a.0.cmp(&b.0))
+        // Demote foreign-tree hybrids below own-named defs (the predicate is
+        // shared with the overlay check — see all_fields_foreign).
+        crate::commands::all_fields_foreign(&a.1)
+            .cmp(&crate::commands::all_fields_foreign(&b.1))
+            .then_with(|| b.1.fields.len().cmp(&a.1.fields.len()))
+            .then_with(|| a.0.cmp(&b.0))
     });
     cands.into_iter().map(|(_, mut d)| {
         if let Some(names) = name_mapping::find_by_canonical(proto) {

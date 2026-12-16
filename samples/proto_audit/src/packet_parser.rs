@@ -46,7 +46,24 @@ impl<'a> P2Context<'a> {
         if let Some(hit) = self.cache.lock().unwrap().get(&key) {
             return hit.clone();
         }
-        let cands = crate::commands::build_rich_ir_candidates(canonical, self.paths);
+        let mut cands = crate::commands::build_rich_ir_candidates(canonical, self.paths);
+        // Route children may use a dialect spelling ("ISIS" vs the
+        // canonical "IS-IS", "MODBUS_TCP" vs "Modbus TCP"): when the
+        // exact spelling extracts no fields, retry with the canonical
+        // name carrying the same route key — otherwise the empty result
+        // would poison the shared cache for the canonical spelling too.
+        if cands.iter().all(|d| d.fields.is_empty()) {
+            if let Some(pn) = crate::name_mapping::protocol_table()
+                .into_iter()
+                .find(|p| crate::generator::route_key(&p.canonical) == key)
+            {
+                let retry =
+                    crate::commands::build_rich_ir_candidates(&pn.canonical, self.paths);
+                if retry.iter().any(|d| !d.fields.is_empty()) {
+                    cands = retry;
+                }
+            }
+        }
         self.cache.lock().unwrap().insert(key, cands.clone());
         cands
     }
@@ -161,16 +178,65 @@ pub fn parse_packet_as(
         }
         // Fits-aware def choice: try the ranked candidates until one's
         // minimum header fits the available bytes (etherparse's FC header
-        // carries 13 fields but a 28-byte minimum — real FC frames are 24)
+        // carries 13 fields but a 28-byte minimum — real FC frames are 24).
+        // Child-room retry: an over-consuming def (tshark's LLC merges the
+        // SNAP fields into its tree — an 8-byte minimum for a 3-byte
+        // header) starves the layer it dispatches (STP needs 35 bytes but
+        // only 30 remain); when the dispatched child cannot fit after the
+        // candidate and no def of it re-describes the parent's bytes, yield
+        // to the next (smaller) candidate. The first fitting candidate
+        // remains the fallback when none yields a fittable child.
         let mut def = None;
+        let mut first_fit = None;
         for cand in ctx.def_candidates(&proto) {
             let min_len = (cand.min_header_bits as usize + 7) / 8;
-            if min_len > 0 && data.len().saturating_sub(offset) >= min_len {
-                def = Some(cand);
-                break;
+            if min_len == 0 || data.len().saturating_sub(offset) < min_len {
+                continue;
+            }
+            let Some(parsed) = parse_layer(data, offset, &cand) else {
+                continue;
+            };
+            if first_fit.is_none() {
+                first_fit = Some((cand.clone(), parsed.clone()));
+            }
+            let avail_after = data.len().saturating_sub(offset + parsed.header_len);
+            let dbg = std::env::var("P2_DEBUG").is_ok();
+            if dbg {
+                eprintln!(
+                    "[p2] {} cand {} min={}b hdr={} dispatch...",
+                    proto, cand.generation_source.as_deref().unwrap_or("?"), cand.min_header_bits, parsed.header_len
+                );
+            }
+            match dispatch_child(ctx, target, &cand, &parsed.layer.fields, avail_after) {
+                Some((next, route_field, route_value)) => {
+                    let next_offset = offset + parsed.header_len;
+                    if next_offset < data.len()
+                        && !child_fits(ctx, next, data.len() - next_offset)
+                        && overlay_child(ctx, next, route_field, route_value, data, offset, &cand)
+                            .is_none()
+                    {
+                        if dbg {
+                            eprintln!(
+                                "[p2]   retry: child {} starved ({} bytes remain)",
+                                next,
+                                data.len() - next_offset
+                            );
+                        }
+                        continue; // over-consuming def: try the next candidate
+                    }
+                    def = Some((cand, parsed));
+                    break;
+                }
+                None => {
+                    def = Some((cand, parsed)); // leaf: no child to starve
+                    break;
+                }
             }
         }
-        let Some(def) = def else {
+        if def.is_none() {
+            def = first_fit;
+        }
+        let Some((def, mut parsed)) = def else {
             if std::env::var("P2_DEBUG").is_ok() {
                 eprintln!(
                     "[p2] no fitting def for {} at offset {} (avail {})",
@@ -179,9 +245,6 @@ pub fn parse_packet_as(
                     data.len().saturating_sub(offset)
                 );
             }
-            break;
-        };
-        let Some(mut parsed) = parse_layer(data, offset, &def) else {
             break;
         };
         // Resolve the next layer before fixing this layer's display length:
@@ -226,6 +289,7 @@ pub fn parse_packet_as(
 }
 
 /// One parsed layer plus the header length used for chaining.
+#[derive(Clone)]
 struct ParsedLayer {
     layer: LayerInstance,
     /// Bytes the next layer starts at (header length, options included).
@@ -268,6 +332,12 @@ fn parse_layer(data: &[u8], offset: usize, def: &ProtocolDef) -> Option<ParsedLa
     }
 
     let header_len = header_length(def, &fields, min_len, avail);
+    // Fields past the effective header describe the NEXT layer's bytes
+    // (tshark's LLC tree carries the SNAP fields — llc.oui/llc.type sit
+    // past the 3-byte LLC header the control byte demands); keeping them
+    // would mis-align the layer's emission against its length.
+    let header_bits = header_len * 8;
+    fields.retain(|f| f.offset_bits as usize + f.size_bits as usize <= header_bits);
     let extent = layer_extent(def, &fields, header_len, avail);
     Some(ParsedLayer {
         layer: LayerInstance {
@@ -323,6 +393,20 @@ fn header_length(def: &ProtocolDef, fields: &[FieldValue], min_len: usize, avail
         if let Some(v) = field_u64(fields, name) {
             let len = v as usize * *mult as usize + *add as usize;
             if len >= 8 && offset_fits(len, avail) {
+                return len;
+            }
+        }
+    }
+    // IEEE 802.2 LLC: DSAP+SSAP+control — the tshark def carries the SNAP
+    // subtree in its field list (an 8-byte minimum); on the wire the header
+    // is 3 bytes (unnumbered control 0x03) or 4 (extended control).
+    if crate::generator::route_key(&def.name) == "llc" {
+        let ctrl = field_u64(fields, "control")
+            .or_else(|| field_u64(fields, "ctrl"))
+            .or_else(|| field_u64(fields, "llc.control"));
+        if let Some(c) = ctrl {
+            let len = if c & 0x3 == 0x3 { 3 } else { 4 };
+            if offset_fits(len, avail) {
                 return len;
             }
         }
@@ -507,6 +591,29 @@ fn dispatch_child(
     fields: &[FieldValue],
     avail_after: usize,
 ) -> Option<ChildRoute> {
+    // Decode-as preference: when the scan names this template's protocol
+    // and the target's own route fires on the parsed field value, prefer it
+    // over an earlier generic route — GVRP and MVRP share ether_type
+    // 0x88F5, MLD and MLDv2_Query share ICMPv6 type 130, GTP_V0 and
+    // GTP_Prime share udp 3386, CARP and VRRP share ip proto 112,
+    // GRE_Cisco and GRE share ip proto 47: first-match would shadow the
+    // target layer, and the scan would grade the record as passthrough
+    // (byte-exact file, never its own layer).
+    if let Some(tk) = target.map(crate::generator::route_key) {
+        for (child, parent, rf, rv) in crate::generator::stack_routes() {
+            if *rf == "_always"
+                || crate::generator::route_key(child) != tk
+                || crate::generator::route_key(parent) != crate::generator::route_key(&def.name)
+            {
+                continue;
+            }
+            if route_field_value(def, fields, rf).is_some_and(|v| v == *rv)
+                && child_fits(ctx, child, avail_after)
+            {
+                return Some((child.clone(), rf.clone(), *rv));
+            }
+        }
+    }
     if let Some(r) = dispatch_child_via(def, fields, &crate::generator::route_key(&def.name)) {
         return Some(r);
     }
@@ -520,6 +627,19 @@ fn dispatch_child(
         if let Some(r) = dispatch_child_via(def, fields, "ethernet") {
             return Some(r);
         }
+    }
+    // IEEE 802.3 length field: an ether_type value below 1536 is a LENGTH —
+    // the payload is 802.3 (LLC: DSAP/SSAP/control), not an ethertype-keyed
+    // protocol (the legacy ("LLC", "Ethernet_802_3", "_always", 0) route
+    // could never fire: no parse produces an "Ethernet_802_3" layer).
+    // Ethernet-only: the ether_type aliases include "type", and any other
+    // parent with a small type value (PIM, MSDP, CARP …) would leak a
+    // phantom LLC layer.
+    if crate::generator::route_key(&def.name) == "ethernet"
+        && route_field_value(def, fields, "ether_type").is_some_and(|v| v < 1500)
+        && child_fits(ctx, "LLC", avail_after)
+    {
+        return Some(("LLC", "ether_type", 0));
     }
     // `_always` routes: the child always follows the parent — the dispatch
     // field lives in the child, not the parent (SCTP chunks after the
@@ -544,10 +664,13 @@ fn dispatch_child(
 /// Does any def of `child` fit `avail` bytes? (Ranked candidates; a
 /// 0-field or oversized def cannot describe the payload.)
 fn child_fits(ctx: &P2Context, child: &str, avail: usize) -> bool {
-    ctx.def_candidates(child).iter().any(|c| {
-        let min = (c.min_header_bits as usize + 7) / 8;
-        min > 0 && min <= avail
-    })
+    ctx.def_candidates(child)
+        .iter()
+        .chain(crate::generator::pcap::embedded_proto(child).iter())
+        .any(|c| {
+            let min = (c.min_header_bits as usize + 7) / 8;
+            min > 0 && min <= avail
+        })
 }
 
 /// An opcode-style dispatch whose child would start past the record end
@@ -601,6 +724,12 @@ pub(crate) fn overlay_def_match(
     child_def: &ProtocolDef,
     route_field: &str,
 ) -> bool {
+    // A child whose every field carries a foreign dissector prefix is
+    // another protocol's tree (tshark's SNAP def = the LLC subtree) — its
+    // "restate" is vacuous and must not replace the parent layer.
+    if crate::commands::all_fields_foreign(child_def) {
+        return false;
+    }
     let Some(parent_offset) = parent_def
         .fields
         .iter()
@@ -703,6 +832,12 @@ const ROUTE_FIELD_ALIASES: &[(&str, &[&str])] = &[
         "protocol_id",
         &["protocol_id", "proto_id", "protocol", "proto"],
     ),
+    // ICMPv6 subtype dispatch: the kernel/tshark def spells the route's
+    // "type" field icmp6_type (MLD 130, MLDv2_Report 143, IPv6_ND 135 …).
+    ("type", &["icmp6_type", "icmpv6_type"]),
+    // IEEE 802.2: the tshark LLC def prefixes every field (llc.dsap …)
+    ("dsap", &["llc.dsap", "dsap"]),
+    ("ssap", &["llc.ssap", "ssap"]),
 ];
 
 /// Whether an IR field name is a dialect spelling of the route's dispatch
