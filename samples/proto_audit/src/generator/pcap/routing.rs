@@ -8,24 +8,24 @@ use super::embedded::embedded_proto;
 
 /// Link-layer root protocols and their PCAP Data Link Types (DLTs).
 pub(super) const LINK_ROOTS: &[(&str, u32)] = &[
-    ("Ethernet",       1),    // DLT_EN10MB
-    ("Ethernet_802_3", 1),    // DLT_EN10MB (802.3 length framing)
-    ("HCI",            187),  // DLT_BLUETOOTH_HCI_H4
+    ("Ethernet", 1),       // DLT_EN10MB
+    ("Ethernet_802_3", 1), // DLT_EN10MB (802.3 length framing)
+    ("HCI", 187),          // DLT_BLUETOOTH_HCI_H4
     // IB_LRH routed via UpperPDU (tshark doesn't support DLT_INFINIBAND=247)
-    ("CAN",            227),  // DLT_CAN_SOCKETCAN
-    ("CAN_FD",         227),  // DLT_CAN_SOCKETCAN
-    ("CAN_XL",         227),  // DLT_CAN_SOCKETCAN
-    ("IEEE802.11",     105),  // DLT_IEEE802_11
-    ("IEEE802154",     195),  // DLT_IEEE802_15_4
-    ("Netlink",        253),  // DLT_NETLINK
-    ("SLL",            113),  // DLT_LINUX_SLL
-    ("SLL2",           276),  // DLT_LINUX_SLL2
-    ("PPP",            9),    // DLT_PPP
+    ("CAN", 227),        // DLT_CAN_SOCKETCAN
+    ("CAN_FD", 227),     // DLT_CAN_SOCKETCAN
+    ("CAN_XL", 227),     // DLT_CAN_SOCKETCAN
+    ("IEEE802.11", 105), // DLT_IEEE802_11
+    ("IEEE802154", 195), // DLT_IEEE802_15_4
+    ("Netlink", 253),    // DLT_NETLINK
+    ("SLL", 113),        // DLT_LINUX_SLL
+    ("SLL2", 276),       // DLT_LINUX_SLL2
+    ("PPP", 9),          // DLT_PPP
     // ATM routed via UpperPDU (tshark doesn't support DLT_ATM_RFC1483=11 from PCAP)
-    ("FC",             224),  // DLT_FC_2
-    ("ERF",            197),  // DLT_ERF
-    ("MPEG_TS",        243),  // DLT_MPEG_2_TS
-    ("UpperPDU",       252),  // DLT_WIRESHARK_UPPER_PDU
+    ("FC", 224),       // DLT_FC_2
+    ("ERF", 197),      // DLT_ERF
+    ("MPEG_TS", 243),  // DLT_MPEG_2_TS
+    ("UpperPDU", 252), // DLT_WIRESHARK_UPPER_PDU
 ];
 
 /// Separator-insensitive lookup key for protocol names.
@@ -392,7 +392,9 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("LDP", "TCP", "dst_port", 646),
     ("iSCSI", "TCP", "dst_port", 3260),
     ("NFS", "UpperPDU", "_always", 0),
-    ("NVMe", "TCP", "dst_port", 4420),
+    // NOTE: NVMe/TCP port 4420 is owned by NVMe_TCP below (the common PDU
+    // header dissector); a bare "NVMe" route here shadowed it and made every
+    // port-4420 record parse as the NVMe command layer instead.
     // ── Sub-protocol dispatch (IGMP, ICMPv6, etc.) ──
     ("IGMPv3_Query", "IGMP", "type", 0x11),
     ("IGMPv3_Report", "IGMP", "type", 0x22),
@@ -674,9 +676,24 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     // ── Falcon Transport Protocol (UDP port 7777) ──
     ("Falcon-Version-OV", "UDP", "dst_port", 7777),
     ("Falcon-Packet-Type-OV", "Falcon-Version-OV", "version", 1),
-    ("Falcon-Pull-Request", "Falcon-Packet-Type-OV", "packet_type", 0),
-    ("Falcon-Pull-Data", "Falcon-Packet-Type-OV", "packet_type", 3),
-    ("Falcon-Push-Data", "Falcon-Packet-Type-OV", "packet_type", 5),
+    (
+        "Falcon-Pull-Request",
+        "Falcon-Packet-Type-OV",
+        "packet_type",
+        0,
+    ),
+    (
+        "Falcon-Pull-Data",
+        "Falcon-Packet-Type-OV",
+        "packet_type",
+        3,
+    ),
+    (
+        "Falcon-Push-Data",
+        "Falcon-Packet-Type-OV",
+        "packet_type",
+        5,
+    ),
     ("Falcon-Resync", "Falcon-Packet-Type-OV", "packet_type", 6),
     ("Falcon-NACK", "Falcon-Packet-Type-OV", "packet_type", 8),
     ("Falcon-Base-ACK", "Falcon-Packet-Type-OV", "packet_type", 9),
@@ -814,7 +831,9 @@ pub(super) fn build_protocol_stack(
             current = route.1.to_string();
         }
         // Fallback: try discovered routes from tshark registry (uses pre-built map)
-        else if let Some(disc_route) = try_discovery_route(&current, discovery_state, discovered_protos) {
+        else if let Some(disc_route) =
+            try_discovery_route(&current, discovery_state, discovered_protos)
+        {
             chain.push((
                 current.clone(),
                 disc_route.dispatch_field.clone(),
@@ -1003,7 +1022,9 @@ pub fn load_pcap_template(target: &str) -> Option<PcapTemplate> {
         dirs.push(std::path::PathBuf::from(d));
     } else {
         dirs.push(std::path::PathBuf::from("pcap_templates"));
-        dirs.push(std::path::PathBuf::from("samples/proto_audit/pcap_templates"));
+        dirs.push(std::path::PathBuf::from(
+            "samples/proto_audit/pcap_templates",
+        ));
         if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
             dirs.push(std::path::PathBuf::from(&manifest).join("pcap_templates"));
         }

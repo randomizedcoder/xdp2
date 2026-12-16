@@ -23,8 +23,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_length(Some(4))
                         .with_default_value("5"),
                     FieldDef::new("tos", 8, 8, FieldType::Uint),
-                    FieldDef::new("total_length", 16, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("total_length", 16, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("identification", 32, 16, FieldType::Uint)
                         .with_endian(Endian::Big),
                     FieldDef::new("flags", 48, 3, FieldType::Flags),
@@ -33,8 +32,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("ttl", 64, 8, FieldType::Uint).with_default_value("64"),
                     FieldDef::new("protocol", 72, 8, FieldType::Enum).with_dispatch(),
                     FieldDef::new("checksum", 80, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("src_addr", 96, 32, FieldType::Ipv4Addr)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("src_addr", 96, 32, FieldType::Ipv4Addr).with_endian(Endian::Big),
                     FieldDef::new("dst_addr", 128, 32, FieldType::Ipv4Addr)
                         .with_endian(Endian::Big),
                 ])
@@ -90,8 +88,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
             ProtocolDef::new("GRE", 32)
                 .with_variable_length()
                 .with_fields(vec![
-                    FieldDef::new("flags_version", 0, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("flags_version", 0, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("protocol_type", 16, 16, FieldType::Enum)
                         .with_endian(Endian::Big),
                 ])
@@ -120,61 +117,47 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 .with_dispatch_field("type"),
         ),
         // ── SCTP (96 bits, child of IPv4 protocol=132) ──
-        "SCTP" => Some(
-            ProtocolDef::new("SCTP", 96)
-                .with_fields(vec![
-                    FieldDef::new("src_port", 0, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("dst_port", 16, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("vtag", 32, 32, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("checksum", 64, 32, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+        "SCTP" => Some(ProtocolDef::new("SCTP", 96).with_fields(vec![
+            FieldDef::new("src_port", 0, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("dst_port", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("vtag", 32, 32, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("checksum", 64, 32, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── EAPOL (32 bits, child of Ethernet ether_type=0x888E) ──
-        "EAPOL" => Some(
-            ProtocolDef::new("EAPOL", 32)
-                .with_fields(vec![
-                    FieldDef::new("version", 0, 8, FieldType::Uint).with_default_value("2"),
-                    FieldDef::new("type", 8, 8, FieldType::Uint),
-                    FieldDef::new("length", 16, 16, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+        "EAPOL" => Some(ProtocolDef::new("EAPOL", 32).with_fields(vec![
+            FieldDef::new("version", 0, 8, FieldType::Uint).with_default_value("2"),
+            FieldDef::new("type", 8, 8, FieldType::Uint),
+            FieldDef::new("length", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── ENIP (192 bits, child of TCP dst_port=44818) ──
-        "ENIP" => Some(
-            ProtocolDef::new("ENIP", 192)
-                .with_fields(vec![
-                    FieldDef::new("command", 0, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("length", 16, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("session_handle", 32, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("status", 64, 32, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("sender_context", 96, 64, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("options", 160, 32, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+        "ENIP" => Some(ProtocolDef::new("ENIP", 192).with_fields(vec![
+            FieldDef::new("command", 0, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("length", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("session_handle", 32, 32, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("status", 64, 32, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("sender_context", 96, 64, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("options", 160, 32, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── Bluetooth: HCI H4 (8 bits, root DLT=187) ──
         "HCI" => Some(
             ProtocolDef::new("HCI", 8)
                 .with_fields(vec![
-                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch()
                 ])
                 .with_dispatch_field("type"),
         ),
         // ── HCI ACL (32 bits, child of HCI type=0x02) ──
-        "HCI_ACL" => Some(
-            ProtocolDef::new("HCI_ACL", 32)
-                .with_fields(vec![
-                    FieldDef::new("handle_flags", 0, 16, FieldType::Uint)
-                        .with_endian(Endian::Little),
-                    FieldDef::new("dlen", 16, 16, FieldType::Uint).with_endian(Endian::Little),
-                ]),
-        ),
+        "HCI_ACL" => Some(ProtocolDef::new("HCI_ACL", 32).with_fields(vec![
+            FieldDef::new("handle_flags", 0, 16, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("dlen", 16, 16, FieldType::Uint).with_endian(Endian::Little),
+        ])),
         // ── L2CAP (32 bits, child of HCI_ACL, dispatch on cid) ──
         "L2CAP" => Some(
             ProtocolDef::new("L2CAP", 32)
                 .with_fields(vec![
                     FieldDef::new("len", 0, 16, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("cid", 16, 16, FieldType::Enum).with_endian(Endian::Little)
+                    FieldDef::new("cid", 16, 16, FieldType::Enum)
+                        .with_endian(Endian::Little)
                         .with_dispatch(),
                 ])
                 .with_dispatch_field("cid"),
@@ -189,30 +172,22 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("reserved", 12, 2, FieldType::Pad),
                     FieldDef::new("lnh", 14, 2, FieldType::Enum).with_dispatch(),
                     FieldDef::new("dlid", 16, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("pktlen_raw", 32, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("pktlen_raw", 32, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("slid", 48, 16, FieldType::Uint).with_endian(Endian::Big),
                 ])
                 .with_dispatch_field("lnh"),
         ),
         // ── InfiniBand: GRH (320 bits, similar to IPv6) ──
-        "IB_GRH" => Some(
-            ProtocolDef::new("IB_GRH", 320)
-                .with_fields(vec![
-                    FieldDef::new("ip_version", 0, 4, FieldType::Uint).with_default_value("6"),
-                    FieldDef::new("traffic_class", 4, 8, FieldType::Uint),
-                    FieldDef::new("flow_label", 12, 20, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("payload_length", 32, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("next_header", 48, 8, FieldType::Uint),
-                    FieldDef::new("hop_limit", 56, 8, FieldType::Uint).with_default_value("64"),
-                    FieldDef::new("sgid", 64, 128, FieldType::Ipv6Addr)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("dgid", 192, 128, FieldType::Ipv6Addr)
-                        .with_endian(Endian::Big),
-                ]),
-        ),
+        "IB_GRH" => Some(ProtocolDef::new("IB_GRH", 320).with_fields(vec![
+            FieldDef::new("ip_version", 0, 4, FieldType::Uint).with_default_value("6"),
+            FieldDef::new("traffic_class", 4, 8, FieldType::Uint),
+            FieldDef::new("flow_label", 12, 20, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("payload_length", 32, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("next_header", 48, 8, FieldType::Uint),
+            FieldDef::new("hop_limit", 56, 8, FieldType::Uint).with_default_value("64"),
+            FieldDef::new("sgid", 64, 128, FieldType::Ipv6Addr).with_endian(Endian::Big),
+            FieldDef::new("dgid", 192, 128, FieldType::Ipv6Addr).with_endian(Endian::Big),
+        ])),
         // ── InfiniBand: BTH (96 bits, dispatch on opcode) ──
         "IB_BTH" => Some(
             ProtocolDef::new("IB_BTH", 96)
@@ -226,95 +201,68 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 .with_dispatch_field("opcode"),
         ),
         // ── CAN (128 bits, root DLT=227) ──
-        "CAN" => Some(
-            ProtocolDef::new("CAN", 128)
-                .with_fields(vec![
-                    FieldDef::new("can_id", 0, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("len", 32, 8, FieldType::Uint),
-                    FieldDef::new("pad", 40, 8, FieldType::Pad),
-                    FieldDef::new("res", 48, 16, FieldType::Pad),
-                    FieldDef::new("data", 64, 64, FieldType::Bytes),
-                ]),
-        ),
+        "CAN" => Some(ProtocolDef::new("CAN", 128).with_fields(vec![
+            FieldDef::new("can_id", 0, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("len", 32, 8, FieldType::Uint),
+            FieldDef::new("pad", 40, 8, FieldType::Pad),
+            FieldDef::new("res", 48, 16, FieldType::Pad),
+            FieldDef::new("data", 64, 64, FieldType::Bytes),
+        ])),
         // ── CAN FD (576 bits, root DLT=227) ──
-        "CAN_FD" => Some(
-            ProtocolDef::new("CAN_FD", 576)
-                .with_fields(vec![
-                    FieldDef::new("can_id", 0, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("len", 32, 8, FieldType::Uint),
-                    FieldDef::new("flags", 40, 8, FieldType::Uint),
-                    FieldDef::new("res", 48, 16, FieldType::Pad),
-                    FieldDef::new("data", 64, 512, FieldType::Bytes),
-                ]),
-        ),
+        "CAN_FD" => Some(ProtocolDef::new("CAN_FD", 576).with_fields(vec![
+            FieldDef::new("can_id", 0, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("len", 32, 8, FieldType::Uint),
+            FieldDef::new("flags", 40, 8, FieldType::Uint),
+            FieldDef::new("res", 48, 16, FieldType::Pad),
+            FieldDef::new("data", 64, 512, FieldType::Bytes),
+        ])),
         // ── CAN XL (128 bits min, root DLT=227) ──
-        "CAN_XL" => Some(
-            ProtocolDef::new("CAN_XL", 128)
-                .with_fields(vec![
-                    FieldDef::new("priority", 0, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("flags", 32, 8, FieldType::Uint),
-                    FieldDef::new("sdu_type", 40, 8, FieldType::Uint),
-                    FieldDef::new("len", 48, 16, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("af", 64, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("reserved", 96, 32, FieldType::Pad),
-                ]),
-        ),
+        "CAN_XL" => Some(ProtocolDef::new("CAN_XL", 128).with_fields(vec![
+            FieldDef::new("priority", 0, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("flags", 32, 8, FieldType::Uint),
+            FieldDef::new("sdu_type", 40, 8, FieldType::Uint),
+            FieldDef::new("len", 48, 16, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("af", 64, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("reserved", 96, 32, FieldType::Pad),
+        ])),
         // ── IEEE 802.11 (192 bits, root DLT=105) ──
-        "IEEE802.11" => Some(
-            ProtocolDef::new("IEEE802.11", 192)
-                .with_fields(vec![
-                    FieldDef::new("frame_control", 0, 16, FieldType::Uint)
-                        .with_endian(Endian::Little),
-                    FieldDef::new("duration", 16, 16, FieldType::Uint)
-                        .with_endian(Endian::Little),
-                    FieldDef::new("addr1", 32, 48, FieldType::MacAddr).with_endian(Endian::Big),
-                    FieldDef::new("addr2", 80, 48, FieldType::MacAddr).with_endian(Endian::Big),
-                    FieldDef::new("addr3", 128, 48, FieldType::MacAddr).with_endian(Endian::Big),
-                    FieldDef::new("seq_ctrl", 176, 16, FieldType::Uint)
-                        .with_endian(Endian::Little),
-                ]),
-        ),
+        "IEEE802.11" => Some(ProtocolDef::new("IEEE802.11", 192).with_fields(vec![
+            FieldDef::new("frame_control", 0, 16, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("duration", 16, 16, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("addr1", 32, 48, FieldType::MacAddr).with_endian(Endian::Big),
+            FieldDef::new("addr2", 80, 48, FieldType::MacAddr).with_endian(Endian::Big),
+            FieldDef::new("addr3", 128, 48, FieldType::MacAddr).with_endian(Endian::Big),
+            FieldDef::new("seq_ctrl", 176, 16, FieldType::Uint).with_endian(Endian::Little),
+        ])),
         // ── IEEE 802.15.4 (24 bits min, root DLT=195) ──
-        "IEEE802154" => Some(
-            ProtocolDef::new("IEEE802154", 24)
-                .with_fields(vec![
-                    FieldDef::new("frame_control", 0, 16, FieldType::Uint)
-                        .with_endian(Endian::Little),
-                    FieldDef::new("seq_num", 16, 8, FieldType::Uint),
-                ]),
-        ),
+        "IEEE802154" => Some(ProtocolDef::new("IEEE802154", 24).with_fields(vec![
+            FieldDef::new("frame_control", 0, 16, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("seq_num", 16, 8, FieldType::Uint),
+        ])),
         // ── Linux SLL (128 bits, root DLT=113) ──
-        "SLL" => Some(
-            ProtocolDef::new("SLL", 128)
-                .with_fields(vec![
-                    FieldDef::new("pkttype", 0, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("hatype", 16, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("halen", 32, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("addr", 48, 64, FieldType::Bytes),
-                    FieldDef::new("protocol", 112, 16, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+        "SLL" => Some(ProtocolDef::new("SLL", 128).with_fields(vec![
+            FieldDef::new("pkttype", 0, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("hatype", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("halen", 32, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("addr", 48, 64, FieldType::Bytes),
+            FieldDef::new("protocol", 112, 16, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── Linux SLL2 (160 bits, root DLT=276) ──
-        "SLL2" => Some(
-            ProtocolDef::new("SLL2", 160)
-                .with_fields(vec![
-                    FieldDef::new("protocol", 0, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("reserved", 16, 16, FieldType::Pad),
-                    FieldDef::new("ifindex", 32, 32, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("hatype", 64, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("pkttype", 80, 8, FieldType::Uint),
-                    FieldDef::new("halen", 88, 8, FieldType::Uint),
-                    FieldDef::new("addr", 96, 64, FieldType::Bytes),
-                ]),
-        ),
+        "SLL2" => Some(ProtocolDef::new("SLL2", 160).with_fields(vec![
+            FieldDef::new("protocol", 0, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("reserved", 16, 16, FieldType::Pad),
+            FieldDef::new("ifindex", 32, 32, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("hatype", 64, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("pkttype", 80, 8, FieldType::Uint),
+            FieldDef::new("halen", 88, 8, FieldType::Uint),
+            FieldDef::new("addr", 96, 64, FieldType::Bytes),
+        ])),
         // ── Netlink (160 bits = 20 bytes, root DLT=253) ──
         // DLT_NETLINK requires a 4-byte pseudo-header: family(u16 LE) + pad(u16)
         // followed by the 16-byte nlmsghdr.
         // NOTE: pack_field always uses BE byte order, so LE values must be
         // pre-swapped: nlmsg_len=16 LE → bytes 10 00 00 00 → BE 0x10000000.
-        "Netlink" => Some(
-            ProtocolDef::new("Netlink", 160)
-                .with_fields(vec![
+        "Netlink" => Some(ProtocolDef::new("Netlink", 160).with_fields(vec![
                     // Pseudo-header: Netlink family (0 = NETLINK_ROUTE)
                     FieldDef::new("nl_family", 0, 16, FieldType::Uint)
                         .with_endian(Endian::Little),
@@ -331,105 +279,71 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("flags", 80, 16, FieldType::Uint).with_endian(Endian::Little),
                     FieldDef::new("seq", 96, 32, FieldType::Uint).with_endian(Endian::Little),
                     FieldDef::new("pid", 128, 32, FieldType::Uint).with_endian(Endian::Little),
-                ]),
-        ),
+                ])),
         // ── GenNetlink (32 bits, child of Netlink) ──
-        "GenNetlink" => Some(
-            ProtocolDef::new("GenNetlink", 32)
-                .with_fields(vec![
-                    FieldDef::new("cmd", 0, 8, FieldType::Uint),
-                    FieldDef::new("version", 8, 8, FieldType::Uint).with_default_value("1"),
-                    FieldDef::new("reserved", 16, 16, FieldType::Pad),
-                ]),
-        ),
+        "GenNetlink" => Some(ProtocolDef::new("GenNetlink", 32).with_fields(vec![
+            FieldDef::new("cmd", 0, 8, FieldType::Uint),
+            FieldDef::new("version", 8, 8, FieldType::Uint).with_default_value("1"),
+            FieldDef::new("reserved", 16, 16, FieldType::Pad),
+        ])),
         // ── PPP (32 bits, root DLT=9) ──
-        "PPP" => Some(
-            ProtocolDef::new("PPP", 32)
-                .with_fields(vec![
-                    FieldDef::new("address", 0, 8, FieldType::Uint).with_default_value("255"),
-                    FieldDef::new("control", 8, 8, FieldType::Uint).with_default_value("3"),
-                    FieldDef::new("protocol", 16, 16, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+        "PPP" => Some(ProtocolDef::new("PPP", 32).with_fields(vec![
+            FieldDef::new("address", 0, 8, FieldType::Uint).with_default_value("255"),
+            FieldDef::new("control", 8, 8, FieldType::Uint).with_default_value("3"),
+            FieldDef::new("protocol", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── ATM AAL5 (64 bits min, root DLT=11) ──
-        "ATM" => Some(
-            ProtocolDef::new("ATM", 64)
-                .with_fields(vec![
-                    FieldDef::new("llc_dsap", 0, 8, FieldType::Uint)
-                        .with_default_value("170"),
-                    FieldDef::new("llc_ssap", 8, 8, FieldType::Uint)
-                        .with_default_value("170"),
-                    FieldDef::new("llc_control", 16, 8, FieldType::Uint)
-                        .with_default_value("3"),
-                    FieldDef::new("snap_oui", 24, 24, FieldType::Uint),
-                    FieldDef::new("snap_type", 48, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                ]),
-        ),
+        "ATM" => Some(ProtocolDef::new("ATM", 64).with_fields(vec![
+            FieldDef::new("llc_dsap", 0, 8, FieldType::Uint).with_default_value("170"),
+            FieldDef::new("llc_ssap", 8, 8, FieldType::Uint).with_default_value("170"),
+            FieldDef::new("llc_control", 16, 8, FieldType::Uint).with_default_value("3"),
+            FieldDef::new("snap_oui", 24, 24, FieldType::Uint),
+            FieldDef::new("snap_type", 48, 16, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── Fibre Channel (192 bits, root DLT=224) ──
-        "FC" => Some(
-            ProtocolDef::new("FC", 192)
-                .with_fields(vec![
-                    FieldDef::new("r_ctl", 0, 8, FieldType::Uint),
-                    FieldDef::new("d_id", 8, 24, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("cs_ctl", 32, 8, FieldType::Uint),
-                    FieldDef::new("s_id", 40, 24, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("type", 64, 8, FieldType::Uint),
-                    FieldDef::new("f_ctl", 72, 24, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("seq_id", 96, 8, FieldType::Uint),
-                    FieldDef::new("df_ctl", 104, 8, FieldType::Uint),
-                    FieldDef::new("seq_cnt", 112, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("ox_id", 128, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("rx_id", 144, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("parameter", 160, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                ]),
-        ),
+        "FC" => Some(ProtocolDef::new("FC", 192).with_fields(vec![
+            FieldDef::new("r_ctl", 0, 8, FieldType::Uint),
+            FieldDef::new("d_id", 8, 24, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("cs_ctl", 32, 8, FieldType::Uint),
+            FieldDef::new("s_id", 40, 24, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("type", 64, 8, FieldType::Uint),
+            FieldDef::new("f_ctl", 72, 24, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("seq_id", 96, 8, FieldType::Uint),
+            FieldDef::new("df_ctl", 104, 8, FieldType::Uint),
+            FieldDef::new("seq_cnt", 112, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("ox_id", 128, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("rx_id", 144, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("parameter", 160, 32, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── ERF (128 bits, root DLT=197) ──
-        "ERF" => Some(
-            ProtocolDef::new("ERF", 128)
-                .with_fields(vec![
-                    FieldDef::new("timestamp", 0, 64, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("type", 64, 8, FieldType::Uint),
-                    FieldDef::new("flags", 72, 8, FieldType::Uint),
-                    FieldDef::new("rlen", 80, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("color", 96, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("wlen", 112, 16, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+        "ERF" => Some(ProtocolDef::new("ERF", 128).with_fields(vec![
+            FieldDef::new("timestamp", 0, 64, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("type", 64, 8, FieldType::Uint),
+            FieldDef::new("flags", 72, 8, FieldType::Uint),
+            FieldDef::new("rlen", 80, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("color", 96, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("wlen", 112, 16, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── MPEG-TS (1504 bits = 188 bytes, root DLT=243) ──
-        "MPEG_TS" => Some(
-            ProtocolDef::new("MPEG_TS", 1504)
-                .with_fields(vec![
-                    FieldDef::new("sync", 0, 8, FieldType::Uint).with_default_value("71"), // 0x47
-                    FieldDef::new("pid_raw", 8, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("flags_cc", 24, 8, FieldType::Uint)
-                        .with_default_value("16"), // no adaptation, payload only (0x10)
-                ]),
-        ),
+        "MPEG_TS" => Some(ProtocolDef::new("MPEG_TS", 1504).with_fields(vec![
+            FieldDef::new("sync", 0, 8, FieldType::Uint).with_default_value("71"), // 0x47
+            FieldDef::new("pid_raw", 8, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("flags_cc", 24, 8, FieldType::Uint).with_default_value("16"), // no adaptation, payload only (0x10)
+        ])),
         // ── Zigbee NWK (64 bits, child of IEEE802154) ──
-        "Zigbee_NWK" => Some(
-            ProtocolDef::new("Zigbee_NWK", 64)
-                .with_fields(vec![
-                    FieldDef::new("frame_control", 0, 16, FieldType::Uint)
-                        .with_endian(Endian::Little),
-                    FieldDef::new("dst_addr", 16, 16, FieldType::Uint)
-                        .with_endian(Endian::Little),
-                    FieldDef::new("src_addr", 32, 16, FieldType::Uint)
-                        .with_endian(Endian::Little),
-                    FieldDef::new("radius", 48, 8, FieldType::Uint).with_default_value("1"),
-                    FieldDef::new("seq_num", 56, 8, FieldType::Uint),
-                ]),
-        ),
+        "Zigbee_NWK" => Some(ProtocolDef::new("Zigbee_NWK", 64).with_fields(vec![
+            FieldDef::new("frame_control", 0, 16, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("dst_addr", 16, 16, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("src_addr", 32, 16, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("radius", 48, 8, FieldType::Uint).with_default_value("1"),
+            FieldDef::new("seq_num", 56, 8, FieldType::Uint),
+        ])),
         // ── Ethernet 802.3 (112 bits, same as Ethernet but with length field) ──
-        "Ethernet_802_3" => Some(
-            ProtocolDef::new("Ethernet_802_3", 112)
-                .with_fields(vec![
-                    FieldDef::new("dst_mac", 0, 48, FieldType::MacAddr).with_endian(Endian::Big),
-                    FieldDef::new("src_mac", 48, 48, FieldType::MacAddr).with_endian(Endian::Big),
-                    FieldDef::new("length", 96, 16, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+        "Ethernet_802_3" => Some(ProtocolDef::new("Ethernet_802_3", 112).with_fields(vec![
+            FieldDef::new("dst_mac", 0, 48, FieldType::MacAddr).with_endian(Endian::Big),
+            FieldDef::new("src_mac", 48, 48, FieldType::MacAddr).with_endian(Endian::Big),
+            FieldDef::new("length", 96, 16, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── LLC (24 bits, child of Ethernet_802_3, dispatch on dsap) ──
         "LLC" => Some(
             ProtocolDef::new("LLC", 24)
@@ -452,9 +366,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 .with_dispatch_field("protocol_id"),
         ),
         // ── LLDP (mandatory TLV: chassis ID type=1, length=7, subtype=4, 4-byte value) ──
-        "LLDP" => Some(
-            ProtocolDef::new("LLDP", 72)
-                .with_fields(vec![
+        "LLDP" => Some(ProtocolDef::new("LLDP", 72).with_fields(vec![
                     // TLV type=1 (Chassis ID), length=5
                     FieldDef::new("tlv_type_len", 0, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
@@ -466,45 +378,29 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_default_value("33554433"), // 02:00:00:01
                     // End of LLDPDU TLV (type=0, length=0)
                     FieldDef::new("end_tlv", 56, 16, FieldType::Uint),
-                ]),
-        ),
+                ])),
         // ── CFM (Connectivity Fault Management, 802.1ag) ──
-        "CFM" => Some(
-            ProtocolDef::new("CFM", 32)
-                .with_fields(vec![
-                    // MD level (3 bits) + version (5 bits)
-                    FieldDef::new("md_level_version", 0, 8, FieldType::Uint)
-                        .with_default_value("0"), // MD level 0, version 0
-                    FieldDef::new("opcode", 8, 8, FieldType::Uint)
-                        .with_default_value("1"), // CCM
-                    FieldDef::new("flags", 16, 8, FieldType::Uint)
-                        .with_default_value("4"), // interval=4 (1s)
-                    FieldDef::new("first_tlv_offset", 24, 8, FieldType::Uint)
-                        .with_default_value("70"), // standard CCM first TLV offset
-                ]),
-        ),
+        "CFM" => Some(ProtocolDef::new("CFM", 32).with_fields(vec![
+            // MD level (3 bits) + version (5 bits)
+            FieldDef::new("md_level_version", 0, 8, FieldType::Uint).with_default_value("0"), // MD level 0, version 0
+            FieldDef::new("opcode", 8, 8, FieldType::Uint).with_default_value("1"),           // CCM
+            FieldDef::new("flags", 16, 8, FieldType::Uint).with_default_value("4"), // interval=4 (1s)
+            FieldDef::new("first_tlv_offset", 24, 8, FieldType::Uint).with_default_value("70"), // standard CCM first TLV offset
+        ])),
         // ── BATMAN (B.A.T.M.A.N. Advanced OGM v2, 192 bits = 24 bytes) ──
-        "BATMAN" => Some(
-            ProtocolDef::new("BATMAN", 192)
-                .with_fields(vec![
-                    FieldDef::new("packet_type", 0, 8, FieldType::Uint)
-                        .with_default_value("1"), // BATADV_OGM2
-                    FieldDef::new("version", 8, 8, FieldType::Uint)
-                        .with_default_value("15"),
-                    FieldDef::new("ttl", 16, 8, FieldType::Uint)
-                        .with_default_value("50"),
-                    FieldDef::new("flags", 24, 8, FieldType::Uint),
-                    FieldDef::new("seqno", 32, 32, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("orig", 64, 48, FieldType::MacAddr).with_endian(Endian::Big),
-                    FieldDef::new("tvlv_len", 112, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("throughput", 128, 32, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("reserved", 160, 32, FieldType::Pad),
-                ]),
-        ),
+        "BATMAN" => Some(ProtocolDef::new("BATMAN", 192).with_fields(vec![
+            FieldDef::new("packet_type", 0, 8, FieldType::Uint).with_default_value("1"), // BATADV_OGM2
+            FieldDef::new("version", 8, 8, FieldType::Uint).with_default_value("15"),
+            FieldDef::new("ttl", 16, 8, FieldType::Uint).with_default_value("50"),
+            FieldDef::new("flags", 24, 8, FieldType::Uint),
+            FieldDef::new("seqno", 32, 32, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("orig", 64, 48, FieldType::MacAddr).with_endian(Endian::Big),
+            FieldDef::new("tvlv_len", 112, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("throughput", 128, 32, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("reserved", 160, 32, FieldType::Pad),
+        ])),
         // ── TRILL ──
-        "TRILL" => Some(
-            ProtocolDef::new("TRILL", 48)
-                .with_fields(vec![
+        "TRILL" => Some(ProtocolDef::new("TRILL", 48).with_fields(vec![
                     // V(2)=0, R(2)=0, M(1)=0, Op-Length(5)=0, Hop Count(6)
                     FieldDef::new("flags_hopcount", 0, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
@@ -515,19 +411,15 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("ingress_nick", 32, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("2"),
-                ]),
-        ),
+                ])),
         // ── WOL (Wake-on-LAN: 6x FF sync + 16x target MAC = 102 bytes = 816 bits) ──
         // tshark "wol" dissector needs: 6 bytes 0xFF + 16 copies of same MAC.
         // With MAC=00:00:00:00:00:00, the 96 zero bytes satisfy the repeat check.
-        "WOL" => Some(
-            ProtocolDef::new("WOL", 816)
-                .with_fields(vec![
+        "WOL" => Some(ProtocolDef::new("WOL", 816).with_fields(vec![
                     FieldDef::new("sync", 0, 48, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("281474976710655"), // 0xFFFFFFFFFFFF
-                ]),
-        ),
+                ])),
         // ── VLAN (802.1Q, 32 bits: TCI + inner ethertype) ──
         "VLAN" => Some(
             ProtocolDef::new("VLAN", 32)
@@ -555,50 +447,35 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 .with_dispatch_field("ether_type"),
         ),
         // ── PBB (Provider Backbone Bridging I-TAG, 32 bits) ──
-        "PBB" => Some(
-            ProtocolDef::new("PBB", 32)
-                .with_fields(vec![
+        "PBB" => Some(ProtocolDef::new("PBB", 32).with_fields(vec![
                     FieldDef::new("flags", 0, 8, FieldType::Uint),
                     FieldDef::new("isid", 8, 24, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("1"),
-                ]),
-        ),
+                ])),
         // ── MVRP (MRP-based VLAN Registration Protocol) ──
-        "MVRP" => Some(
-            ProtocolDef::new("MVRP", 16)
-                .with_fields(vec![
-                    FieldDef::new("protocol_version", 0, 8, FieldType::Uint),
-                    FieldDef::new("message_type", 8, 8, FieldType::Uint)
-                        .with_default_value("1"),
-                ]),
-        ),
+        "MVRP" => Some(ProtocolDef::new("MVRP", 16).with_fields(vec![
+            FieldDef::new("protocol_version", 0, 8, FieldType::Uint),
+            FieldDef::new("message_type", 8, 8, FieldType::Uint).with_default_value("1"),
+        ])),
         // ── NC-SI (Network Controller Sideband Interface) ──
-        "NC_SI" => Some(
-            ProtocolDef::new("NC_SI", 128)
-                .with_fields(vec![
-                    FieldDef::new("mc_id", 0, 8, FieldType::Uint),
-                    FieldDef::new("header_revision", 8, 8, FieldType::Uint)
-                        .with_default_value("1"),
-                    FieldDef::new("reserved", 16, 8, FieldType::Pad),
-                    FieldDef::new("iid", 24, 8, FieldType::Uint)
-                        .with_default_value("1"),
-                    FieldDef::new("command", 32, 8, FieldType::Uint)
-                        .with_default_value("1"), // Clear Initial State
-                    FieldDef::new("channel_id", 40, 8, FieldType::Uint),
-                    FieldDef::new("payload_length", 48, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("reserved2", 64, 32, FieldType::Pad),
-                    FieldDef::new("reserved3", 96, 32, FieldType::Pad),
-                ]),
-        ),
+        "NC_SI" => Some(ProtocolDef::new("NC_SI", 128).with_fields(vec![
+            FieldDef::new("mc_id", 0, 8, FieldType::Uint),
+            FieldDef::new("header_revision", 8, 8, FieldType::Uint).with_default_value("1"),
+            FieldDef::new("reserved", 16, 8, FieldType::Pad),
+            FieldDef::new("iid", 24, 8, FieldType::Uint).with_default_value("1"),
+            FieldDef::new("command", 32, 8, FieldType::Uint).with_default_value("1"), // Clear Initial State
+            FieldDef::new("channel_id", 40, 8, FieldType::Uint),
+            FieldDef::new("payload_length", 48, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("reserved2", 64, 32, FieldType::Pad),
+            FieldDef::new("reserved3", 96, 32, FieldType::Pad),
+        ])),
         // ── LLTD (Link Layer Topology Discovery, 14 bytes min) ──
         "LLTD" => Some(
             ProtocolDef::new("LLTD", 112)
                 .with_variable_length()
                 .with_fields(vec![
-                    FieldDef::new("version", 0, 8, FieldType::Uint)
-                        .with_default_value("1"),
+                    FieldDef::new("version", 0, 8, FieldType::Uint).with_default_value("1"),
                     FieldDef::new("type_of_service", 8, 8, FieldType::Uint),
                     FieldDef::new("reserved", 16, 8, FieldType::Pad),
                     FieldDef::new("function", 24, 8, FieldType::Uint),
@@ -609,20 +486,15 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 ]),
         ),
         // ── EDSA (Marvell EtherType DSA tag) ──
-        "EDSA" => Some(
-            ProtocolDef::new("EDSA", 64)
-                .with_fields(vec![
+        "EDSA" => Some(ProtocolDef::new("EDSA", 64).with_fields(vec![
                     FieldDef::new("tag_hi", 0, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("tag_lo", 16, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("ether_type", 32, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("2048"), // 0x0800 = IPv4
-                ]),
-        ),
+                ])),
         // ── IEC GOOSE (minimal valid BER-encoded GOOSE PDU) ──
-        "IEC_GOOSE" => Some(
-            ProtocolDef::new("IEC_GOOSE", 48)
-                .with_fields(vec![
+        "IEC_GOOSE" => Some(ProtocolDef::new("IEC_GOOSE", 48).with_fields(vec![
                     FieldDef::new("appid", 0, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("1"),
@@ -631,12 +503,9 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_default_value("8"),
                     FieldDef::new("reserved1", 32, 8, FieldType::Pad),
                     FieldDef::new("reserved2", 40, 8, FieldType::Pad),
-                ]),
-        ),
+                ])),
         // ── IEC SV (Sampled Values) ──
-        "IEC_SV" => Some(
-            ProtocolDef::new("IEC_SV", 48)
-                .with_fields(vec![
+        "IEC_SV" => Some(ProtocolDef::new("IEC_SV", 48).with_fields(vec![
                     FieldDef::new("appid", 0, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("16384"), // 0x4000
@@ -645,36 +514,27 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_default_value("8"),
                     FieldDef::new("reserved1", 32, 8, FieldType::Pad),
                     FieldDef::new("reserved2", 40, 8, FieldType::Pad),
-                ]),
-        ),
+                ])),
         // ── CAPWAP (Control And Provisioning of Wireless APs) ──
-        "CAPWAP" => Some(
-            ProtocolDef::new("CAPWAP", 32)
-                .with_fields(vec![
+        "CAPWAP" => Some(ProtocolDef::new("CAPWAP", 32).with_fields(vec![
                     // Preamble: version(4)=0, type(4)=0
                     FieldDef::new("preamble", 0, 8, FieldType::Uint),
                     // HLEN(5)=2, RID(5)=0, WBID(5)=1, T(1), F(1), L(1)
                     FieldDef::new("header_flags", 8, 24, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("4194304"), // HLEN=2, WBID=1 -> 0x400000
-                ]),
-        ),
+                ])),
         // ── TZSP (TaZmen Sniffer Protocol) ──
-        "TZSP" => Some(
-            ProtocolDef::new("TZSP", 32)
-                .with_fields(vec![
+        "TZSP" => Some(ProtocolDef::new("TZSP", 32).with_fields(vec![
                     FieldDef::new("version", 0, 8, FieldType::Uint)
                         .with_default_value("1"),
                     FieldDef::new("type", 8, 8, FieldType::Uint),
                     FieldDef::new("encap", 16, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("1"), // Ethernet
-                ]),
-        ),
+                ])),
         // ── SRT (Secure Reliable Transport) ──
-        "SRT" => Some(
-            ProtocolDef::new("SRT", 128)
-                .with_fields(vec![
+        "SRT" => Some(ProtocolDef::new("SRT", 128).with_fields(vec![
                     // UDT/SRT header: control bit + type + subtype
                     FieldDef::new("header", 0, 32, FieldType::Uint)
                         .with_endian(Endian::Big)
@@ -685,8 +545,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_endian(Endian::Big),
                     FieldDef::new("dst_socket_id", 96, 32, FieldType::Uint)
                         .with_endian(Endian::Big),
-                ]),
-        ),
+                ])),
         // ── GUE (Generic UDP Encapsulation) ── RFC 8926
         "GUE" => Some(
             ProtocolDef::new("GUE", 32)
@@ -694,80 +553,49 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("version", 0, 2, FieldType::Uint),
                     FieldDef::new("c_bit", 2, 1, FieldType::Uint),
                     FieldDef::new("hlen", 3, 5, FieldType::Uint),
-                    FieldDef::new("proto", 8, 8, FieldType::Enum)
-                        .with_default_value("4"), // IPv4 inner
+                    FieldDef::new("proto", 8, 8, FieldType::Enum).with_default_value("4"), // IPv4 inner
                     FieldDef::new("flags", 16, 16, FieldType::Flags).with_endian(Endian::Big),
                 ])
                 .with_dispatch_field("proto"),
         ),
         // ── STT (Stateless Transport Tunneling) ── draft-davie-stt
-        "STT" => Some(
-            ProtocolDef::new("STT", 144)
-                .with_fields(vec![
-                    FieldDef::new("version", 0, 8, FieldType::Uint),
-                    FieldDef::new("flags", 8, 8, FieldType::Flags),
-                    FieldDef::new("l4_offset", 16, 8, FieldType::Uint)
-                        .with_default_value("14"),
-                    FieldDef::new("reserved", 24, 8, FieldType::Uint),
-                    FieldDef::new("max_seg_size", 32, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("pcp_v_vlanid", 48, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("context_id", 64, 64, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("padding", 128, 16, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+        "STT" => Some(ProtocolDef::new("STT", 144).with_fields(vec![
+            FieldDef::new("version", 0, 8, FieldType::Uint),
+            FieldDef::new("flags", 8, 8, FieldType::Flags),
+            FieldDef::new("l4_offset", 16, 8, FieldType::Uint).with_default_value("14"),
+            FieldDef::new("reserved", 24, 8, FieldType::Uint),
+            FieldDef::new("max_seg_size", 32, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("pcp_v_vlanid", 48, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("context_id", 64, 64, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("padding", 128, 16, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── BT_RFCOMM (RFCOMM frame: address + control + length + FCS) ──
-        "BT_RFCOMM" => Some(
-            ProtocolDef::new("BT_RFCOMM", 32)
-                .with_fields(vec![
-                    FieldDef::new("address", 0, 8, FieldType::Uint)
-                        .with_default_value("3"), // DLCI=0, EA=1, CR=1
-                    FieldDef::new("control", 8, 8, FieldType::Uint)
-                        .with_default_value("63"), // SABM (0x3F)
-                    FieldDef::new("length", 16, 8, FieldType::Uint)
-                        .with_default_value("1"), // length=0, EA=1
-                    FieldDef::new("fcs", 24, 8, FieldType::Uint)
-                        .with_default_value("29"), // FCS for DLCI=0 SABM
-                ]),
-        ),
+        "BT_RFCOMM" => Some(ProtocolDef::new("BT_RFCOMM", 32).with_fields(vec![
+            FieldDef::new("address", 0, 8, FieldType::Uint).with_default_value("3"), // DLCI=0, EA=1, CR=1
+            FieldDef::new("control", 8, 8, FieldType::Uint).with_default_value("63"), // SABM (0x3F)
+            FieldDef::new("length", 16, 8, FieldType::Uint).with_default_value("1"), // length=0, EA=1
+            FieldDef::new("fcs", 24, 8, FieldType::Uint).with_default_value("29"), // FCS for DLCI=0 SABM
+        ])),
         // ── BT_BNEP (Bluetooth Network Encapsulation Protocol) ──
-        "BT_BNEP" => Some(
-            ProtocolDef::new("BT_BNEP", 16)
-                .with_fields(vec![
-                    // Type(7) + extension(1): type=0 (General Ethernet)
-                    FieldDef::new("type_ext", 0, 8, FieldType::Uint),
-                    FieldDef::new("reserved", 8, 8, FieldType::Pad),
-                ]),
-        ),
+        "BT_BNEP" => Some(ProtocolDef::new("BT_BNEP", 16).with_fields(vec![
+            // Type(7) + extension(1): type=0 (General Ethernet)
+            FieldDef::new("type_ext", 0, 8, FieldType::Uint),
+            FieldDef::new("reserved", 8, 8, FieldType::Pad),
+        ])),
         // ── BT_SDP (Service Discovery Protocol) ──
-        "BT_SDP" => Some(
-            ProtocolDef::new("BT_SDP", 40)
-                .with_fields(vec![
-                    FieldDef::new("pdu_id", 0, 8, FieldType::Uint)
-                        .with_default_value("1"), // SDP_ErrorResponse
-                    FieldDef::new("transaction_id", 8, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("param_length", 24, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                ]),
-        ),
+        "BT_SDP" => Some(ProtocolDef::new("BT_SDP", 40).with_fields(vec![
+            FieldDef::new("pdu_id", 0, 8, FieldType::Uint).with_default_value("1"), // SDP_ErrorResponse
+            FieldDef::new("transaction_id", 8, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("param_length", 24, 16, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── BT_AVDTP (Audio/Video Distribution Transport Protocol) ──
-        "BT_AVDTP" => Some(
-            ProtocolDef::new("BT_AVDTP", 16)
-                .with_fields(vec![
-                    // Transaction label(4) + Packet type(2) + Message type(2)
-                    FieldDef::new("header", 0, 8, FieldType::Uint)
-                        .with_default_value("48"), // trans=0, single=3, command=0
-                    FieldDef::new("signal_id", 8, 8, FieldType::Uint)
-                        .with_default_value("1"), // AVDTP_DISCOVER
-                ]),
-        ),
+        "BT_AVDTP" => Some(ProtocolDef::new("BT_AVDTP", 16).with_fields(vec![
+            // Transaction label(4) + Packet type(2) + Message type(2)
+            FieldDef::new("header", 0, 8, FieldType::Uint).with_default_value("48"), // trans=0, single=3, command=0
+            FieldDef::new("signal_id", 8, 8, FieldType::Uint).with_default_value("1"), // AVDTP_DISCOVER
+        ])),
         // ── NTLMSSP (NT LAN Manager Security Support Provider) ──
-        "NTLMSSP" => Some(
-            ProtocolDef::new("NTLMSSP", 96)
-                .with_fields(vec![
+        "NTLMSSP" => Some(ProtocolDef::new("NTLMSSP", 96).with_fields(vec![
                     // Signature: "NTLMSSP\0" = 4E544C4D53535000
                     FieldDef::new("signature_lo", 0, 32, FieldType::Uint)
                         .with_endian(Endian::Little)
@@ -778,63 +606,43 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("message_type", 64, 32, FieldType::Uint)
                         .with_endian(Endian::Little)
                         .with_default_value("1"), // Negotiate
-                ]),
-        ),
+                ])),
         // ── MCTP (Management Component Transport Protocol) ──
-        "MCTP" => Some(
-            ProtocolDef::new("MCTP", 32)
-                .with_fields(vec![
-                    FieldDef::new("version", 0, 4, FieldType::Uint)
-                        .with_default_value("1"),
-                    FieldDef::new("reserved", 4, 4, FieldType::Pad),
-                    FieldDef::new("dest_eid", 8, 8, FieldType::Uint),
-                    FieldDef::new("src_eid", 16, 8, FieldType::Uint)
-                        .with_default_value("1"),
-                    FieldDef::new("flags_seq_tag", 24, 8, FieldType::Uint)
-                        .with_default_value("200"), // SOM=1, EOM=1, seq=0, TO=0, tag=8
-                ]),
-        ),
+        "MCTP" => Some(ProtocolDef::new("MCTP", 32).with_fields(vec![
+            FieldDef::new("version", 0, 4, FieldType::Uint).with_default_value("1"),
+            FieldDef::new("reserved", 4, 4, FieldType::Pad),
+            FieldDef::new("dest_eid", 8, 8, FieldType::Uint),
+            FieldDef::new("src_eid", 16, 8, FieldType::Uint).with_default_value("1"),
+            FieldDef::new("flags_seq_tag", 24, 8, FieldType::Uint).with_default_value("200"), // SOM=1, EOM=1, seq=0, TO=0, tag=8
+        ])),
         // ── X25 (X.25 Packet Layer Protocol) ──
-        "X25" => Some(
-            ProtocolDef::new("X25", 24)
-                .with_fields(vec![
-                    FieldDef::new("gfi_lcg", 0, 8, FieldType::Uint)
-                        .with_default_value("16"), // GFI=0001 (modulo 8), LCG=0
-                    FieldDef::new("lcn", 8, 8, FieldType::Uint)
-                        .with_default_value("1"),
-                    FieldDef::new("type", 16, 8, FieldType::Uint)
-                        .with_default_value("11"), // Call Request (0x0B)
-                ]),
-        ),
+        "X25" => Some(ProtocolDef::new("X25", 24).with_fields(vec![
+            FieldDef::new("gfi_lcg", 0, 8, FieldType::Uint).with_default_value("16"), // GFI=0001 (modulo 8), LCG=0
+            FieldDef::new("lcn", 8, 8, FieldType::Uint).with_default_value("1"),
+            FieldDef::new("type", 16, 8, FieldType::Uint).with_default_value("11"), // Call Request (0x0B)
+        ])),
         // ── DSA (Distributed Switch Architecture tag) ──
-        "DSA" => Some(
-            ProtocolDef::new("DSA", 32)
-                .with_fields(vec![
-                    FieldDef::new("tag_hi", 0, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("tag_lo", 16, 16, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+        "DSA" => Some(ProtocolDef::new("DSA", 32).with_fields(vec![
+            FieldDef::new("tag_hi", 0, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("tag_lo", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── Teredo (IPv6 over UDP tunneling, RFC 4380) ──
         // Minimum: an encapsulated IPv6 header (version=6 in first nibble)
         "Teredo" => Some(
             ProtocolDef::new("Teredo", 320) // 40-byte IPv6 header
                 .with_fields(vec![
-                    FieldDef::new("version", 0, 4, FieldType::Uint)
-                        .with_default_value("6"), // IPv6
+                    FieldDef::new("version", 0, 4, FieldType::Uint).with_default_value("6"), // IPv6
                     FieldDef::new("traffic_class", 4, 8, FieldType::Uint),
                     FieldDef::new("flow_label", 12, 20, FieldType::Uint),
                     FieldDef::new("payload_length", 32, 16, FieldType::Uint)
                         .with_endian(Endian::Big),
-                    FieldDef::new("next_header", 48, 8, FieldType::Uint)
-                        .with_default_value("59"), // No Next Header
-                    FieldDef::new("hop_limit", 56, 8, FieldType::Uint)
-                        .with_default_value("64"),
+                    FieldDef::new("next_header", 48, 8, FieldType::Uint).with_default_value("59"), // No Next Header
+                    FieldDef::new("hop_limit", 56, 8, FieldType::Uint).with_default_value("64"),
                     // src: 2001:0000:... (Teredo prefix)
                     FieldDef::new("src_addr_hi", 64, 64, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("2306124484190404608"), // 0x20010000_00000000
-                    FieldDef::new("src_addr_lo", 128, 64, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("src_addr_lo", 128, 64, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("dst_addr_hi", 192, 64, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("2306124484190404608"),
@@ -848,13 +656,10 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
             ProtocolDef::new("LWAPP", 48) // 6-byte LWAPP header
                 .with_fields(vec![
                     // Flags: version(2)=0, RID(3)=0, C(1)=1 (control), F(1)=0, L(1)=0
-                    FieldDef::new("flags", 0, 8, FieldType::Uint)
-                        .with_default_value("4"), // C bit = control message
+                    FieldDef::new("flags", 0, 8, FieldType::Uint).with_default_value("4"), // C bit = control message
                     FieldDef::new("fragment_id", 8, 8, FieldType::Uint),
-                    FieldDef::new("length", 16, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("status", 32, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("length", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("status", 32, 16, FieldType::Uint).with_endian(Endian::Big),
                 ]),
         ),
         // ── MPLS_OAM (MPLS Echo / LSP Ping, RFC 4379) ──
@@ -868,8 +673,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("msg_type", 16, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("1"), // Echo Request
-                    FieldDef::new("reply_mode", 32, 8, FieldType::Uint)
-                        .with_default_value("2"), // Reply via IPv4
+                    FieldDef::new("reply_mode", 32, 8, FieldType::Uint).with_default_value("2"), // Reply via IPv4
                     FieldDef::new("return_code", 40, 8, FieldType::Uint),
                     FieldDef::new("return_subcode", 48, 8, FieldType::Uint),
                     FieldDef::new("sender_handle", 56, 32, FieldType::Uint)
@@ -878,12 +682,10 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_endian(Endian::Big)
                         .with_default_value("1"),
                     // Timestamps: sender (64 bits) + receiver (64 bits)
-                    FieldDef::new("ts_sent_sec", 120, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("ts_sent_sec", 120, 32, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("ts_sent_usec", 152, 32, FieldType::Uint)
                         .with_endian(Endian::Big),
-                    FieldDef::new("ts_recv_sec", 184, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("ts_recv_sec", 184, 32, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("ts_recv_usec", 216, 32, FieldType::Uint)
                         .with_endian(Endian::Big),
                 ]),
@@ -907,8 +709,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("xid", 0, 32, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("1"),
-                    FieldDef::new("msg_type", 32, 32, FieldType::Uint)
-                        .with_endian(Endian::Big), // 0=Call
+                    FieldDef::new("msg_type", 32, 32, FieldType::Uint).with_endian(Endian::Big), // 0=Call
                     FieldDef::new("rpc_version", 64, 32, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("2"),
@@ -918,23 +719,16 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("program_version", 128, 32, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("3"), // NFSv3
-                    FieldDef::new("procedure", 160, 32, FieldType::Uint)
-                        .with_endian(Endian::Big), // NULL procedure
-                    FieldDef::new("cred_flavor", 192, 32, FieldType::Uint)
-                        .with_endian(Endian::Big), // AUTH_NULL
-                    FieldDef::new("cred_length", 224, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("verf_flavor", 256, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("verf_length", 288, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("procedure", 160, 32, FieldType::Uint).with_endian(Endian::Big), // NULL procedure
+                    FieldDef::new("cred_flavor", 192, 32, FieldType::Uint).with_endian(Endian::Big), // AUTH_NULL
+                    FieldDef::new("cred_length", 224, 32, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("verf_flavor", 256, 32, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("verf_length", 288, 32, FieldType::Uint).with_endian(Endian::Big),
                 ]),
         ),
         // ── AMQP (Advanced Message Queuing Protocol) ──
         // AMQP 0-9-1 protocol header: "AMQP" + 0x00 + major.minor.revision
-        "AMQP" => Some(
-            ProtocolDef::new("AMQP", 64)
-                .with_fields(vec![
+        "AMQP" => Some(ProtocolDef::new("AMQP", 64).with_fields(vec![
                     FieldDef::new("signature", 0, 32, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("1095586645"), // "AMQP" = 0x414D5150
@@ -945,8 +739,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_default_value("9"),
                     FieldDef::new("revision", 56, 8, FieldType::Uint)
                         .with_default_value("1"),
-                ]),
-        ),
+                ])),
         // ── SMTP: text protocol, needs banner line ──
         // SMTP needs "220 " server greeting to trigger dissector
         "SMTP" => Some(
@@ -974,30 +767,20 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
             ProtocolDef::new("OCSP", 80) // 10 bytes minimal DER
                 .with_fields(vec![
                     // SEQUENCE tag + length (outer OCSPRequest)
-                    FieldDef::new("seq_tag", 0, 8, FieldType::Uint)
-                        .with_default_value("48"), // 0x30 = SEQUENCE
-                    FieldDef::new("seq_len", 8, 8, FieldType::Uint)
-                        .with_default_value("8"),
+                    FieldDef::new("seq_tag", 0, 8, FieldType::Uint).with_default_value("48"), // 0x30 = SEQUENCE
+                    FieldDef::new("seq_len", 8, 8, FieldType::Uint).with_default_value("8"),
                     // Inner SEQUENCE (TBSRequest)
-                    FieldDef::new("tbs_tag", 16, 8, FieldType::Uint)
-                        .with_default_value("48"), // 0x30
-                    FieldDef::new("tbs_len", 24, 8, FieldType::Uint)
-                        .with_default_value("6"),
+                    FieldDef::new("tbs_tag", 16, 8, FieldType::Uint).with_default_value("48"), // 0x30
+                    FieldDef::new("tbs_len", 24, 8, FieldType::Uint).with_default_value("6"),
                     // requestList SEQUENCE OF
-                    FieldDef::new("reqlist_tag", 32, 8, FieldType::Uint)
-                        .with_default_value("48"), // 0x30
-                    FieldDef::new("reqlist_len", 40, 8, FieldType::Uint)
-                        .with_default_value("4"),
+                    FieldDef::new("reqlist_tag", 32, 8, FieldType::Uint).with_default_value("48"), // 0x30
+                    FieldDef::new("reqlist_len", 40, 8, FieldType::Uint).with_default_value("4"),
                     // Single Request: SEQUENCE { reqCert CertID }
-                    FieldDef::new("req_tag", 48, 8, FieldType::Uint)
-                        .with_default_value("48"), // 0x30
-                    FieldDef::new("req_len", 56, 8, FieldType::Uint)
-                        .with_default_value("2"),
+                    FieldDef::new("req_tag", 48, 8, FieldType::Uint).with_default_value("48"), // 0x30
+                    FieldDef::new("req_len", 56, 8, FieldType::Uint).with_default_value("2"),
                     // CertID: SEQUENCE {}
-                    FieldDef::new("certid_tag", 64, 8, FieldType::Uint)
-                        .with_default_value("48"), // 0x30
-                    FieldDef::new("certid_len", 72, 8, FieldType::Uint)
-                        .with_default_value("0"),
+                    FieldDef::new("certid_tag", 64, 8, FieldType::Uint).with_default_value("48"), // 0x30
+                    FieldDef::new("certid_len", 72, 8, FieldType::Uint).with_default_value("0"),
                 ]),
         ),
         // ══════════════════════════════════════════════════════════════
@@ -1006,35 +789,28 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
 
         // ── DCCP (Datagram Congestion Control Protocol) ── RFC 4340
         // 12-byte generic header (before type-specific fields)
-        "DCCP" => Some(
-            ProtocolDef::new("DCCP", 96)
-                .with_fields(vec![
-                    FieldDef::new("src_port", 0, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("dst_port", 16, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("data_offset", 32, 8, FieldType::Uint)
-                        .with_default_value("3"), // 3 × 32-bit words = 12 bytes
-                    FieldDef::new("ccval", 40, 4, FieldType::Uint),
-                    FieldDef::new("cscov", 44, 4, FieldType::Uint),
-                    FieldDef::new("checksum", 48, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("res", 64, 3, FieldType::Uint),
-                    FieldDef::new("type", 67, 4, FieldType::Uint), // 0=Request
-                    FieldDef::new("x", 71, 1, FieldType::Uint),    // extended seq
-                    FieldDef::new("seq_high", 72, 8, FieldType::Uint),
-                    FieldDef::new("seq_low", 80, 16, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+        "DCCP" => Some(ProtocolDef::new("DCCP", 96).with_fields(vec![
+            FieldDef::new("src_port", 0, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("dst_port", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("data_offset", 32, 8, FieldType::Uint).with_default_value("3"), // 3 × 32-bit words = 12 bytes
+            FieldDef::new("ccval", 40, 4, FieldType::Uint),
+            FieldDef::new("cscov", 44, 4, FieldType::Uint),
+            FieldDef::new("checksum", 48, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("res", 64, 3, FieldType::Uint),
+            FieldDef::new("type", 67, 4, FieldType::Uint), // 0=Request
+            FieldDef::new("x", 71, 1, FieldType::Uint),    // extended seq
+            FieldDef::new("seq_high", 72, 8, FieldType::Uint),
+            FieldDef::new("seq_low", 80, 16, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── UDPLite ── RFC 3828
-        "UDPLite" => Some(
-            ProtocolDef::new("UDPLite", 64)
-                .with_fields(vec![
+        "UDPLite" => Some(ProtocolDef::new("UDPLite", 64).with_fields(vec![
                     FieldDef::new("src_port", 0, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("dst_port", 16, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("checksum_coverage", 32, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("8"), // cover header only
                     FieldDef::new("checksum", 48, 16, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+                ])),
         // ── IPComp (IP Payload Compression) ── RFC 3173
         "IPComp" => Some(
             ProtocolDef::new("IPComp", 32)
@@ -1049,9 +825,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         ),
         // ── NVGRE (Network Virtualization using GRE) ── RFC 7637
         // GRE header with Key bit set, protocol_type=0x6558 (TransEther)
-        "NVGRE" => Some(
-            ProtocolDef::new("NVGRE", 64)
-                .with_fields(vec![
+        "NVGRE" => Some(ProtocolDef::new("NVGRE", 64).with_fields(vec![
                     FieldDef::new("flags", 0, 4, FieldType::Flags)
                         .with_default_value("2"), // K bit set
                     FieldDef::new("version", 4, 3, FieldType::Uint),
@@ -1061,26 +835,19 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_default_value("25944"), // 0x6558 TransEther
                     FieldDef::new("vsid", 32, 24, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("flow_id", 56, 8, FieldType::Uint),
-                ]),
-        ),
+                ])),
         // ── EtherIP ── RFC 3378
-        "EtherIP" => Some(
-            ProtocolDef::new("EtherIP", 16)
-                .with_fields(vec![
-                    FieldDef::new("version", 0, 4, FieldType::Uint)
-                        .with_default_value("3"), // version 3
-                    FieldDef::new("reserved", 4, 12, FieldType::Uint),
-                ]),
-        ),
+        "EtherIP" => Some(ProtocolDef::new("EtherIP", 16).with_fields(vec![
+            FieldDef::new("version", 0, 4, FieldType::Uint).with_default_value("3"), // version 3
+            FieldDef::new("reserved", 4, 12, FieldType::Uint),
+        ])),
         // ── VXLAN_GPE (VXLAN Generic Protocol Extension) ── draft-ietf-nvo3
         "VXLAN_GPE" => Some(
             ProtocolDef::new("VXLAN_GPE", 64)
                 .with_fields(vec![
-                    FieldDef::new("flags", 0, 8, FieldType::Flags)
-                        .with_default_value("12"), // I+P bits (0x0C)
+                    FieldDef::new("flags", 0, 8, FieldType::Flags).with_default_value("12"), // I+P bits (0x0C)
                     FieldDef::new("reserved0", 8, 16, FieldType::Uint),
-                    FieldDef::new("next_protocol", 24, 8, FieldType::Enum)
-                        .with_default_value("1"), // IPv4
+                    FieldDef::new("next_protocol", 24, 8, FieldType::Enum).with_default_value("1"), // IPv4
                     FieldDef::new("vni", 32, 24, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("reserved1", 56, 8, FieldType::Uint),
                 ])
@@ -1090,10 +857,8 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "OSPFv3" => Some(
             ProtocolDef::new("OSPFv3", 128) // 16 bytes
                 .with_fields(vec![
-                    FieldDef::new("version", 0, 8, FieldType::Uint)
-                        .with_default_value("3"),
-                    FieldDef::new("type", 8, 8, FieldType::Uint)
-                        .with_default_value("1"), // Hello
+                    FieldDef::new("version", 0, 8, FieldType::Uint).with_default_value("3"),
+                    FieldDef::new("type", 8, 8, FieldType::Uint).with_default_value("1"), // Hello
                     FieldDef::new("length", 16, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("16"),
@@ -1110,10 +875,8 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "RIPng" => Some(
             ProtocolDef::new("RIPng", 32) // 4-byte header
                 .with_fields(vec![
-                    FieldDef::new("command", 0, 8, FieldType::Uint)
-                        .with_default_value("2"), // Response
-                    FieldDef::new("version", 8, 8, FieldType::Uint)
-                        .with_default_value("1"),
+                    FieldDef::new("command", 0, 8, FieldType::Uint).with_default_value("2"), // Response
+                    FieldDef::new("version", 8, 8, FieldType::Uint).with_default_value("1"),
                     FieldDef::new("reserved", 16, 16, FieldType::Uint),
                 ]),
         ),
@@ -1121,8 +884,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "PIM" => Some(
             ProtocolDef::new("PIM", 32) // 4-byte header
                 .with_fields(vec![
-                    FieldDef::new("version", 0, 4, FieldType::Uint)
-                        .with_default_value("2"),
+                    FieldDef::new("version", 0, 4, FieldType::Uint).with_default_value("2"),
                     FieldDef::new("type", 4, 4, FieldType::Uint), // 0=Hello
                     FieldDef::new("reserved", 8, 8, FieldType::Uint),
                     FieldDef::new("checksum", 16, 16, FieldType::Uint).with_endian(Endian::Big),
@@ -1132,8 +894,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "MSDP" => Some(
             ProtocolDef::new("MSDP", 24) // 3-byte TLV header
                 .with_fields(vec![
-                    FieldDef::new("type", 0, 8, FieldType::Uint)
-                        .with_default_value("4"), // KeepAlive
+                    FieldDef::new("type", 0, 8, FieldType::Uint).with_default_value("4"), // KeepAlive
                     FieldDef::new("length", 8, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("3"), // 3 bytes (header only)
@@ -1143,17 +904,13 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "CARP" => Some(
             ProtocolDef::new("CARP", 160) // 20 bytes
                 .with_fields(vec![
-                    FieldDef::new("version", 0, 4, FieldType::Uint)
-                        .with_default_value("2"),
-                    FieldDef::new("type", 4, 4, FieldType::Uint)
-                        .with_default_value("1"), // Advertisement
-                    FieldDef::new("vhid", 8, 8, FieldType::Uint)
-                        .with_default_value("1"),
+                    FieldDef::new("version", 0, 4, FieldType::Uint).with_default_value("2"),
+                    FieldDef::new("type", 4, 4, FieldType::Uint).with_default_value("1"), // Advertisement
+                    FieldDef::new("vhid", 8, 8, FieldType::Uint).with_default_value("1"),
                     FieldDef::new("advskew", 16, 8, FieldType::Uint),
                     FieldDef::new("authlen", 24, 8, FieldType::Uint),
                     FieldDef::new("demotion", 32, 8, FieldType::Uint),
-                    FieldDef::new("advbase", 40, 8, FieldType::Uint)
-                        .with_default_value("1"),
+                    FieldDef::new("advbase", 40, 8, FieldType::Uint).with_default_value("1"),
                     FieldDef::new("checksum", 48, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("counter0", 64, 32, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("counter1", 96, 32, FieldType::Uint).with_endian(Endian::Big),
@@ -1166,14 +923,10 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 .with_fields(vec![
                     FieldDef::new("version", 0, 8, FieldType::Uint),
                     FieldDef::new("opcode", 8, 8, FieldType::Uint), // 0=Hello
-                    FieldDef::new("state", 16, 8, FieldType::Uint)
-                        .with_default_value("16"), // Active
-                    FieldDef::new("hellotime", 24, 8, FieldType::Uint)
-                        .with_default_value("3"),
-                    FieldDef::new("holdtime", 32, 8, FieldType::Uint)
-                        .with_default_value("10"),
-                    FieldDef::new("priority", 40, 8, FieldType::Uint)
-                        .with_default_value("100"),
+                    FieldDef::new("state", 16, 8, FieldType::Uint).with_default_value("16"), // Active
+                    FieldDef::new("hellotime", 24, 8, FieldType::Uint).with_default_value("3"),
+                    FieldDef::new("holdtime", 32, 8, FieldType::Uint).with_default_value("10"),
+                    FieldDef::new("priority", 40, 8, FieldType::Uint).with_default_value("100"),
                     FieldDef::new("group", 48, 8, FieldType::Uint),
                     FieldDef::new("reserved", 56, 8, FieldType::Uint),
                     FieldDef::new("auth", 64, 64, FieldType::Uint).with_endian(Endian::Big),
@@ -1207,10 +960,8 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 .with_fields(vec![
                     FieldDef::new("next_header", 0, 8, FieldType::Enum),
                     FieldDef::new("hdr_ext_len", 8, 8, FieldType::Uint), // in 8-octet units, minus 1
-                    FieldDef::new("opt_type", 16, 8, FieldType::Uint)
-                        .with_default_value("1"), // PadN
-                    FieldDef::new("opt_len", 24, 8, FieldType::Uint)
-                        .with_default_value("4"),
+                    FieldDef::new("opt_type", 16, 8, FieldType::Uint).with_default_value("1"), // PadN
+                    FieldDef::new("opt_len", 24, 8, FieldType::Uint).with_default_value("4"),
                     FieldDef::new("opt_data", 32, 32, FieldType::Uint),
                 ])
                 .with_dispatch_field("next_header"),
@@ -1237,10 +988,8 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "PIM_Assert" => Some(
             ProtocolDef::new("PIM_Assert", 64) // 8 bytes PIM header + payload
                 .with_fields(vec![
-                    FieldDef::new("version", 0, 4, FieldType::Uint)
-                        .with_default_value("2"),
-                    FieldDef::new("type", 4, 4, FieldType::Uint)
-                        .with_default_value("5"), // Assert
+                    FieldDef::new("version", 0, 4, FieldType::Uint).with_default_value("2"),
+                    FieldDef::new("type", 4, 4, FieldType::Uint).with_default_value("5"), // Assert
                     FieldDef::new("reserved", 8, 8, FieldType::Uint),
                     FieldDef::new("checksum", 16, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("group_addr", 32, 32, FieldType::Ipv4Addr)
@@ -1248,39 +997,28 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 ]),
         ),
         // ── PIM_BSR (Bootstrap Router) ── RFC 4601 (type=4)
-        "PIM_BSR" => Some(
-            ProtocolDef::new("PIM_BSR", 64)
-                .with_fields(vec![
-                    FieldDef::new("version", 0, 4, FieldType::Uint)
-                        .with_default_value("2"),
-                    FieldDef::new("type", 4, 4, FieldType::Uint)
-                        .with_default_value("4"), // Bootstrap
-                    FieldDef::new("reserved", 8, 8, FieldType::Uint),
-                    FieldDef::new("checksum", 16, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("fragment_tag", 32, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("hash_mask_len", 48, 8, FieldType::Uint),
-                    FieldDef::new("bsr_priority", 56, 8, FieldType::Uint),
-                ]),
-        ),
+        "PIM_BSR" => Some(ProtocolDef::new("PIM_BSR", 64).with_fields(vec![
+            FieldDef::new("version", 0, 4, FieldType::Uint).with_default_value("2"),
+            FieldDef::new("type", 4, 4, FieldType::Uint).with_default_value("4"), // Bootstrap
+            FieldDef::new("reserved", 8, 8, FieldType::Uint),
+            FieldDef::new("checksum", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("fragment_tag", 32, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("hash_mask_len", 48, 8, FieldType::Uint),
+            FieldDef::new("bsr_priority", 56, 8, FieldType::Uint),
+        ])),
         // ── PIMv6 ── RFC 3973 (PIM over IPv6, same header as PIM)
-        "PIMv6" => Some(
-            ProtocolDef::new("PIMv6", 32)
-                .with_fields(vec![
-                    FieldDef::new("version", 0, 4, FieldType::Uint)
-                        .with_default_value("2"),
-                    FieldDef::new("type", 4, 4, FieldType::Uint),
-                    FieldDef::new("reserved", 8, 8, FieldType::Uint),
-                    FieldDef::new("checksum", 16, 16, FieldType::Uint).with_endian(Endian::Big),
-                ]),
-        ),
+        "PIMv6" => Some(ProtocolDef::new("PIMv6", 32).with_fields(vec![
+            FieldDef::new("version", 0, 4, FieldType::Uint).with_default_value("2"),
+            FieldDef::new("type", 4, 4, FieldType::Uint),
+            FieldDef::new("reserved", 8, 8, FieldType::Uint),
+            FieldDef::new("checksum", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── PCP (Port Control Protocol) ── RFC 6887
         "PCP" => Some(
             ProtocolDef::new("PCP", 192) // 24 bytes
                 .with_fields(vec![
-                    FieldDef::new("version", 0, 8, FieldType::Uint)
-                        .with_default_value("2"),
-                    FieldDef::new("opcode", 8, 8, FieldType::Uint)
-                        .with_default_value("1"), // MAP request (R=0)
+                    FieldDef::new("version", 0, 8, FieldType::Uint).with_default_value("2"),
+                    FieldDef::new("opcode", 8, 8, FieldType::Uint).with_default_value("1"), // MAP request (R=0)
                     FieldDef::new("reserved", 16, 16, FieldType::Uint),
                     FieldDef::new("lifetime", 32, 32, FieldType::Uint)
                         .with_endian(Endian::Big)
@@ -1293,10 +1031,8 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "PFCP" => Some(
             ProtocolDef::new("PFCP", 64) // 8-byte base header (no SEID)
                 .with_fields(vec![
-                    FieldDef::new("flags", 0, 8, FieldType::Flags)
-                        .with_default_value("32"), // version=1 (0x20)
-                    FieldDef::new("message_type", 8, 8, FieldType::Uint)
-                        .with_default_value("1"), // Heartbeat Request
+                    FieldDef::new("flags", 0, 8, FieldType::Flags).with_default_value("32"), // version=1 (0x20)
+                    FieldDef::new("message_type", 8, 8, FieldType::Uint).with_default_value("1"), // Heartbeat Request
                     FieldDef::new("length", 16, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("4"),
@@ -1308,14 +1044,11 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "GTPv2_C" => Some(
             ProtocolDef::new("GTPv2_C", 96) // 12 bytes with TEID
                 .with_fields(vec![
-                    FieldDef::new("version", 0, 3, FieldType::Uint)
-                        .with_default_value("2"),
+                    FieldDef::new("version", 0, 3, FieldType::Uint).with_default_value("2"),
                     FieldDef::new("p_flag", 3, 1, FieldType::Uint),
-                    FieldDef::new("t_flag", 4, 1, FieldType::Uint)
-                        .with_default_value("1"), // TEID present
+                    FieldDef::new("t_flag", 4, 1, FieldType::Uint).with_default_value("1"), // TEID present
                     FieldDef::new("spare", 5, 3, FieldType::Uint),
-                    FieldDef::new("message_type", 8, 8, FieldType::Uint)
-                        .with_default_value("1"), // Echo Request
+                    FieldDef::new("message_type", 8, 8, FieldType::Uint).with_default_value("1"), // Echo Request
                     FieldDef::new("length", 16, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("8"),
@@ -1328,10 +1061,8 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "GTP_V0" => Some(
             ProtocolDef::new("GTP_V0", 160) // 20 bytes
                 .with_fields(vec![
-                    FieldDef::new("flags", 0, 8, FieldType::Flags)
-                        .with_default_value("30"), // version=0, PT=1, SNN=1, N-PDU=1 → 0x1E
-                    FieldDef::new("message_type", 8, 8, FieldType::Uint)
-                        .with_default_value("1"), // Echo Request
+                    FieldDef::new("flags", 0, 8, FieldType::Flags).with_default_value("30"), // version=0, PT=1, SNN=1, N-PDU=1 → 0x1E
+                    FieldDef::new("message_type", 8, 8, FieldType::Uint).with_default_value("1"), // Echo Request
                     FieldDef::new("length", 16, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("12"),
@@ -1365,22 +1096,17 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_default_value("1"),
                     FieldDef::new("global_flags", 16, 16, FieldType::Flags)
                         .with_endian(Endian::Big),
-                    FieldDef::new("msg_type", 32, 8, FieldType::Uint)
-                        .with_default_value("1"), // Echo Request
-                    FieldDef::new("reply_mode", 40, 8, FieldType::Uint)
-                        .with_default_value("2"), // Reply via IPv4/IPv6 UDP
+                    FieldDef::new("msg_type", 32, 8, FieldType::Uint).with_default_value("1"), // Echo Request
+                    FieldDef::new("reply_mode", 40, 8, FieldType::Uint).with_default_value("2"), // Reply via IPv4/IPv6 UDP
                     FieldDef::new("return_code", 48, 8, FieldType::Uint),
                     FieldDef::new("return_subcode", 56, 8, FieldType::Uint),
                     FieldDef::new("sender_handle", 64, 32, FieldType::Uint)
                         .with_endian(Endian::Big),
-                    FieldDef::new("seq_number", 96, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("ts_sent_sec", 128, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("seq_number", 96, 32, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("ts_sent_sec", 128, 32, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("ts_sent_frac", 160, 32, FieldType::Uint)
                         .with_endian(Endian::Big),
-                    FieldDef::new("ts_recv_sec", 192, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("ts_recv_sec", 192, 32, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("ts_recv_frac", 224, 32, FieldType::Uint)
                         .with_endian(Endian::Big),
                 ]),
@@ -1389,15 +1115,12 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "DoIP" => Some(
             ProtocolDef::new("DoIP", 64) // 8 bytes
                 .with_fields(vec![
-                    FieldDef::new("version", 0, 8, FieldType::Uint)
-                        .with_default_value("2"),
-                    FieldDef::new("inv_version", 8, 8, FieldType::Uint)
-                        .with_default_value("253"), // 0xFD = ~0x02
+                    FieldDef::new("version", 0, 8, FieldType::Uint).with_default_value("2"),
+                    FieldDef::new("inv_version", 8, 8, FieldType::Uint).with_default_value("253"), // 0xFD = ~0x02
                     FieldDef::new("type", 16, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("1"), // Vehicle identification request
-                    FieldDef::new("length", 32, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("length", 32, 32, FieldType::Uint).with_endian(Endian::Big),
                 ]),
         ),
         // ── DNS_TCP (DNS over TCP with 2-byte length prefix) ── RFC 1035
@@ -1425,37 +1148,24 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         // ── ECHO (Echo Protocol) ── RFC 862
         "ECHO" => Some(
             ProtocolDef::new("ECHO", 32) // 4 bytes of echo data
-                .with_fields(vec![
-                    FieldDef::new("data", 0, 32, FieldType::Uint)
-                        .with_endian(Endian::Big)
-                        .with_default_value("1"),
-                ]),
+                .with_fields(vec![FieldDef::new("data", 0, 32, FieldType::Uint)
+                    .with_endian(Endian::Big)
+                    .with_default_value("1")]),
         ),
         // ── DISCARD (Discard Protocol) ── RFC 863
-        "DISCARD" => Some(
-            ProtocolDef::new("DISCARD", 32)
-                .with_fields(vec![
-                    FieldDef::new("data", 0, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                ]),
-        ),
+        "DISCARD" => Some(ProtocolDef::new("DISCARD", 32).with_fields(vec![
+            FieldDef::new("data", 0, 32, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── CHARGEN (Character Generator) ── RFC 864
-        "CHARGEN" => Some(
-            ProtocolDef::new("CHARGEN", 32)
-                .with_fields(vec![
+        "CHARGEN" => Some(ProtocolDef::new("CHARGEN", 32).with_fields(vec![
                     FieldDef::new("data", 0, 32, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("538976288"), // " 0 " = 0x20203020
-                ]),
-        ),
+                ])),
         // ── DAYTIME (Daytime Protocol) ── RFC 867
-        "DAYTIME" => Some(
-            ProtocolDef::new("DAYTIME", 32)
-                .with_fields(vec![
-                    FieldDef::new("data", 0, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                ]),
-        ),
+        "DAYTIME" => Some(ProtocolDef::new("DAYTIME", 32).with_fields(vec![
+            FieldDef::new("data", 0, 32, FieldType::Uint).with_endian(Endian::Big),
+        ])),
         // ── IPX (Internetwork Packet Exchange) ── Novell
         "IPX" => Some(
             ProtocolDef::new("IPX", 240) // 30 bytes
@@ -1468,18 +1178,12 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_default_value("30"),
                     FieldDef::new("transport_control", 32, 8, FieldType::Uint),
                     FieldDef::new("packet_type", 40, 8, FieldType::Uint),
-                    FieldDef::new("dst_network", 48, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("dst_node", 80, 48, FieldType::MacAddr)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("dst_socket", 128, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("src_network", 144, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("src_node", 176, 48, FieldType::MacAddr)
-                        .with_endian(Endian::Big),
-                    FieldDef::new("src_socket", 224, 16, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("dst_network", 48, 32, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("dst_node", 80, 48, FieldType::MacAddr).with_endian(Endian::Big),
+                    FieldDef::new("dst_socket", 128, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("src_network", 144, 32, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("src_node", 176, 48, FieldType::MacAddr).with_endian(Endian::Big),
+                    FieldDef::new("src_socket", 224, 16, FieldType::Uint).with_endian(Endian::Big),
                 ]),
         ),
         // ── FCoE (Fibre Channel over Ethernet) ── FC-BB-5
@@ -1488,8 +1192,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 .with_fields(vec![
                     FieldDef::new("version", 0, 4, FieldType::Uint),
                     FieldDef::new("reserved", 4, 100, FieldType::Uint),
-                    FieldDef::new("sof", 104, 8, FieldType::Uint)
-                        .with_default_value("46"), // 0x2E = SOFi3
+                    FieldDef::new("sof", 104, 8, FieldType::Uint).with_default_value("46"), // 0x2E = SOFi3
                 ]),
         ),
         // ── AVTP (Audio Video Transport Protocol) ── IEEE 1722
@@ -1517,8 +1220,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 .with_fields(vec![
                     FieldDef::new("md_level", 0, 3, FieldType::Uint),
                     FieldDef::new("version", 3, 5, FieldType::Uint),
-                    FieldDef::new("opcode", 8, 8, FieldType::Uint)
-                        .with_default_value("1"), // CCM
+                    FieldDef::new("opcode", 8, 8, FieldType::Uint).with_default_value("1"), // CCM
                     FieldDef::new("flags", 16, 8, FieldType::Flags),
                     FieldDef::new("first_tlv_offset", 24, 8, FieldType::Uint)
                         .with_default_value("70"),
@@ -1542,16 +1244,12 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("start", 0, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("1478"), // 0x0564
-                    FieldDef::new("length", 16, 8, FieldType::Uint)
-                        .with_default_value("5"),
-                    FieldDef::new("control", 24, 8, FieldType::Uint)
-                        .with_default_value("196"), // 0xC4 = DIR=1, PRM=1, FCV=0, FC=4
+                    FieldDef::new("length", 16, 8, FieldType::Uint).with_default_value("5"),
+                    FieldDef::new("control", 24, 8, FieldType::Uint).with_default_value("196"), // 0xC4 = DIR=1, PRM=1, FCV=0, FC=4
                     FieldDef::new("destination", 32, 16, FieldType::Uint)
                         .with_endian(Endian::Little), // DNP3 uses little-endian!
-                    FieldDef::new("source", 48, 16, FieldType::Uint)
-                        .with_endian(Endian::Little),
-                    FieldDef::new("crc", 64, 16, FieldType::Uint)
-                        .with_endian(Endian::Little),
+                    FieldDef::new("source", 48, 16, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("crc", 64, 16, FieldType::Uint).with_endian(Endian::Little),
                 ]),
         ),
 
@@ -1580,8 +1278,7 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "HCI_Event" => Some(
             ProtocolDef::new("HCI_Event", 16) // 2-byte header
                 .with_fields(vec![
-                    FieldDef::new("event_code", 0, 8, FieldType::Uint)
-                        .with_default_value("14"), // Command Complete (0x0E)
+                    FieldDef::new("event_code", 0, 8, FieldType::Uint).with_default_value("14"), // Command Complete (0x0E)
                     FieldDef::new("param_len", 8, 8, FieldType::Uint),
                 ]),
         ),
@@ -1595,97 +1292,72 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 ]),
         ),
         // ── BT_ATT (Attribute Protocol, child of L2CAP cid=0x0004) ──
-        "BT_ATT" => Some(
-            ProtocolDef::new("BT_ATT", 8)
-                .with_fields(vec![
-                    FieldDef::new("opcode", 0, 8, FieldType::Uint)
-                        .with_default_value("2"), // Exchange MTU Request
-                ]),
-        ),
+        "BT_ATT" => Some(ProtocolDef::new("BT_ATT", 8).with_fields(vec![
+            FieldDef::new("opcode", 0, 8, FieldType::Uint).with_default_value("2"), // Exchange MTU Request
+        ])),
         // ── BT_SMP (Security Manager Protocol, child of L2CAP cid=0x0006) ──
         "BT_SMP" => Some(
             ProtocolDef::new("BT_SMP", 56) // 7 bytes for Pairing Request
                 .with_fields(vec![
-                    FieldDef::new("code", 0, 8, FieldType::Uint)
-                        .with_default_value("1"), // Pairing Request
+                    FieldDef::new("code", 0, 8, FieldType::Uint).with_default_value("1"), // Pairing Request
                     FieldDef::new("io_capability", 8, 8, FieldType::Uint),
                     FieldDef::new("oob_flag", 16, 8, FieldType::Uint),
                     FieldDef::new("auth_req", 24, 8, FieldType::Uint),
-                    FieldDef::new("max_key_size", 32, 8, FieldType::Uint)
-                        .with_default_value("16"),
+                    FieldDef::new("max_key_size", 32, 8, FieldType::Uint).with_default_value("16"),
                     FieldDef::new("init_key_dist", 40, 8, FieldType::Uint),
                     FieldDef::new("resp_key_dist", 48, 8, FieldType::Uint),
                 ]),
         ),
         // ── LMP (Link Manager Protocol, Bluetooth) ──
-        "LMP" => Some(
-            ProtocolDef::new("LMP", 16)
-                .with_fields(vec![
-                    FieldDef::new("tid_opcode", 0, 8, FieldType::Uint)
-                        .with_default_value("3"), // TID=0, opcode=3 (LMP_accepted)
-                    FieldDef::new("content", 8, 8, FieldType::Uint),
-                ]),
-        ),
+        "LMP" => Some(ProtocolDef::new("LMP", 16).with_fields(vec![
+            FieldDef::new("tid_opcode", 0, 8, FieldType::Uint).with_default_value("3"), // TID=0, opcode=3 (LMP_accepted)
+            FieldDef::new("content", 8, 8, FieldType::Uint),
+        ])),
         // ── PPP_LCP (Link Control Protocol, PPP 0xC021) ──
-        "PPP_LCP" => Some(
-            ProtocolDef::new("PPP_LCP", 32)
-                .with_fields(vec![
+        "PPP_LCP" => Some(ProtocolDef::new("PPP_LCP", 32).with_fields(vec![
                     FieldDef::new("code", 0, 8, FieldType::Uint)
                         .with_default_value("1"), // Configure-Request
                     FieldDef::new("identifier", 8, 8, FieldType::Uint)
                         .with_default_value("1"),
                     FieldDef::new("length", 16, 16, FieldType::Uint).with_endian(Endian::Big)
                         .with_default_value("4"),
-                ]),
-        ),
+                ])),
         // ── PPP_IPCP (IP Control Protocol, PPP 0x8021) ──
-        "PPP_IPCP" => Some(
-            ProtocolDef::new("PPP_IPCP", 32)
-                .with_fields(vec![
+        "PPP_IPCP" => Some(ProtocolDef::new("PPP_IPCP", 32).with_fields(vec![
                     FieldDef::new("code", 0, 8, FieldType::Uint)
                         .with_default_value("1"), // Configure-Request
                     FieldDef::new("identifier", 8, 8, FieldType::Uint)
                         .with_default_value("1"),
                     FieldDef::new("length", 16, 16, FieldType::Uint).with_endian(Endian::Big)
                         .with_default_value("4"),
-                ]),
-        ),
+                ])),
         // ── PPP_IPv6CP (IPv6 Control Protocol, PPP 0x8057) ──
-        "PPP_IPv6CP" => Some(
-            ProtocolDef::new("PPP_IPv6CP", 32)
-                .with_fields(vec![
+        "PPP_IPv6CP" => Some(ProtocolDef::new("PPP_IPv6CP", 32).with_fields(vec![
                     FieldDef::new("code", 0, 8, FieldType::Uint)
                         .with_default_value("1"),
                     FieldDef::new("identifier", 8, 8, FieldType::Uint)
                         .with_default_value("1"),
                     FieldDef::new("length", 16, 16, FieldType::Uint).with_endian(Endian::Big)
                         .with_default_value("4"),
-                ]),
-        ),
+                ])),
         // ── PPP_CCP (Compression Control Protocol, PPP 0x80FD) ──
-        "PPP_CCP" => Some(
-            ProtocolDef::new("PPP_CCP", 32)
-                .with_fields(vec![
+        "PPP_CCP" => Some(ProtocolDef::new("PPP_CCP", 32).with_fields(vec![
                     FieldDef::new("code", 0, 8, FieldType::Uint)
                         .with_default_value("1"),
                     FieldDef::new("identifier", 8, 8, FieldType::Uint)
                         .with_default_value("1"),
                     FieldDef::new("length", 16, 16, FieldType::Uint).with_endian(Endian::Big)
                         .with_default_value("4"),
-                ]),
-        ),
+                ])),
         // ── PPP_CHAP (Challenge Handshake Auth, PPP 0xC223) ──
-        "PPP_CHAP" => Some(
-            ProtocolDef::new("PPP_CHAP", 32)
-                .with_fields(vec![
+        "PPP_CHAP" => Some(ProtocolDef::new("PPP_CHAP", 32).with_fields(vec![
                     FieldDef::new("code", 0, 8, FieldType::Uint)
                         .with_default_value("1"), // Challenge
                     FieldDef::new("identifier", 8, 8, FieldType::Uint)
                         .with_default_value("1"),
                     FieldDef::new("length", 16, 16, FieldType::Uint).with_endian(Endian::Big)
                         .with_default_value("4"),
-                ]),
-        ),
+                ])),
         // ── InfiniBand sub-protocols (children of IB_BTH via opcode) ──
         "IB_DETH" => Some(
             ProtocolDef::new("IB_DETH", 64) // 8 bytes
@@ -1728,20 +1400,16 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "IB_ImmDt" => Some(
             ProtocolDef::new("IB_ImmDt", 32) // 4 bytes
                 .with_fields(vec![
-                    FieldDef::new("data", 0, 32, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("data", 0, 32, FieldType::Uint).with_endian(Endian::Big)
                 ]),
         ),
         "IB_MAD" => Some(
             ProtocolDef::new("IB_MAD", 192) // 24-byte common MAD header
                 .with_fields(vec![
-                    FieldDef::new("base_version", 0, 8, FieldType::Uint)
-                        .with_default_value("1"),
-                    FieldDef::new("mgmt_class", 8, 8, FieldType::Uint)
-                        .with_default_value("1"), // Subnet Management
-                    FieldDef::new("class_version", 16, 8, FieldType::Uint)
-                        .with_default_value("1"),
-                    FieldDef::new("method", 24, 8, FieldType::Uint)
-                        .with_default_value("1"), // Get
+                    FieldDef::new("base_version", 0, 8, FieldType::Uint).with_default_value("1"),
+                    FieldDef::new("mgmt_class", 8, 8, FieldType::Uint).with_default_value("1"), // Subnet Management
+                    FieldDef::new("class_version", 16, 8, FieldType::Uint).with_default_value("1"),
+                    FieldDef::new("method", 24, 8, FieldType::Uint).with_default_value("1"), // Get
                     FieldDef::new("status", 32, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("class_specific", 48, 16, FieldType::Uint)
                         .with_endian(Endian::Big),
@@ -1756,7 +1424,8 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "CAN_J1939" => Some(
             ProtocolDef::new("CAN_J1939", 128) // same frame as CAN
                 .with_fields(vec![
-                    FieldDef::new("can_id", 0, 32, FieldType::Uint).with_endian(Endian::Little)
+                    FieldDef::new("can_id", 0, 32, FieldType::Uint)
+                        .with_endian(Endian::Little)
                         .with_default_value("2566914048"), // PGN 0xFECA (Address Claimed) with EFF
                     FieldDef::new("len", 32, 8, FieldType::Uint).with_default_value("8"),
                     FieldDef::new("pad", 40, 8, FieldType::Pad),
@@ -1764,27 +1433,21 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("data", 64, 64, FieldType::Bytes),
                 ]),
         ),
-        "CAN_OBD2" => Some(
-            ProtocolDef::new("CAN_OBD2", 128)
-                .with_fields(vec![
+        "CAN_OBD2" => Some(ProtocolDef::new("CAN_OBD2", 128).with_fields(vec![
                     FieldDef::new("can_id", 0, 32, FieldType::Uint).with_endian(Endian::Little)
                         .with_default_value("2024"), // 0x7E8 = OBD-II response
                     FieldDef::new("len", 32, 8, FieldType::Uint).with_default_value("8"),
                     FieldDef::new("pad", 40, 8, FieldType::Pad),
                     FieldDef::new("res", 48, 16, FieldType::Pad),
                     FieldDef::new("data", 64, 64, FieldType::Bytes),
-                ]),
-        ),
-        "CAN_TP" => Some(
-            ProtocolDef::new("CAN_TP", 128)
-                .with_fields(vec![
-                    FieldDef::new("can_id", 0, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("len", 32, 8, FieldType::Uint).with_default_value("8"),
-                    FieldDef::new("pad", 40, 8, FieldType::Pad),
-                    FieldDef::new("res", 48, 16, FieldType::Pad),
-                    FieldDef::new("data", 64, 64, FieldType::Bytes),
-                ]),
-        ),
+                ])),
+        "CAN_TP" => Some(ProtocolDef::new("CAN_TP", 128).with_fields(vec![
+            FieldDef::new("can_id", 0, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("len", 32, 8, FieldType::Uint).with_default_value("8"),
+            FieldDef::new("pad", 40, 8, FieldType::Pad),
+            FieldDef::new("res", 48, 16, FieldType::Pad),
+            FieldDef::new("data", 64, 64, FieldType::Bytes),
+        ])),
 
         // ═══════════════════════════════════════════════════════════
         //  Bucket 5: Protocols with tshark dissectors (mapping fixes)
@@ -1794,7 +1457,8 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "ERSPAN" => Some(
             ProtocolDef::new("ERSPAN", 64) // Type II header (8 bytes)
                 .with_fields(vec![
-                    FieldDef::new("ver_vlan", 0, 16, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("ver_vlan", 0, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("4096"), // version=1, vlan=0
                     FieldDef::new("cos_en_t_session", 16, 16, FieldType::Uint)
                         .with_endian(Endian::Big),
@@ -1806,12 +1470,12 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "VXLAN_GBP" => Some(
             ProtocolDef::new("VXLAN_GBP", 64) // 8-byte VXLAN header with GBP flag
                 .with_fields(vec![
-                    FieldDef::new("flags", 0, 8, FieldType::Flags)
-                        .with_default_value("136"), // 0x88: I=1, G=1 (GBP flag)
+                    FieldDef::new("flags", 0, 8, FieldType::Flags).with_default_value("136"), // 0x88: I=1, G=1 (GBP flag)
                     FieldDef::new("reserved1", 8, 8, FieldType::Pad),
                     FieldDef::new("group_policy_id", 16, 16, FieldType::Uint)
                         .with_endian(Endian::Big),
-                    FieldDef::new("vni", 32, 24, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("vni", 32, 24, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("100"),
                     FieldDef::new("reserved2", 56, 8, FieldType::Pad),
                 ]),
@@ -1819,16 +1483,13 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         // ── SDP (Session Description Protocol, text but has PDML fields) ──
         "SDP" => Some(
             ProtocolDef::new("SDP", 0) // text protocol, minimal stub
-                .with_fields(vec![
-                    FieldDef::new("version", 0, 0, FieldType::Uint),
-                ]),
+                .with_fields(vec![FieldDef::new("version", 0, 0, FieldType::Uint)]),
         ),
         // ── GVRP (GARP VLAN Registration Protocol) ── 802.1Q
         "GVRP" => Some(
             ProtocolDef::new("GVRP", 16) // GARP PDU header
                 .with_fields(vec![
-                    FieldDef::new("attribute_type", 0, 8, FieldType::Uint)
-                        .with_default_value("1"), // VLAN attribute
+                    FieldDef::new("attribute_type", 0, 8, FieldType::Uint).with_default_value("1"), // VLAN attribute
                     FieldDef::new("attribute_length", 8, 8, FieldType::Uint),
                 ]),
         ),
@@ -1842,15 +1503,19 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("type", 24, 8, FieldType::Uint).with_default_value("2"), // RST BPDU
                     FieldDef::new("flags", 32, 8, FieldType::Flags),
                     FieldDef::new("root_id", 40, 64, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("root_path_cost", 104, 32, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("root_path_cost", 104, 32, FieldType::Uint)
+                        .with_endian(Endian::Big),
                     FieldDef::new("bridge_id", 136, 64, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("port_id", 200, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("message_age", 216, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("max_age", 232, 16, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("max_age", 232, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("5120"), // 20 seconds (in 1/256ths)
-                    FieldDef::new("hello_time", 248, 16, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("hello_time", 248, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("512"), // 2 seconds
-                    FieldDef::new("forward_delay", 264, 16, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("forward_delay", 264, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("3840"), // 15 seconds
                 ]),
         ),
@@ -1862,15 +1527,19 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("type", 24, 8, FieldType::Uint),
                     FieldDef::new("flags", 32, 8, FieldType::Flags),
                     FieldDef::new("root_id", 40, 64, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("root_path_cost", 104, 32, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("root_path_cost", 104, 32, FieldType::Uint)
+                        .with_endian(Endian::Big),
                     FieldDef::new("bridge_id", 136, 64, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("port_id", 200, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("message_age", 216, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("max_age", 232, 16, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("max_age", 232, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("5120"),
-                    FieldDef::new("hello_time", 248, 16, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("hello_time", 248, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("512"),
-                    FieldDef::new("forward_delay", 264, 16, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("forward_delay", 264, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("3840"),
                 ]),
         ),
@@ -1882,15 +1551,19 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("type", 24, 8, FieldType::Uint).with_default_value("2"),
                     FieldDef::new("flags", 32, 8, FieldType::Flags),
                     FieldDef::new("root_id", 40, 64, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("root_path_cost", 104, 32, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("root_path_cost", 104, 32, FieldType::Uint)
+                        .with_endian(Endian::Big),
                     FieldDef::new("bridge_id", 136, 64, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("port_id", 200, 16, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("message_age", 216, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("max_age", 232, 16, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("max_age", 232, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("5120"),
-                    FieldDef::new("hello_time", 248, 16, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("hello_time", 248, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("512"),
-                    FieldDef::new("forward_delay", 264, 16, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("forward_delay", 264, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("3840"),
                 ]),
         ),
@@ -1898,19 +1571,19 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
         "sFlow" => Some(
             ProtocolDef::new("sFlow", 224) // 28-byte v5 header
                 .with_fields(vec![
-                    FieldDef::new("version", 0, 32, FieldType::Uint).with_endian(Endian::Big)
+                    FieldDef::new("version", 0, 32, FieldType::Uint)
+                        .with_endian(Endian::Big)
                         .with_default_value("5"),
                     FieldDef::new("agent_address_type", 32, 32, FieldType::Uint)
-                        .with_endian(Endian::Big).with_default_value("1"), // IPv4
+                        .with_endian(Endian::Big)
+                        .with_default_value("1"), // IPv4
                     FieldDef::new("agent_address", 64, 32, FieldType::Uint)
                         .with_endian(Endian::Big),
-                    FieldDef::new("sub_agent_id", 96, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("sub_agent_id", 96, 32, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("sequence_number", 128, 32, FieldType::Uint)
                         .with_endian(Endian::Big),
                     FieldDef::new("uptime", 160, 32, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("num_samples", 192, 32, FieldType::Uint)
-                        .with_endian(Endian::Big),
+                    FieldDef::new("num_samples", 192, 32, FieldType::Uint).with_endian(Endian::Big),
                 ]),
         ),
 
@@ -1924,56 +1597,46 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 ]),
         ),
         // ── IRC (Internet Relay Chat) ──
-        "IRC" => Some(
-            ProtocolDef::new("IRC", 0)
-                .with_fields(vec![
-                    FieldDef::new("command", 0, 0, FieldType::Uint),
-                ]),
-        ),
+        "IRC" => Some(ProtocolDef::new("IRC", 0).with_fields(vec![FieldDef::new(
+            "command",
+            0,
+            0,
+            FieldType::Uint,
+        )])),
         // ── TACACS (Terminal Access Controller, RFC 8907) ──
         "TACACS" => Some(
             ProtocolDef::new("TACACS", 96) // 12-byte header
                 .with_fields(vec![
-                    FieldDef::new("major_version", 0, 4, FieldType::Uint)
-                        .with_default_value("12"), // major=0xC
+                    FieldDef::new("major_version", 0, 4, FieldType::Uint).with_default_value("12"), // major=0xC
                     FieldDef::new("minor_version", 4, 4, FieldType::Uint),
-                    FieldDef::new("type", 8, 8, FieldType::Uint)
-                        .with_default_value("1"), // Authentication
+                    FieldDef::new("type", 8, 8, FieldType::Uint).with_default_value("1"), // Authentication
                     FieldDef::new("seq_no", 16, 8, FieldType::Uint).with_default_value("1"),
-                    FieldDef::new("flags", 24, 8, FieldType::Flags)
-                        .with_default_value("1"), // TAC_PLUS_UNENCRYPTED_FLAG
+                    FieldDef::new("flags", 24, 8, FieldType::Flags).with_default_value("1"), // TAC_PLUS_UNENCRYPTED_FLAG
                     FieldDef::new("session_id", 32, 32, FieldType::Uint).with_endian(Endian::Big),
                     FieldDef::new("length", 64, 32, FieldType::Uint).with_endian(Endian::Big),
                 ]),
         ),
         // ── MMRP (Multiple MAC Registration Protocol, 802.1Q) ──
-        "MMRP" => Some(
-            ProtocolDef::new("MMRP", 16)
-                .with_fields(vec![
-                    FieldDef::new("attribute_type", 0, 8, FieldType::Uint)
-                        .with_default_value("1"),
-                    FieldDef::new("attribute_length", 8, 8, FieldType::Uint),
-                ]),
-        ),
+        "MMRP" => Some(ProtocolDef::new("MMRP", 16).with_fields(vec![
+            FieldDef::new("attribute_type", 0, 8, FieldType::Uint).with_default_value("1"),
+            FieldDef::new("attribute_length", 8, 8, FieldType::Uint),
+        ])),
 
         // ── UpperPDU (virtual, 0 bits, root DLT=252) ──
         "UpperPDU" => Some(ProtocolDef::new("UpperPDU", 0)),
 
         // ── Netlink SkMemInfo (kernel SK_MEMINFO_* enum, __u32[9]) ──
-        "NL_Diag_SkMemInfo" => Some(
-            ProtocolDef::new("NL_Diag_SkMemInfo", 288)
-                .with_fields(vec![
-                    FieldDef::new("rmem_alloc", 0, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("rcv_buf", 32, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("wmem_alloc", 64, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("snd_buf", 96, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("fwd_alloc", 128, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("wmem_queued", 160, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("optmem", 192, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("backlog", 224, 32, FieldType::Uint).with_endian(Endian::Little),
-                    FieldDef::new("drops", 256, 32, FieldType::Uint).with_endian(Endian::Little),
-                ]),
-        ),
+        "NL_Diag_SkMemInfo" => Some(ProtocolDef::new("NL_Diag_SkMemInfo", 288).with_fields(vec![
+            FieldDef::new("rmem_alloc", 0, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("rcv_buf", 32, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("wmem_alloc", 64, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("snd_buf", 96, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("fwd_alloc", 128, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("wmem_queued", 160, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("optmem", 192, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("backlog", 224, 32, FieldType::Uint).with_endian(Endian::Little),
+            FieldDef::new("drops", 256, 32, FieldType::Uint).with_endian(Endian::Little),
+        ])),
 
         // ── iSCSI BHS (384 bits = 48 bytes, dispatch on opcode) ──
         "iSCSI" => Some(
@@ -2011,6 +1674,89 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     FieldDef::new("hlen", 16, 8, FieldType::Uint),
                     FieldDef::new("pdo", 24, 8, FieldType::Uint),
                     FieldDef::new("plen", 32, 32, FieldType::Uint).with_endian(Endian::Little),
+                ])
+                .with_dispatch_field("type"),
+        ),
+        // ── NVMe/TCP PDU overlays: each specific PDU re-describes the common
+        //    header's own bytes (the generic header *is* the specific PDU's
+        //    first 8 bytes — flattened from linux/nvme-tcp.h) ──
+        "NVMe_TCP_ICReq" => Some(
+            ProtocolDef::new("NVMe_TCP_ICReq", 128)
+                .with_fields(vec![
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("flags", 8, 8, FieldType::Uint),
+                    FieldDef::new("hlen", 16, 8, FieldType::Uint),
+                    FieldDef::new("pdo", 24, 8, FieldType::Uint),
+                    FieldDef::new("plen", 32, 32, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("pfv", 64, 16, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("hpda", 80, 8, FieldType::Uint),
+                    FieldDef::new("digest", 88, 8, FieldType::Uint),
+                    FieldDef::new("maxr2t", 96, 32, FieldType::Uint).with_endian(Endian::Little),
+                ])
+                .with_dispatch_field("type"),
+        ),
+        "NVMe_TCP_ICResp" => Some(
+            ProtocolDef::new("NVMe_TCP_ICResp", 128)
+                .with_fields(vec![
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("flags", 8, 8, FieldType::Uint),
+                    FieldDef::new("hlen", 16, 8, FieldType::Uint),
+                    FieldDef::new("pdo", 24, 8, FieldType::Uint),
+                    FieldDef::new("plen", 32, 32, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("pfv", 64, 16, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("cpda", 80, 8, FieldType::Uint),
+                    FieldDef::new("digest", 88, 8, FieldType::Uint),
+                    FieldDef::new("maxdata", 96, 32, FieldType::Uint).with_endian(Endian::Little),
+                ])
+                .with_dispatch_field("type"),
+        ),
+        "NVMe_TCP_R2T" => Some(
+            ProtocolDef::new("NVMe_TCP_R2T", 192)
+                .with_fields(vec![
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("flags", 8, 8, FieldType::Uint),
+                    FieldDef::new("hlen", 16, 8, FieldType::Uint),
+                    FieldDef::new("pdo", 24, 8, FieldType::Uint),
+                    FieldDef::new("plen", 32, 32, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("command_id", 64, 16, FieldType::Uint),
+                    FieldDef::new("ttag", 80, 16, FieldType::Uint),
+                    FieldDef::new("r2t_offset", 96, 32, FieldType::Uint)
+                        .with_endian(Endian::Little),
+                    FieldDef::new("r2t_length", 128, 32, FieldType::Uint)
+                        .with_endian(Endian::Little),
+                ])
+                .with_dispatch_field("type"),
+        ),
+        "NVMe_TCP_Data" => Some(
+            ProtocolDef::new("NVMe_TCP_Data", 192)
+                .with_fields(vec![
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("flags", 8, 8, FieldType::Uint),
+                    FieldDef::new("hlen", 16, 8, FieldType::Uint),
+                    FieldDef::new("pdo", 24, 8, FieldType::Uint),
+                    FieldDef::new("plen", 32, 32, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("command_id", 64, 16, FieldType::Uint),
+                    FieldDef::new("ttag", 80, 16, FieldType::Uint),
+                    FieldDef::new("data_offset", 96, 32, FieldType::Uint)
+                        .with_endian(Endian::Little),
+                    FieldDef::new("data_length", 128, 32, FieldType::Uint)
+                        .with_endian(Endian::Little),
+                ])
+                .with_dispatch_field("type"),
+        ),
+        "NVMe_TCP_Rsp" => Some(
+            ProtocolDef::new("NVMe_TCP_Rsp", 192)
+                .with_fields(vec![
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("flags", 8, 8, FieldType::Uint),
+                    FieldDef::new("hlen", 16, 8, FieldType::Uint),
+                    FieldDef::new("pdo", 24, 8, FieldType::Uint),
+                    FieldDef::new("plen", 32, 32, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("result", 64, 64, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("sq_head", 128, 16, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("sq_id", 144, 16, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("command_id", 160, 16, FieldType::Uint),
+                    FieldDef::new("status", 176, 16, FieldType::Uint).with_endian(Endian::Little),
                 ])
                 .with_dispatch_field("type"),
         ),

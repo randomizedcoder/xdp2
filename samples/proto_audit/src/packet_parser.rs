@@ -108,7 +108,11 @@ pub fn upper_pdu_parts(data: &[u8], offset: usize) -> Option<(usize, String)> {
         }
         if tag == 0x000C {
             let bytes = &data[pos..pos + len];
-            dissector = Some(String::from_utf8_lossy(bytes).trim_end_matches('\0').to_string());
+            dissector = Some(
+                String::from_utf8_lossy(bytes)
+                    .trim_end_matches('\0')
+                    .to_string(),
+            );
         }
         pos += len;
     }
@@ -168,8 +172,12 @@ pub fn parse_packet_as(
         }
         let Some(def) = def else {
             if std::env::var("P2_DEBUG").is_ok() {
-                eprintln!("[p2] no fitting def for {} at offset {} (avail {})",
-                    proto, offset, data.len().saturating_sub(offset));
+                eprintln!(
+                    "[p2] no fitting def for {} at offset {} (avail {})",
+                    proto,
+                    offset,
+                    data.len().saturating_sub(offset)
+                );
             }
             break;
         };
@@ -181,22 +189,23 @@ pub fn parse_packet_as(
         let avail_after = data.len().saturating_sub(offset + parsed.header_len);
         match dispatch_child(ctx, target, &def, &parsed.layer.fields, avail_after) {
             Some((next, route_field, route_value)) => {
+                // An opcode-overlay child re-describes the parent's own bytes
+                // (the iSCSI BHS *is* the opcode-specific PDU; an ICReq record
+                // is the 8-byte common header plus 8 more PDU bytes) and
+                // REPLACES the parent — whether or not bytes remain after
+                // the parent's header. The specific PDU is the terminal
+                // layer: nothing follows it on the wire.
+                if let Some(overlay) =
+                    overlay_child(ctx, &next, route_field, route_value, data, offset, &def)
+                {
+                    layers.push(overlay);
+                    break;
+                }
                 let next_offset = offset + parsed.header_len;
                 if next_offset >= data.len() {
-                    // The dispatch consumed the whole record: an opcode-style
-                    // dispatch whose child re-describes the parent's own bytes
-                    // (the iSCSI BHS *is* the opcode-specific PDU — Wireshark
-                    // dissects the BHS as the specific PDU's subtree). Only a
-                    // child that restates the dispatch field with the routed
-                    // value may replace the parent; otherwise the record is
-                    // just the parent's header.
-                    if let Some(overlay) =
-                        overlay_child(ctx, &next, route_field, route_value, data, offset)
-                    {
-                        layers.push(overlay);
-                    } else {
-                        layers.push(parsed.layer);
-                    }
+                    // The dispatch consumed the whole record and no child
+                    // re-describes it: the record is just the parent's header.
+                    layers.push(parsed.layer);
                     break;
                 }
                 if parsed.layer.len_bytes > parsed.header_len {
@@ -229,7 +238,10 @@ fn parse_layer(data: &[u8], offset: usize, def: &ProtocolDef) -> Option<ParsedLa
     let avail = data.len().saturating_sub(offset);
     if avail < min_len || min_len == 0 {
         if std::env::var("P2_DEBUG").is_ok() {
-            eprintln!("[p2] parse_layer {} rejected: avail {} < min {}", def.name, avail, min_len);
+            eprintln!(
+                "[p2] parse_layer {} rejected: avail {} < min {}",
+                def.name, avail, min_len
+            );
         }
         return None;
     }
@@ -279,11 +291,11 @@ fn parse_layer(data: &[u8], offset: usize, def: &ProtocolDef) -> Option<ParsedLa
 /// knowledge the generator's fixups encode (`fixup_ipv4`, `fixup_ipv6`, …).
 /// (name, multiplier, additional octets)
 const KNOWN_HEADER_LENGTH_FIELDS: &[(&str, u32, u32)] = &[
-    ("ihl", 4, 0),            // IPv4: 32-bit words
-    ("doff", 4, 0),           // kernel tcphdr
-    ("dataofs", 4, 0),        // scapy TCP
-    ("data_offset", 4, 0),    // embedded TCP
-    ("hdr_ext_len", 8, 8),    // IPv6 EH: 8-octet units after the first 8
+    ("ihl", 4, 0),         // IPv4: 32-bit words
+    ("doff", 4, 0),        // kernel tcphdr
+    ("dataofs", 4, 0),     // scapy TCP
+    ("data_offset", 4, 0), // embedded TCP
+    ("hdr_ext_len", 8, 8), // IPv6 EH: 8-octet units after the first 8
 ];
 
 fn header_length(def: &ProtocolDef, fields: &[FieldValue], min_len: usize, avail: usize) -> usize {
@@ -321,7 +333,12 @@ fn header_length(def: &ProtocolDef, fields: &[FieldValue], min_len: usize, avail
 /// Display length (what the layer covers): a plain length field's value
 /// (UDP length, IPv4 total_length) clamped to the captured bytes; falls back
 /// to the header length.
-fn layer_extent(def: &ProtocolDef, fields: &[FieldValue], header_len: usize, avail: usize) -> usize {
+fn layer_extent(
+    def: &ProtocolDef,
+    fields: &[FieldValue],
+    header_len: usize,
+    avail: usize,
+) -> usize {
     for f in &def.fields {
         if !f.is_length || f.length_multiplier.filter(|m| *m > 1).is_some() {
             continue;
@@ -548,8 +565,16 @@ fn overlay_child(
     route_value: u64,
     data: &[u8],
     offset: usize,
+    parent_def: &ProtocolDef,
 ) -> Option<LayerInstance> {
-    for cand in ctx.def_candidates(child) {
+    for cand in ctx
+        .def_candidates(child)
+        .into_iter()
+        .chain(crate::generator::pcap::embedded_proto(child))
+    {
+        if !overlay_def_match(parent_def, &cand, route_field) {
+            continue;
+        }
         let Some(parsed) = parse_layer(data, offset, &cand) else {
             continue;
         };
@@ -561,6 +586,33 @@ fn overlay_child(
         }
     }
     None
+}
+
+/// Does `child` describe an opcode-overlay of `parent`: the child
+/// re-describes the parent's own bytes from the same origin — it restates
+/// the dispatch field at the parent's dispatch offset (a VLAN tag cannot
+/// overlay the Ethernet header it hangs from: its ether_type sits 16 bits
+/// in, not at Ethernet's offset 96). Structural min-header coverage is NOT
+/// a gate: a kernel child struct may be nominally smaller than the parent
+/// (iscsi_scsi_req's 33 bytes vs the 48-byte BHS) while still re-describing
+/// every parent byte.
+pub(crate) fn overlay_def_match(
+    parent_def: &ProtocolDef,
+    child_def: &ProtocolDef,
+    route_field: &str,
+) -> bool {
+    let Some(parent_offset) = parent_def
+        .fields
+        .iter()
+        .find(|f| is_route_field(&f.name, route_field))
+        .map(|f| f.offset_bits)
+    else {
+        return false;
+    };
+    child_def
+        .fields
+        .iter()
+        .any(|f| is_route_field(&f.name, route_field) && f.offset_bits == parent_offset)
 }
 
 fn dispatch_child_via(
@@ -607,21 +659,50 @@ fn dispatch_child_via(
 const ROUTE_FIELD_ALIASES: &[(&str, &[&str])] = &[
     (
         "ether_type",
-        &["ethertype", "type", "h_proto", "eth_proto", "ether_proto", "proto_id"],
+        &[
+            "ethertype",
+            "type",
+            "h_proto",
+            "eth_proto",
+            "ether_proto",
+            "proto_id",
+        ],
     ),
     (
         "protocol",
-        &["proto", "next_protocol", "ip_proto", "protocol_num", "next_proto", "protonum"],
+        &[
+            "proto",
+            "next_protocol",
+            "ip_proto",
+            "protocol_num",
+            "next_proto",
+            "protonum",
+        ],
     ),
     ("next_header", &["nexthdr", "nxt", "next_header_raw", "nh"]),
-    ("dst_port", &["dest", "dport", "destination_port", "dest_port", "destination"]),
+    (
+        "dst_port",
+        &[
+            "dest",
+            "dport",
+            "destination_port",
+            "dest_port",
+            "destination",
+        ],
+    ),
     ("src_port", &["source", "sport", "source_port"]),
-    ("protocol_type", &["proto", "protocol", "next_proto", "etype", "protocol_id"]),
+    (
+        "protocol_type",
+        &["proto", "protocol", "next_proto", "etype", "protocol_id"],
+    ),
     ("packet_type", &["type", "packettype"]),
     ("opcode", &["op_code", "operation", "cmd", "command"]),
     ("lnh", &["lnh", "next_header"]),
     ("cid", &["cid", "channel_id"]),
-    ("protocol_id", &["protocol_id", "proto_id", "protocol", "proto"]),
+    (
+        "protocol_id",
+        &["protocol_id", "proto_id", "protocol", "proto"],
+    ),
 ];
 
 /// Whether an IR field name is a dialect spelling of the route's dispatch
@@ -640,15 +721,9 @@ fn is_route_field(field_name: &str, route_field: &str) -> bool {
 /// Read a dispatch field's value: matches the route's field name (with its
 /// dialect synonyms) against the def's field name or any of its source
 /// names (kernel/scapy/… spellings).
-fn route_field_value(
-    def: &ProtocolDef,
-    fields: &[FieldValue],
-    route_field: &str,
-) -> Option<u64> {
+fn route_field_value(def: &ProtocolDef, fields: &[FieldValue], route_field: &str) -> Option<u64> {
     let matches = |names: &std::collections::BTreeMap<String, String>| {
-        names
-            .values()
-            .any(|n| is_route_field(n, route_field))
+        names.values().any(|n| is_route_field(n, route_field))
     };
     for f in &def.fields {
         if is_route_field(&f.name, route_field) || matches(&f.source_names) {
@@ -663,8 +738,7 @@ fn route_field_value(
 /// Case/separator-insensitive field-name comparison (route "ether_type" vs
 /// IR "ethertype", kernel "h_proto" only matches if a source name agrees).
 fn name_eq(a: &str, b: &str) -> bool {
-    a.eq_ignore_ascii_case(b)
-        || crate::generator::route_key(a) == crate::generator::route_key(b)
+    a.eq_ignore_ascii_case(b) || crate::generator::route_key(a) == crate::generator::route_key(b)
 }
 
 #[allow(unused)] // FieldType/Endian carry Phase 5 semantics
@@ -678,7 +752,10 @@ mod tests {
     fn test_extract_bits_byte_aligned() {
         let layer = [0x45, 0x00, 0x00, 0x1c];
         let f = FieldDef::new("total_length", 16, 16, FieldType::Uint);
-        assert_eq!(extract_field_bits(&layer, &f).unwrap(), HexBytes(vec![0x00, 0x1c]));
+        assert_eq!(
+            extract_field_bits(&layer, &f).unwrap(),
+            HexBytes(vec![0x00, 0x1c])
+        );
     }
 
     #[test]
@@ -687,14 +764,26 @@ mod tests {
         let layer = [0x45];
         let version = FieldDef::new("version", 0, 4, FieldType::Uint);
         let ihl = FieldDef::new("ihl", 4, 4, FieldType::Uint);
-        assert_eq!(extract_field_bits(&layer, &version).unwrap(), HexBytes(vec![0x04]));
-        assert_eq!(extract_field_bits(&layer, &ihl).unwrap(), HexBytes(vec![0x05]));
+        assert_eq!(
+            extract_field_bits(&layer, &version).unwrap(),
+            HexBytes(vec![0x04])
+        );
+        assert_eq!(
+            extract_field_bits(&layer, &ihl).unwrap(),
+            HexBytes(vec![0x05])
+        );
         // IPv4 flags(3b@48) + fragment_offset(13b@51) from 0x4F/0xFF
         let layer = [0x45, 0x00, 0x00, 0x1c, 0x00, 0x00, 0x4f, 0xff];
         let flags = FieldDef::new("flags", 48, 3, FieldType::Flags);
         let frag = FieldDef::new("fragment_offset", 51, 13, FieldType::Uint);
-        assert_eq!(extract_field_bits(&layer, &flags).unwrap(), HexBytes(vec![0x02])); // DF
-        assert_eq!(extract_field_bits(&layer, &frag).unwrap(), HexBytes(vec![0x0f, 0xff]));
+        assert_eq!(
+            extract_field_bits(&layer, &flags).unwrap(),
+            HexBytes(vec![0x02])
+        ); // DF
+        assert_eq!(
+            extract_field_bits(&layer, &frag).unwrap(),
+            HexBytes(vec![0x0f, 0xff])
+        );
     }
 
     #[test]
@@ -742,10 +831,18 @@ mod tests {
         assert_eq!(layers[1].fields.len(), 12);
         assert_eq!(layers[2].fields.len(), 4);
         // ip.proto == 17 (UDP)
-        let proto = layers[1].fields.iter().find(|f| f.name == "protocol").unwrap();
+        let proto = layers[1]
+            .fields
+            .iter()
+            .find(|f| f.name == "protocol")
+            .unwrap();
         assert_eq!(raw_to_u64(&proto.raw.0), Some(17));
         // udp dst port 53
-        let dport = layers[2].fields.iter().find(|f| f.name == "dst_port").unwrap();
+        let dport = layers[2]
+            .fields
+            .iter()
+            .find(|f| f.name == "dst_port")
+            .unwrap();
         assert_eq!(raw_to_u64(&dport.raw.0), Some(53));
     }
 
@@ -814,8 +911,8 @@ mod tests {
             raw: crate::packet_ir::HexBytes(blank),
             ..layer.clone()
         };
-        let out =
-            serialize_packet_preserve(std::slice::from_ref(&layer_blank), &[], 8).expect("serialize");
+        let out = serialize_packet_preserve(std::slice::from_ref(&layer_blank), &[], 8)
+            .expect("serialize");
         assert_eq!(out, layer_bytes, "preserve must rebuild the exact bits");
     }
 }

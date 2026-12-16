@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use crate::ir::{FieldDef, FieldType, ProtocolDef};
 
 use super::routing::{
-    build_protocol_stack, is_root, load_pcap_template, upper_pdu_preamble,
-    PcapTemplate, StackLayer, STACK_ROUTES, UPPER_PDU_DISSECTORS,
+    build_protocol_stack, is_root, load_pcap_template, upper_pdu_preamble, PcapTemplate,
+    StackLayer, STACK_ROUTES, UPPER_PDU_DISSECTORS,
 };
 
 /// Output from PCAP generation.
@@ -51,10 +51,9 @@ pub fn generate_pcap_with_discovery(
         super::routing::route_key(child) == super::routing::route_key(&target_proto.name)
             && *parent != "UpperPDU"
     });
-    let is_upper_pdu_only = UPPER_PDU_DISSECTORS
-        .iter()
-        .any(|(proto, _)| super::routing::route_key(proto) == super::routing::route_key(&target_proto.name))
-        && !has_non_upper_pdu_route;
+    let is_upper_pdu_only = UPPER_PDU_DISSECTORS.iter().any(|(proto, _)| {
+        super::routing::route_key(proto) == super::routing::route_key(&target_proto.name)
+    }) && !has_non_upper_pdu_route;
     if !is_upper_pdu_only {
         if let Some(tmpl) = load_pcap_template(&target_proto.name) {
             return Ok(PcapOutput {
@@ -67,7 +66,12 @@ pub fn generate_pcap_with_discovery(
     }
 
     // Fall back to synthetic stack construction
-    let result = match build_protocol_stack(&target_proto.name, all_protos, discovery_state, &discovered_protos) {
+    let result = match build_protocol_stack(
+        &target_proto.name,
+        all_protos,
+        discovery_state,
+        &discovered_protos,
+    ) {
         Ok(r) => r,
         Err(e) => {
             return Err(e);
@@ -75,11 +79,16 @@ pub fn generate_pcap_with_discovery(
     };
     let link_type = result.link_type;
 
-    // Serialize each layer
+    // Serialize each layer. Opcode-overlay stacks (NVMe/TCP, iSCSI) dispatch
+    // the specific PDU from the generic header's own field, and the child
+    // re-describes the parent's bytes from the same origin — the record is
+    // ONE header, not parent-bytes followed by child-bytes.
     let mut packet = Vec::new();
     let stack_names: Vec<String> = result.layers.iter().map(|l| l.proto_name.clone()).collect();
 
-    for (i, layer) in result.layers.iter().enumerate() {
+    let mut i = 0;
+    while i < result.layers.len() {
+        let layer = &result.layers[i];
         if i == 0 && layer.proto_name == "UpperPDU" {
             // UpperPDU root: emit TLV preamble instead of serializing a header
             let target_name = stack_names.last().map(|s| s.as_str()).unwrap_or("");
@@ -91,10 +100,41 @@ pub fn generate_pcap_with_discovery(
                 .map(|(_, d)| *d)
                 .unwrap_or("data");
             packet.extend_from_slice(&upper_pdu_preamble(dissector));
-        } else {
-            let header = serialize_header(&layer.proto_def, &layer.overrides);
-            packet.extend_from_slice(&header);
+            i += 1;
+            continue;
         }
+        // Opcode-overlay: layer i+1 is dispatched from layer i's field (the
+        // single override an intermediate layer carries) and its def
+        // restates that field at the parent's dispatch offset — the child
+        // replaces the parent's bytes entirely, PROVIDED its def's minimum
+        // header covers the parent's (emitting a shorter child would
+        // truncate the PDU: the kernel iscsi_scsi_req spans 33 bytes but
+        // the BHS it overlays is 48 — those serialize sequentially, while
+        // the hand-flattened NVMe/TCP children (16/24 B over the 8-byte
+        // common header) and NVGRE (8 B GRE-with-key over the 4-byte GRE
+        // base) are true overlays).
+        if let (Some(next_layer), Some((rf, rv))) =
+            (result.layers.get(i + 1), layer.overrides.iter().next())
+        {
+            if super::routing::route_key(&layer.proto_name)
+                != super::routing::route_key(&next_layer.proto_name)
+                && crate::packet_parser::overlay_def_match(
+                    &layer.proto_def,
+                    &next_layer.proto_def,
+                    rf,
+                )
+                && next_layer.proto_def.min_header_bits >= layer.proto_def.min_header_bits
+            {
+                let mut merged = next_layer.overrides.clone();
+                merged.insert(rf.clone(), *rv);
+                packet.extend_from_slice(&serialize_header(&next_layer.proto_def, &merged));
+                i += 2;
+                continue;
+            }
+        }
+        let header = serialize_header(&layer.proto_def, &layer.overrides);
+        packet.extend_from_slice(&header);
+        i += 1;
     }
 
     // Fixup: IPv4 total_length and checksum
@@ -252,7 +292,8 @@ pub fn pack_field(buf: &mut [u8], field: &FieldDef, value: u64) {
             if write_start < clamped_end {
                 let copy_len = clamped_end - write_start;
                 let src_start = 8 - copy_len;
-                buf[write_start..clamped_end].copy_from_slice(&be_bytes[src_start..src_start + copy_len]);
+                buf[write_start..clamped_end]
+                    .copy_from_slice(&be_bytes[src_start..src_start + copy_len]);
             }
         }
         return;

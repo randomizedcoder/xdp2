@@ -7,8 +7,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 23,
-    "timestamp": "1797400473"
+    "field_values": 20,
+    "timestamp": "1797437385"
   },
   "AMQP": {
     "tier": "passthrough",
@@ -18,8 +18,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "AMT": {
     "tier": "byte_exact",
@@ -29,8 +29,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "ARP": {
     "tier": "byte_exact",
@@ -40,8 +40,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 12,
-    "timestamp": "1797400473"
+    "field_values": 8,
+    "timestamp": "1797437385"
   },
   "ATA_D2H_FIS": {
     "tier": "byte_exact",
@@ -52,7 +52,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 14,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "ATA_H2D_FIS": {
     "tier": "byte_exact",
@@ -63,7 +63,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 14,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "AVTP": {
     "tier": "byte_exact",
@@ -74,7 +74,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 8,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "AYIYA": {
     "tier": "byte_exact",
@@ -84,8 +84,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "AoE": {
     "tier": "byte_exact",
@@ -95,8 +95,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 14,
-    "timestamp": "1797400473"
+    "field_values": 13,
+    "timestamp": "1797437385"
   },
   "AppleTalk": {
     "tier": "byte_exact",
@@ -107,7 +107,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 5,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "BACnet": {
     "tier": "byte_exact",
@@ -117,8 +117,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 24,
+    "timestamp": "1797437385"
   },
   "BATMAN": {
     "tier": "byte_exact",
@@ -129,7 +129,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 13,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "BFD": {
     "tier": "byte_exact",
@@ -139,8 +139,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 36,
-    "timestamp": "1797400473"
+    "field_values": 35,
+    "timestamp": "1797437385"
   },
   "BGP": {
     "tier": "byte_exact",
@@ -150,19 +150,19 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 37,
-    "timestamp": "1797400473"
+    "field_values": 35,
+    "timestamp": "1797437385"
   },
   "BLE_LL": {
-    "tier": "byte_exact",
+    "tier": "passthrough",
     "target_layer": true,
     "template": "ble_ll.pcap",
     "records": 1,
-    "byte_exact": 1,
+    "byte_exact": 0,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 2,
-    "timestamp": "1797400473"
+    "field_values": 0,
+    "timestamp": "1797437385"
   },
   "BMP": {
     "tier": "byte_exact",
@@ -172,8 +172,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "BT ATT": {
     "tier": "byte_exact",
@@ -184,7 +184,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 1,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "BT BNEP": {
     "tier": "byte_exact",
@@ -195,7 +195,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "BT SMP": {
     "tier": "byte_exact",
@@ -206,7 +206,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "Babel": {
     "tier": "byte_exact",
@@ -216,8 +216,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "CAN": {
     "tier": "byte_exact",
@@ -228,7 +228,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 9,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "CAN XL": {
     "tier": "passthrough",
@@ -239,7 +239,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 9,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "CAPWAP": {
     "tier": "byte_exact",
@@ -249,8 +249,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 22,
-    "timestamp": "1797400473"
+    "field_values": 21,
+    "timestamp": "1797437385"
   },
   "CARP": {
     "tier": "passthrough",
@@ -260,8 +260,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 23,
+    "timestamp": "1797437385"
   },
   "CDP": {
     "tier": "passthrough",
@@ -272,7 +272,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "CFLOW": {
     "tier": "passthrough",
@@ -282,8 +282,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "CFM": {
     "tier": "byte_exact",
@@ -294,7 +294,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "CHARGEN": {
     "tier": "byte_exact",
@@ -304,8 +304,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 35,
-    "timestamp": "1797400473"
+    "field_values": 34,
+    "timestamp": "1797437385"
   },
   "CIFS": {
     "tier": "passthrough",
@@ -315,8 +315,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 46,
-    "timestamp": "1797400473"
+    "field_values": 45,
+    "timestamp": "1797437385"
   },
   "CMP": {
     "tier": "byte_exact",
@@ -326,8 +326,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "CNP": {
     "tier": "passthrough",
@@ -337,8 +337,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 24,
+    "timestamp": "1797437385"
   },
   "COPS": {
     "tier": "byte_exact",
@@ -348,8 +348,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "Cassandra": {
     "tier": "byte_exact",
@@ -359,8 +359,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "CoAP": {
     "tier": "byte_exact",
@@ -370,8 +370,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 28,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "Collectd": {
     "tier": "byte_exact",
@@ -381,8 +381,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "DAYTIME": {
     "tier": "byte_exact",
@@ -392,8 +392,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 35,
-    "timestamp": "1797400473"
+    "field_values": 34,
+    "timestamp": "1797437385"
   },
   "DCCP": {
     "tier": "byte_exact",
@@ -403,8 +403,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 27,
-    "timestamp": "1797400473"
+    "field_values": 26,
+    "timestamp": "1797437385"
   },
   "DHCP": {
     "tier": "byte_exact",
@@ -414,8 +414,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 40,
-    "timestamp": "1797400473"
+    "field_values": 39,
+    "timestamp": "1797437385"
   },
   "DHCP_Option": {
     "tier": "passthrough",
@@ -425,8 +425,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 40,
-    "timestamp": "1797400473"
+    "field_values": 39,
+    "timestamp": "1797437385"
   },
   "DHCPv6": {
     "tier": "passthrough",
@@ -437,7 +437,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 11,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "DHCPv6_Option": {
     "tier": "passthrough",
@@ -447,8 +447,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 22,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "DISCARD": {
     "tier": "byte_exact",
@@ -458,8 +458,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 35,
-    "timestamp": "1797400473"
+    "field_values": 34,
+    "timestamp": "1797437385"
   },
   "DNP3": {
     "tier": "byte_exact",
@@ -469,8 +469,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 40,
-    "timestamp": "1797400473"
+    "field_values": 39,
+    "timestamp": "1797437385"
   },
   "DNS": {
     "tier": "byte_exact",
@@ -480,8 +480,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 40,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "DNS_TCP": {
     "tier": "byte_exact",
@@ -491,8 +491,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 41,
-    "timestamp": "1797400473"
+    "field_values": 40,
+    "timestamp": "1797437385"
   },
   "DTLS": {
     "tier": "byte_exact",
@@ -502,8 +502,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "DTLS_13": {
     "tier": "passthrough",
@@ -513,8 +513,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "Diameter": {
     "tier": "byte_exact",
@@ -524,8 +524,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 42,
-    "timestamp": "1797400473"
+    "field_values": 41,
+    "timestamp": "1797437385"
   },
   "DoH": {
     "tier": "passthrough",
@@ -535,8 +535,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 42,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "DoIP": {
     "tier": "byte_exact",
@@ -546,8 +546,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 38,
-    "timestamp": "1797400473"
+    "field_values": 37,
+    "timestamp": "1797437385"
   },
   "DoT": {
     "tier": "byte_exact",
@@ -557,8 +557,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "EAP": {
     "tier": "byte_exact",
@@ -569,7 +569,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 10,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "EAPOL": {
     "tier": "byte_exact",
@@ -580,7 +580,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "ECHO": {
     "tier": "byte_exact",
@@ -590,8 +590,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 21,
-    "timestamp": "1797400473"
+    "field_values": 20,
+    "timestamp": "1797437385"
   },
   "EDSA": {
     "tier": "byte_exact",
@@ -602,7 +602,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "EIGRP": {
     "tier": "byte_exact",
@@ -612,8 +612,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 24,
-    "timestamp": "1797400473"
+    "field_values": 23,
+    "timestamp": "1797437385"
   },
   "ENIP": {
     "tier": "passthrough",
@@ -623,8 +623,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "EOBI_v3_Heartbeat": {
     "tier": "passthrough",
@@ -634,8 +634,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "EOBI_v3_OrderAdd": {
     "tier": "passthrough",
@@ -645,8 +645,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "EOBI_v3_SnapshotOrder": {
     "tier": "passthrough",
@@ -656,8 +656,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "ERF": {
     "tier": "byte_exact",
@@ -668,7 +668,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "ERSPAN_V3": {
     "tier": "byte_exact",
@@ -678,8 +678,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 32,
-    "timestamp": "1797400473"
+    "field_values": 31,
+    "timestamp": "1797437385"
   },
   "ESP": {
     "tier": "byte_exact",
@@ -689,8 +689,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 19,
-    "timestamp": "1797400473"
+    "field_values": 17,
+    "timestamp": "1797437385"
   },
   "ESP_NULL": {
     "tier": "passthrough",
@@ -700,8 +700,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 19,
-    "timestamp": "1797400473"
+    "field_values": 17,
+    "timestamp": "1797437385"
   },
   "Elasticsearch": {
     "tier": "byte_exact",
@@ -711,8 +711,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "EtherCAT": {
     "tier": "byte_exact",
@@ -722,8 +722,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 6,
-    "timestamp": "1797400473"
+    "field_values": 3,
+    "timestamp": "1797437385"
   },
   "EtherIP": {
     "tier": "byte_exact",
@@ -733,8 +733,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 18,
-    "timestamp": "1797400473"
+    "field_values": 17,
+    "timestamp": "1797437385"
   },
   "EtherType_TSN": {
     "tier": "byte_exact",
@@ -745,7 +745,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "Ethernet": {
     "tier": "byte_exact",
@@ -756,7 +756,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC": {
     "tier": "byte_exact",
@@ -767,7 +767,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 12,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FCP_CMND": {
     "tier": "byte_exact",
@@ -778,7 +778,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FCP_RSP": {
     "tier": "byte_exact",
@@ -789,7 +789,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 4,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FCP_RSP_EXT": {
     "tier": "byte_exact",
@@ -800,7 +800,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FCP_SRR": {
     "tier": "byte_exact",
@@ -811,7 +811,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FCP_TXRDY": {
     "tier": "byte_exact",
@@ -822,7 +822,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC_CT_HDR": {
     "tier": "byte_exact",
@@ -833,7 +833,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 12,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC_ELS_ADISC": {
     "tier": "byte_exact",
@@ -844,7 +844,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 8,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC_ELS_FLOGI": {
     "tier": "byte_exact",
@@ -855,7 +855,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC_ELS_LOGO": {
     "tier": "byte_exact",
@@ -866,7 +866,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 5,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC_ELS_LS_ACC": {
     "tier": "byte_exact",
@@ -877,7 +877,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 2,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC_ELS_LS_RJT": {
     "tier": "byte_exact",
@@ -888,7 +888,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 5,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC_ELS_PRLI": {
     "tier": "byte_exact",
@@ -899,7 +899,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC_ELS_RSCN": {
     "tier": "byte_exact",
@@ -910,7 +910,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC_ELS_SCR": {
     "tier": "byte_exact",
@@ -921,7 +921,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC_NS_GID_FT": {
     "tier": "byte_exact",
@@ -932,7 +932,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 4,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FC_NS_GPN_FT_Rsp": {
     "tier": "byte_exact",
@@ -943,7 +943,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 4,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FCoE_Init": {
     "tier": "passthrough",
@@ -954,7 +954,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FDDI": {
     "tier": "byte_exact",
@@ -965,7 +965,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 4,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FIP": {
     "tier": "byte_exact",
@@ -976,7 +976,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 10,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "FTP": {
     "tier": "byte_exact",
@@ -986,8 +986,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "Falcon-Base-ACK": {
     "tier": "passthrough",
@@ -997,8 +997,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 26,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "Falcon-Ext-ACK": {
     "tier": "passthrough",
@@ -1008,8 +1008,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 26,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "Falcon-NACK": {
     "tier": "passthrough",
@@ -1019,8 +1019,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 26,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "Falcon-Pull-Data": {
     "tier": "passthrough",
@@ -1030,8 +1030,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 26,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "Falcon-Pull-Request": {
     "tier": "passthrough",
@@ -1041,8 +1041,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 26,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "Falcon-Push-Data": {
     "tier": "passthrough",
@@ -1052,8 +1052,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 26,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "Falcon-Resync": {
     "tier": "passthrough",
@@ -1063,8 +1063,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 26,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "GENEVE_OPT": {
     "tier": "byte_exact",
@@ -1074,8 +1074,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 39,
-    "timestamp": "1797400473"
+    "field_values": 37,
+    "timestamp": "1797437385"
   },
   "GLBP": {
     "tier": "byte_exact",
@@ -1085,8 +1085,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 24,
+    "timestamp": "1797437385"
   },
   "GRE": {
     "tier": "byte_exact",
@@ -1096,8 +1096,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 23,
-    "timestamp": "1797400473"
+    "field_values": 22,
+    "timestamp": "1797437385"
   },
   "GRE-PPTP": {
     "tier": "passthrough",
@@ -1107,8 +1107,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 29,
-    "timestamp": "1797400473"
+    "field_values": 22,
+    "timestamp": "1797437385"
   },
   "GRE6": {
     "tier": "byte_exact",
@@ -1119,7 +1119,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 13,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "GRE_Cisco": {
     "tier": "passthrough",
@@ -1129,8 +1129,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 29,
-    "timestamp": "1797400473"
+    "field_values": 22,
+    "timestamp": "1797437385"
   },
   "GRE_WCCPv2": {
     "tier": "byte_exact",
@@ -1140,8 +1140,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 23,
-    "timestamp": "1797400473"
+    "field_values": 22,
+    "timestamp": "1797437385"
   },
   "GTP-C": {
     "tier": "passthrough",
@@ -1151,8 +1151,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "GTP-U": {
     "tier": "passthrough",
@@ -1162,8 +1162,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "GTP_V0": {
     "tier": "passthrough",
@@ -1173,8 +1173,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "GTPv2-C": {
     "tier": "passthrough",
@@ -1184,8 +1184,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "GVRP": {
     "tier": "passthrough",
@@ -1196,7 +1196,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 5,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "Geneve": {
     "tier": "byte_exact",
@@ -1206,8 +1206,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 29,
-    "timestamp": "1797400473"
+    "field_values": 27,
+    "timestamp": "1797437385"
   },
   "H323": {
     "tier": "byte_exact",
@@ -1217,19 +1217,19 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "HCI": {
-    "tier": "byte_exact",
+    "tier": "passthrough",
     "target_layer": true,
     "template": "hci.pcap",
     "records": 1,
-    "byte_exact": 1,
+    "byte_exact": 0,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 1,
-    "timestamp": "1797400473"
+    "field_values": 0,
+    "timestamp": "1797437385"
   },
   "HCI ACL": {
     "tier": "passthrough",
@@ -1240,7 +1240,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 2,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "HCI Event": {
     "tier": "passthrough",
@@ -1251,7 +1251,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 2,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "HCI ISO": {
     "tier": "passthrough",
@@ -1262,7 +1262,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 2,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "HCI SCO": {
     "tier": "passthrough",
@@ -1273,7 +1273,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 2,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "HCI_CMD": {
     "tier": "passthrough",
@@ -1284,7 +1284,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 2,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "HSR": {
     "tier": "byte_exact",
@@ -1295,7 +1295,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "HSRP": {
     "tier": "byte_exact",
@@ -1305,8 +1305,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 30,
-    "timestamp": "1797400473"
+    "field_values": 29,
+    "timestamp": "1797437385"
   },
   "HTTP": {
     "tier": "byte_exact",
@@ -1316,8 +1316,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "HTTP2": {
     "tier": "passthrough",
@@ -1327,8 +1327,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "HomePlug-AV": {
     "tier": "passthrough",
@@ -1339,7 +1339,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IB LRH": {
     "tier": "passthrough",
@@ -1350,7 +1350,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 0,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "ICMPv4": {
     "tier": "byte_exact",
@@ -1360,8 +1360,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 31,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "ICMPv6": {
     "tier": "passthrough",
@@ -1372,7 +1372,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 11,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IEC-GOOSE": {
     "tier": "byte_exact",
@@ -1383,7 +1383,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IEC-MMS": {
     "tier": "passthrough",
@@ -1393,8 +1393,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "IEC-SV": {
     "tier": "byte_exact",
@@ -1405,7 +1405,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IEC_104": {
     "tier": "byte_exact",
@@ -1415,8 +1415,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "IEEE 802.11": {
     "tier": "byte_exact",
@@ -1427,7 +1427,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IEEE802154": {
     "tier": "byte_exact",
@@ -1437,8 +1437,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 11,
-    "timestamp": "1797400473"
+    "field_values": 2,
+    "timestamp": "1797437385"
   },
   "IGMP": {
     "tier": "byte_exact",
@@ -1448,8 +1448,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "IGMPv3 Query": {
     "tier": "passthrough",
@@ -1459,8 +1459,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "IGMPv3 Report": {
     "tier": "passthrough",
@@ -1470,8 +1470,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "IKEv1": {
     "tier": "passthrough",
@@ -1481,8 +1481,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 28,
-    "timestamp": "1797400473"
+    "field_values": 27,
+    "timestamp": "1797437385"
   },
   "IKEv2": {
     "tier": "byte_exact",
@@ -1492,8 +1492,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 28,
-    "timestamp": "1797400473"
+    "field_values": 27,
+    "timestamp": "1797437385"
   },
   "IMAP": {
     "tier": "byte_exact",
@@ -1503,8 +1503,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "IP-in-IP": {
     "tier": "passthrough",
@@ -1514,8 +1514,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 16,
-    "timestamp": "1797400473"
+    "field_values": 15,
+    "timestamp": "1797437385"
   },
   "IPComp": {
     "tier": "byte_exact",
@@ -1525,8 +1525,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 19,
-    "timestamp": "1797400473"
+    "field_values": 18,
+    "timestamp": "1797437385"
   },
   "IPFIX": {
     "tier": "byte_exact",
@@ -1536,8 +1536,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "IPX": {
     "tier": "byte_exact",
@@ -1548,7 +1548,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 13,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IPv4": {
     "tier": "byte_exact",
@@ -1559,7 +1559,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 15,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IPv6": {
     "tier": "byte_exact",
@@ -1570,7 +1570,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 11,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IPv6 EH": {
     "tier": "passthrough",
@@ -1581,7 +1581,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 11,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IPv6_DestOpts": {
     "tier": "byte_exact",
@@ -1592,7 +1592,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 15,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IPv6_Fragment": {
     "tier": "byte_exact",
@@ -1602,8 +1602,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 17,
-    "timestamp": "1797400473"
+    "field_values": 15,
+    "timestamp": "1797437385"
   },
   "IPv6_HopByHop": {
     "tier": "passthrough",
@@ -1614,7 +1614,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 11,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IPv6_ND": {
     "tier": "passthrough",
@@ -1625,7 +1625,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 15,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "IPv6_RPL": {
     "tier": "passthrough",
@@ -1635,8 +1635,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 16,
-    "timestamp": "1797400473"
+    "field_values": 15,
+    "timestamp": "1797437385"
   },
   "IPv6_Routing": {
     "tier": "byte_exact",
@@ -1646,8 +1646,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 17,
-    "timestamp": "1797400473"
+    "field_values": 16,
+    "timestamp": "1797437385"
   },
   "IRC": {
     "tier": "byte_exact",
@@ -1657,8 +1657,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "IS-IS": {
     "tier": "passthrough",
@@ -1669,7 +1669,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "ITCH v5 AddOrder": {
     "tier": "passthrough",
@@ -1679,8 +1679,8 @@
     "byte_exact": 5,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 120,
-    "timestamp": "1797400473"
+    "field_values": 115,
+    "timestamp": "1797437385"
   },
   "ITCH v5 AddOrderMPID": {
     "tier": "passthrough",
@@ -1690,8 +1690,8 @@
     "byte_exact": 5,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 120,
-    "timestamp": "1797400473"
+    "field_values": 115,
+    "timestamp": "1797437385"
   },
   "ITCH v5 CrossTrade": {
     "tier": "passthrough",
@@ -1701,8 +1701,8 @@
     "byte_exact": 5,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 120,
-    "timestamp": "1797400473"
+    "field_values": 115,
+    "timestamp": "1797437385"
   },
   "ITCH v5 NonCrossTrade": {
     "tier": "passthrough",
@@ -1712,8 +1712,8 @@
     "byte_exact": 5,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 120,
-    "timestamp": "1797400473"
+    "field_values": 115,
+    "timestamp": "1797437385"
   },
   "ITCH v5 OrderCancel": {
     "tier": "passthrough",
@@ -1723,8 +1723,8 @@
     "byte_exact": 5,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 120,
-    "timestamp": "1797400473"
+    "field_values": 115,
+    "timestamp": "1797437385"
   },
   "ITCH v5 OrderDelete": {
     "tier": "passthrough",
@@ -1734,8 +1734,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "ITCH v5 OrderExecuted": {
     "tier": "passthrough",
@@ -1745,8 +1745,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "ITCH v5 OrderExecutedWithPrice": {
     "tier": "passthrough",
@@ -1756,8 +1756,8 @@
     "byte_exact": 5,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 120,
-    "timestamp": "1797400473"
+    "field_values": 115,
+    "timestamp": "1797437385"
   },
   "ITCH v5 OrderReplace": {
     "tier": "passthrough",
@@ -1767,8 +1767,8 @@
     "byte_exact": 5,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 120,
-    "timestamp": "1797400473"
+    "field_values": 115,
+    "timestamp": "1797437385"
   },
   "ITCH v5 StockTradingAction": {
     "tier": "passthrough",
@@ -1778,8 +1778,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 24,
-    "timestamp": "1797400473"
+    "field_values": 23,
+    "timestamp": "1797437385"
   },
   "ITCH v5 SystemEvent": {
     "tier": "passthrough",
@@ -1789,8 +1789,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "Kafka": {
     "tier": "byte_exact",
@@ -1800,8 +1800,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "Kerberos": {
     "tier": "byte_exact",
@@ -1811,8 +1811,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 35,
-    "timestamp": "1797400473"
+    "field_values": 34,
+    "timestamp": "1797437385"
   },
   "L2CAP": {
     "tier": "byte_exact",
@@ -1823,7 +1823,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 2,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "L2TP": {
     "tier": "byte_exact",
@@ -1833,8 +1833,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 27,
-    "timestamp": "1797400473"
+    "field_values": 26,
+    "timestamp": "1797437385"
   },
   "L2TPv3": {
     "tier": "passthrough",
@@ -1844,8 +1844,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 27,
-    "timestamp": "1797400473"
+    "field_values": 26,
+    "timestamp": "1797437385"
   },
   "LACP": {
     "tier": "passthrough",
@@ -1856,7 +1856,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "LDAP": {
     "tier": "byte_exact",
@@ -1866,8 +1866,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "LDP": {
     "tier": "byte_exact",
@@ -1877,8 +1877,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 38,
-    "timestamp": "1797400473"
+    "field_values": 37,
+    "timestamp": "1797437385"
   },
   "LISP": {
     "tier": "byte_exact",
@@ -1888,8 +1888,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 24,
+    "timestamp": "1797437385"
   },
   "LISP_Control": {
     "tier": "byte_exact",
@@ -1899,8 +1899,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "LLC": {
     "tier": "passthrough",
@@ -1911,7 +1911,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "LLDP": {
     "tier": "byte_exact",
@@ -1922,7 +1922,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "LLDP_CDP": {
     "tier": "passthrough",
@@ -1933,7 +1933,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "LLMNR": {
     "tier": "byte_exact",
@@ -1943,8 +1943,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 40,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "LLTD": {
     "tier": "byte_exact",
@@ -1955,7 +1955,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 8,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "LMP": {
     "tier": "byte_exact",
@@ -1965,8 +1965,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 22,
-    "timestamp": "1797400473"
+    "field_values": 21,
+    "timestamp": "1797437385"
   },
   "LWAPP": {
     "tier": "byte_exact",
@@ -1976,8 +1976,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 24,
-    "timestamp": "1797400473"
+    "field_values": 23,
+    "timestamp": "1797437385"
   },
   "M2PA": {
     "tier": "byte_exact",
@@ -1987,8 +1987,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "M3UA": {
     "tier": "byte_exact",
@@ -1998,8 +1998,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "MAC Control": {
     "tier": "passthrough",
@@ -2010,7 +2010,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MACsec": {
     "tier": "byte_exact",
@@ -2021,7 +2021,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 13,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MARKER": {
     "tier": "passthrough",
@@ -2032,7 +2032,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MEGACO": {
     "tier": "byte_exact",
@@ -2042,8 +2042,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "MGCP": {
     "tier": "passthrough",
@@ -2053,8 +2053,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "MGCP_NCS": {
     "tier": "byte_exact",
@@ -2064,8 +2064,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "MLD": {
     "tier": "passthrough",
@@ -2076,7 +2076,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 15,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MLD_Report_v1": {
     "tier": "passthrough",
@@ -2087,7 +2087,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 15,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MLDv2 Query": {
     "tier": "passthrough",
@@ -2098,7 +2098,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 15,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MLDv2 Report": {
     "tier": "passthrough",
@@ -2109,7 +2109,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 15,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MMRP": {
     "tier": "byte_exact",
@@ -2120,7 +2120,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 5,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MPEG-TS": {
     "tier": "byte_exact",
@@ -2131,7 +2131,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MPLS": {
     "tier": "byte_exact",
@@ -2142,7 +2142,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MPLS-OAM": {
     "tier": "byte_exact",
@@ -2152,8 +2152,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 31,
-    "timestamp": "1797400473"
+    "field_values": 30,
+    "timestamp": "1797437385"
   },
   "MPLS_Echo": {
     "tier": "passthrough",
@@ -2163,8 +2163,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 31,
-    "timestamp": "1797400473"
+    "field_values": 30,
+    "timestamp": "1797437385"
   },
   "MPLS_TP": {
     "tier": "passthrough",
@@ -2175,7 +2175,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MQTT": {
     "tier": "byte_exact",
@@ -2185,8 +2185,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 39,
-    "timestamp": "1797400473"
+    "field_values": 34,
+    "timestamp": "1797437385"
   },
   "MRP": {
     "tier": "byte_exact",
@@ -2197,7 +2197,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 9,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MSDP": {
     "tier": "byte_exact",
@@ -2207,8 +2207,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 36,
-    "timestamp": "1797400473"
+    "field_values": 35,
+    "timestamp": "1797437385"
   },
   "MSDP_SA": {
     "tier": "passthrough",
@@ -2218,8 +2218,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 36,
-    "timestamp": "1797400473"
+    "field_values": 35,
+    "timestamp": "1797437385"
   },
   "MSTP": {
     "tier": "passthrough",
@@ -2230,7 +2230,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "MVRP": {
     "tier": "byte_exact",
@@ -2241,7 +2241,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 5,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "Memcache": {
     "tier": "passthrough",
@@ -2251,8 +2251,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "Modbus TCP": {
     "tier": "passthrough",
@@ -2262,8 +2262,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "MongoDB": {
     "tier": "byte_exact",
@@ -2273,8 +2273,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "MySQL": {
     "tier": "byte_exact",
@@ -2284,8 +2284,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "NATS": {
     "tier": "byte_exact",
@@ -2295,8 +2295,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "NBNS": {
     "tier": "byte_exact",
@@ -2306,8 +2306,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 26,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "NC-SI": {
     "tier": "byte_exact",
@@ -2318,7 +2318,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 12,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NETCONF": {
     "tier": "byte_exact",
@@ -2328,8 +2328,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "NFS": {
     "tier": "byte_exact",
@@ -2340,7 +2340,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 10,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NFSv4": {
     "tier": "passthrough",
@@ -2350,8 +2350,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "NGAP": {
     "tier": "byte_exact",
@@ -2361,8 +2361,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "NL_Diag_BBRInfo": {
     "tier": "passthrough",
@@ -2373,7 +2373,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 475,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NL_Diag_DCTCPInfo": {
     "tier": "passthrough",
@@ -2384,7 +2384,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 170,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NL_Diag_MemInfo": {
     "tier": "passthrough",
@@ -2395,7 +2395,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 170,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NL_Diag_SkMemInfo": {
     "tier": "passthrough",
@@ -2406,7 +2406,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 170,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NL_Diag_TCPInfo": {
     "tier": "passthrough",
@@ -2417,7 +2417,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 170,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NL_Diag_VegasInfo": {
     "tier": "passthrough",
@@ -2428,7 +2428,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 30,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NNTP": {
     "tier": "byte_exact",
@@ -2438,8 +2438,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "NSH": {
     "tier": "byte_exact",
@@ -2449,8 +2449,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 15,
-    "timestamp": "1797400473"
+    "field_values": 13,
+    "timestamp": "1797437385"
   },
   "NTLMSSP": {
     "tier": "byte_exact",
@@ -2461,7 +2461,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NTP": {
     "tier": "byte_exact",
@@ -2471,8 +2471,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 33,
-    "timestamp": "1797400473"
+    "field_values": 32,
+    "timestamp": "1797437385"
   },
   "NTS": {
     "tier": "passthrough",
@@ -2482,8 +2482,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 32,
+    "timestamp": "1797437385"
   },
   "NVGRE": {
     "tier": "byte_exact",
@@ -2493,8 +2493,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 32,
-    "timestamp": "1797400473"
+    "field_values": 24,
+    "timestamp": "1797437385"
   },
   "NVMe_RDMA_CM_Rej": {
     "tier": "byte_exact",
@@ -2505,7 +2505,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 2,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NVMe_RDMA_CM_Rep": {
     "tier": "byte_exact",
@@ -2516,7 +2516,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NVMe_RDMA_CM_Req": {
     "tier": "byte_exact",
@@ -2527,73 +2527,73 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "NVMe_TCP": {
-    "tier": "passthrough",
-    "target_layer": false,
+    "tier": "byte_exact",
+    "target_layer": true,
     "template": "nvme_tcp.pcap",
     "records": 1,
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 46,
-    "timestamp": "1797400473"
+    "field_values": 38,
+    "timestamp": "1797437385"
   },
   "NVMe_TCP_Data": {
-    "tier": "passthrough",
-    "target_layer": false,
+    "tier": "byte_exact",
+    "target_layer": true,
     "template": "nvme_tcp_data.pcap",
     "records": 1,
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 42,
+    "timestamp": "1797437385"
   },
   "NVMe_TCP_ICReq": {
-    "tier": "passthrough",
-    "target_layer": false,
+    "tier": "byte_exact",
+    "target_layer": true,
     "template": "nvme_tcp_icreq.pcap",
     "records": 1,
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 42,
+    "timestamp": "1797437385"
   },
   "NVMe_TCP_ICResp": {
-    "tier": "passthrough",
-    "target_layer": false,
+    "tier": "byte_exact",
+    "target_layer": true,
     "template": "nvme_tcp_icresp.pcap",
     "records": 1,
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 42,
+    "timestamp": "1797437385"
   },
   "NVMe_TCP_R2T": {
-    "tier": "passthrough",
-    "target_layer": false,
+    "tier": "byte_exact",
+    "target_layer": true,
     "template": "nvme_tcp_r2t.pcap",
     "records": 1,
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 42,
+    "timestamp": "1797437385"
   },
   "NVMe_TCP_Rsp": {
-    "tier": "passthrough",
-    "target_layer": false,
+    "tier": "byte_exact",
+    "target_layer": true,
     "template": "nvme_tcp_rsp.pcap",
     "records": 1,
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 43,
+    "timestamp": "1797437385"
   },
   "NetFlow v5": {
     "tier": "passthrough",
@@ -2603,8 +2603,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "NetFlow v9": {
     "tier": "passthrough",
@@ -2614,8 +2614,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "OAM_LBM": {
     "tier": "passthrough",
@@ -2626,7 +2626,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "OAM_LTM": {
     "tier": "passthrough",
@@ -2637,7 +2637,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "OCSP": {
     "tier": "byte_exact",
@@ -2648,7 +2648,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 10,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "ONC-RPC": {
     "tier": "passthrough",
@@ -2658,8 +2658,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "OPC-UA": {
     "tier": "passthrough",
@@ -2669,8 +2669,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "OSPF": {
     "tier": "byte_exact",
@@ -2680,8 +2680,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 28,
-    "timestamp": "1797400473"
+    "field_values": 26,
+    "timestamp": "1797437385"
   },
   "OSPFv3": {
     "tier": "byte_exact",
@@ -2692,7 +2692,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 19,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "OWAMP": {
     "tier": "byte_exact",
@@ -2702,8 +2702,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 24,
-    "timestamp": "1797400473"
+    "field_values": 23,
+    "timestamp": "1797437385"
   },
   "OpenFlow": {
     "tier": "byte_exact",
@@ -2713,8 +2713,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 38,
-    "timestamp": "1797400473"
+    "field_values": 36,
+    "timestamp": "1797437385"
   },
   "PBB": {
     "tier": "byte_exact",
@@ -2725,7 +2725,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 5,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PCEP": {
     "tier": "byte_exact",
@@ -2735,8 +2735,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "PCP": {
     "tier": "byte_exact",
@@ -2746,8 +2746,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 24,
+    "timestamp": "1797437385"
   },
   "PFCP": {
     "tier": "byte_exact",
@@ -2757,8 +2757,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 24,
+    "timestamp": "1797437385"
   },
   "PGM": {
     "tier": "byte_exact",
@@ -2768,8 +2768,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 16,
-    "timestamp": "1797400473"
+    "field_values": 15,
+    "timestamp": "1797437385"
   },
   "PIM": {
     "tier": "byte_exact",
@@ -2779,8 +2779,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "PIM_Assert": {
     "tier": "passthrough",
@@ -2790,8 +2790,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "PIM_BSR": {
     "tier": "passthrough",
@@ -2801,8 +2801,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "PIMv6": {
     "tier": "byte_exact",
@@ -2813,7 +2813,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 15,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PITCH v2 AddOrderLong": {
     "tier": "passthrough",
@@ -2823,8 +2823,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "PITCH v2 AddOrderShort": {
     "tier": "passthrough",
@@ -2834,8 +2834,8 @@
     "byte_exact": 5,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 120,
-    "timestamp": "1797400473"
+    "field_values": 115,
+    "timestamp": "1797437385"
   },
   "PITCH v2 OrderExecuted": {
     "tier": "passthrough",
@@ -2845,8 +2845,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "POP3": {
     "tier": "byte_exact",
@@ -2856,8 +2856,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "PPP": {
     "tier": "byte_exact",
@@ -2868,7 +2868,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PPP_CCP": {
     "tier": "byte_exact",
@@ -2879,7 +2879,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PPP_CHAP": {
     "tier": "byte_exact",
@@ -2890,7 +2890,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PPP_IPCP": {
     "tier": "byte_exact",
@@ -2901,7 +2901,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PPP_IPv6CP": {
     "tier": "byte_exact",
@@ -2912,7 +2912,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PPP_LCP": {
     "tier": "byte_exact",
@@ -2923,7 +2923,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PPP_PAP": {
     "tier": "byte_exact",
@@ -2933,8 +2933,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 7,
-    "timestamp": "1797400473"
+    "field_values": 3,
+    "timestamp": "1797437385"
   },
   "PPPoE": {
     "tier": "byte_exact",
@@ -2945,7 +2945,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 8,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PPPoED": {
     "tier": "byte_exact",
@@ -2956,18 +2956,18 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 8,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PPTP": {
-    "tier": "byte_exact",
-    "target_layer": true,
+    "tier": "passthrough",
+    "target_layer": false,
     "template": "pptp.pcap",
     "records": 1,
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 40,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "PROFINET_DCP": {
     "tier": "passthrough",
@@ -2978,7 +2978,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 4,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PTP": {
     "tier": "byte_exact",
@@ -2989,7 +2989,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 17,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PTP_V1": {
     "tier": "passthrough",
@@ -3000,7 +3000,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 17,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PVST": {
     "tier": "passthrough",
@@ -3011,7 +3011,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "PostgreSQL": {
     "tier": "byte_exact",
@@ -3021,8 +3021,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "QUIC": {
     "tier": "byte_exact",
@@ -3032,8 +3032,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 29,
+    "timestamp": "1797437385"
   },
   "QUIC_Initial": {
     "tier": "passthrough",
@@ -3043,8 +3043,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 29,
+    "timestamp": "1797437385"
   },
   "QUIC_Retry": {
     "tier": "passthrough",
@@ -3054,8 +3054,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 29,
+    "timestamp": "1797437385"
   },
   "QinQ": {
     "tier": "byte_exact",
@@ -3066,7 +3066,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "RADIUS": {
     "tier": "byte_exact",
@@ -3076,8 +3076,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 23,
+    "timestamp": "1797437385"
   },
   "RADIUS_ACCT": {
     "tier": "byte_exact",
@@ -3087,8 +3087,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "RADIUS_COA": {
     "tier": "byte_exact",
@@ -3098,8 +3098,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "RARP": {
     "tier": "byte_exact",
@@ -3110,7 +3110,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 12,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "RIP": {
     "tier": "byte_exact",
@@ -3120,8 +3120,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 23,
-    "timestamp": "1797400473"
+    "field_values": 22,
+    "timestamp": "1797437385"
   },
   "RIPng": {
     "tier": "byte_exact",
@@ -3131,8 +3131,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 23,
-    "timestamp": "1797400473"
+    "field_values": 22,
+    "timestamp": "1797437385"
   },
   "RPKI_RTR": {
     "tier": "byte_exact",
@@ -3142,8 +3142,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "RSTP": {
     "tier": "passthrough",
@@ -3154,7 +3154,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "RSVP": {
     "tier": "byte_exact",
@@ -3164,8 +3164,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 23,
-    "timestamp": "1797400473"
+    "field_values": 15,
+    "timestamp": "1797437385"
   },
   "RTCP": {
     "tier": "byte_exact",
@@ -3175,8 +3175,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "RTCP_SR": {
     "tier": "passthrough",
@@ -3186,8 +3186,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "RTMP": {
     "tier": "byte_exact",
@@ -3197,8 +3197,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "RTP": {
     "tier": "byte_exact",
@@ -3208,8 +3208,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 30,
-    "timestamp": "1797400473"
+    "field_values": 28,
+    "timestamp": "1797437385"
   },
   "RTP_H264": {
     "tier": "passthrough",
@@ -3219,8 +3219,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 30,
-    "timestamp": "1797400473"
+    "field_values": 28,
+    "timestamp": "1797437385"
   },
   "RTP_H265": {
     "tier": "passthrough",
@@ -3230,8 +3230,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 30,
-    "timestamp": "1797400473"
+    "field_values": 28,
+    "timestamp": "1797437385"
   },
   "RTP_MPEG": {
     "tier": "passthrough",
@@ -3241,8 +3241,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 30,
-    "timestamp": "1797400473"
+    "field_values": 28,
+    "timestamp": "1797437385"
   },
   "RTP_OPUS": {
     "tier": "passthrough",
@@ -3252,8 +3252,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 30,
-    "timestamp": "1797400473"
+    "field_values": 28,
+    "timestamp": "1797437385"
   },
   "RTSP": {
     "tier": "byte_exact",
@@ -3263,8 +3263,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 35,
-    "timestamp": "1797400473"
+    "field_values": 34,
+    "timestamp": "1797437385"
   },
   "Radiotap": {
     "tier": "byte_exact",
@@ -3274,8 +3274,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 59,
-    "timestamp": "1797400473"
+    "field_values": 12,
+    "timestamp": "1797437385"
   },
   "Redis": {
     "tier": "byte_exact",
@@ -3285,8 +3285,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "RoCEv2": {
     "tier": "byte_exact",
@@ -3296,8 +3296,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 24,
+    "timestamp": "1797437385"
   },
   "S1AP": {
     "tier": "byte_exact",
@@ -3307,8 +3307,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "S7COMM": {
     "tier": "passthrough",
@@ -3318,8 +3318,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "SAS_Identify": {
     "tier": "byte_exact",
@@ -3330,7 +3330,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 9,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SCTP": {
     "tier": "byte_exact",
@@ -3340,8 +3340,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "SCTP_Chunk": {
     "tier": "byte_exact",
@@ -3351,8 +3351,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 32,
-    "timestamp": "1797400473"
+    "field_values": 26,
+    "timestamp": "1797437385"
   },
   "SCTP_Data": {
     "tier": "byte_exact",
@@ -3362,8 +3362,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 32,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "SCTP_Init": {
     "tier": "byte_exact",
@@ -3373,8 +3373,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 24,
-    "timestamp": "1797400473"
+    "field_values": 23,
+    "timestamp": "1797437385"
   },
   "SCTP_Sack": {
     "tier": "byte_exact",
@@ -3384,8 +3384,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 29,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "SDP": {
     "tier": "passthrough",
@@ -3396,7 +3396,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 0,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SFLOW_V5": {
     "tier": "passthrough",
@@ -3406,8 +3406,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 27,
-    "timestamp": "1797400473"
+    "field_values": 26,
+    "timestamp": "1797437385"
   },
   "SIP": {
     "tier": "byte_exact",
@@ -3417,8 +3417,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "SLL": {
     "tier": "byte_exact",
@@ -3429,7 +3429,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 5,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SLL2": {
     "tier": "byte_exact",
@@ -3440,7 +3440,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SMB": {
     "tier": "byte_exact",
@@ -3450,8 +3450,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 46,
-    "timestamp": "1797400473"
+    "field_values": 45,
+    "timestamp": "1797437385"
   },
   "SMB2": {
     "tier": "passthrough",
@@ -3461,8 +3461,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 46,
-    "timestamp": "1797400473"
+    "field_values": 45,
+    "timestamp": "1797437385"
   },
   "SMTP": {
     "tier": "passthrough",
@@ -3472,8 +3472,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "SNAP": {
     "tier": "passthrough",
@@ -3484,7 +3484,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SNMP": {
     "tier": "byte_exact",
@@ -3494,8 +3494,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 24,
-    "timestamp": "1797400473"
+    "field_values": 23,
+    "timestamp": "1797437385"
   },
   "SNMP_Trap": {
     "tier": "byte_exact",
@@ -3505,8 +3505,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "SNMPv3": {
     "tier": "passthrough",
@@ -3516,8 +3516,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 24,
-    "timestamp": "1797400473"
+    "field_values": 23,
+    "timestamp": "1797437385"
   },
   "SOCKS": {
     "tier": "byte_exact",
@@ -3527,8 +3527,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 37,
-    "timestamp": "1797400473"
+    "field_values": 36,
+    "timestamp": "1797437385"
   },
   "SOME_IP": {
     "tier": "byte_exact",
@@ -3538,8 +3538,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "SRP_Cmd": {
     "tier": "byte_exact",
@@ -3550,7 +3550,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 14,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SRP_Cred_Req": {
     "tier": "byte_exact",
@@ -3561,7 +3561,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 5,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SRP_Cred_Rsp": {
     "tier": "byte_exact",
@@ -3572,7 +3572,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SRP_I_Logout": {
     "tier": "byte_exact",
@@ -3583,7 +3583,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SRP_Login_Rej": {
     "tier": "byte_exact",
@@ -3594,7 +3594,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SRP_Login_Req": {
     "tier": "byte_exact",
@@ -3605,7 +3605,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 12,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SRP_Login_Rsp": {
     "tier": "byte_exact",
@@ -3616,7 +3616,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 9,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SRP_Rsp": {
     "tier": "byte_exact",
@@ -3627,7 +3627,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 12,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SRP_TSK_Mgmt": {
     "tier": "byte_exact",
@@ -3638,7 +3638,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 11,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SRP_T_Logout": {
     "tier": "byte_exact",
@@ -3649,7 +3649,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 5,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SRT": {
     "tier": "byte_exact",
@@ -3659,8 +3659,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 24,
-    "timestamp": "1797400473"
+    "field_values": 23,
+    "timestamp": "1797437385"
   },
   "SRV6": {
     "tier": "passthrough",
@@ -3670,8 +3670,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 17,
-    "timestamp": "1797400473"
+    "field_values": 16,
+    "timestamp": "1797437385"
   },
   "SSH": {
     "tier": "byte_exact",
@@ -3681,8 +3681,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "SSP_Command_IU": {
     "tier": "byte_exact",
@@ -3693,7 +3693,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SSP_Frame_Hdr": {
     "tier": "byte_exact",
@@ -3704,7 +3704,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 15,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SSP_Response_IU": {
     "tier": "byte_exact",
@@ -3715,7 +3715,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SSP_TMF_IU": {
     "tier": "byte_exact",
@@ -3726,7 +3726,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SSP_XFER_RDY": {
     "tier": "byte_exact",
@@ -3737,7 +3737,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "STP": {
     "tier": "passthrough",
@@ -3748,7 +3748,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "STUN": {
     "tier": "byte_exact",
@@ -3758,8 +3758,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 23,
-    "timestamp": "1797400473"
+    "field_values": 22,
+    "timestamp": "1797437385"
   },
   "SUA": {
     "tier": "byte_exact",
@@ -3769,8 +3769,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "Skinny": {
     "tier": "byte_exact",
@@ -3780,8 +3780,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 37,
-    "timestamp": "1797400473"
+    "field_values": 36,
+    "timestamp": "1797437385"
   },
   "Slow Protocols": {
     "tier": "passthrough",
@@ -3792,7 +3792,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "SoupBinTCP_LoginAccepted": {
     "tier": "passthrough",
@@ -3802,8 +3802,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "SoupBinTCP_LoginRequest": {
     "tier": "passthrough",
@@ -3813,8 +3813,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "Syslog": {
     "tier": "byte_exact",
@@ -3824,8 +3824,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 22,
-    "timestamp": "1797400473"
+    "field_values": 21,
+    "timestamp": "1797437385"
   },
   "T38": {
     "tier": "byte_exact",
@@ -3835,8 +3835,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "TACACS": {
     "tier": "byte_exact",
@@ -3846,8 +3846,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 41,
-    "timestamp": "1797400473"
+    "field_values": 40,
+    "timestamp": "1797437385"
   },
   "TCP": {
     "tier": "byte_exact",
@@ -3857,8 +3857,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "TFTP": {
     "tier": "byte_exact",
@@ -3868,8 +3868,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 22,
-    "timestamp": "1797400473"
+    "field_values": 21,
+    "timestamp": "1797437385"
   },
   "TIME": {
     "tier": "byte_exact",
@@ -3879,8 +3879,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "TIPC": {
     "tier": "byte_exact",
@@ -3891,7 +3891,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "TLS": {
     "tier": "byte_exact",
@@ -3901,8 +3901,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 42,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "TP-Link-SmartHome": {
     "tier": "passthrough",
@@ -3912,8 +3912,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "TRILL": {
     "tier": "byte_exact",
@@ -3924,7 +3924,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "TWAMP": {
     "tier": "byte_exact",
@@ -3934,8 +3934,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 24,
-    "timestamp": "1797400473"
+    "field_values": 23,
+    "timestamp": "1797437385"
   },
   "TZSP": {
     "tier": "byte_exact",
@@ -3945,8 +3945,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 23,
-    "timestamp": "1797400473"
+    "field_values": 22,
+    "timestamp": "1797437385"
   },
   "TZSP_V2": {
     "tier": "passthrough",
@@ -3956,8 +3956,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 23,
-    "timestamp": "1797400473"
+    "field_values": 22,
+    "timestamp": "1797437385"
   },
   "Telnet": {
     "tier": "byte_exact",
@@ -3967,8 +3967,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "UDP": {
     "tier": "byte_exact",
@@ -3978,8 +3978,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "UDP-Lite": {
     "tier": "byte_exact",
@@ -3989,8 +3989,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 20,
-    "timestamp": "1797400473"
+    "field_values": 19,
+    "timestamp": "1797437385"
   },
   "VLAN": {
     "tier": "byte_exact",
@@ -4001,7 +4001,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "VRRP": {
     "tier": "byte_exact",
@@ -4011,8 +4011,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 15,
+    "timestamp": "1797437385"
   },
   "VRRP3": {
     "tier": "passthrough",
@@ -4022,8 +4022,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 15,
+    "timestamp": "1797437385"
   },
   "VRRP_IPv6": {
     "tier": "byte_exact",
@@ -4034,7 +4034,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 11,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "VXLAN": {
     "tier": "byte_exact",
@@ -4044,8 +4044,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 28,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "VXLAN-GPE": {
     "tier": "byte_exact",
@@ -4055,8 +4055,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 25,
-    "timestamp": "1797400473"
+    "field_values": 24,
+    "timestamp": "1797437385"
   },
   "VXLAN_GBP": {
     "tier": "passthrough",
@@ -4066,8 +4066,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 26,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "VXLAN_GPB": {
     "tier": "passthrough",
@@ -4077,8 +4077,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 26,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "WHOIS": {
     "tier": "byte_exact",
@@ -4088,8 +4088,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "WPA_EAPOL_Key": {
     "tier": "passthrough",
@@ -4100,7 +4100,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 6,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "WireGuard": {
     "tier": "byte_exact",
@@ -4110,8 +4110,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 22,
-    "timestamp": "1797400473"
+    "field_values": 21,
+    "timestamp": "1797437385"
   },
   "WoL": {
     "tier": "passthrough",
@@ -4122,7 +4122,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 0,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "XMPP": {
     "tier": "byte_exact",
@@ -4132,8 +4132,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "Y1731": {
     "tier": "passthrough",
@@ -4144,7 +4144,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 7,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "ZeroMQ": {
     "tier": "byte_exact",
@@ -4154,8 +4154,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "eCPRI": {
     "tier": "byte_exact",
@@ -4166,7 +4166,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 3,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "gNMI": {
     "tier": "byte_exact",
@@ -4176,8 +4176,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "gNOI": {
     "tier": "byte_exact",
@@ -4187,8 +4187,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "gPTP": {
     "tier": "passthrough",
@@ -4199,7 +4199,7 @@
     "field_exact": 0,
     "fail": 0,
     "field_values": 17,
-    "timestamp": "1797400473"
+    "timestamp": "1797437385"
   },
   "gRPC": {
     "tier": "byte_exact",
@@ -4209,8 +4209,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 34,
-    "timestamp": "1797400473"
+    "field_values": 33,
+    "timestamp": "1797437385"
   },
   "iSCSI": {
     "tier": "byte_exact",
@@ -4220,8 +4220,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 46,
-    "timestamp": "1797400473"
+    "field_values": 45,
+    "timestamp": "1797437385"
   },
   "iSCSI_Async": {
     "tier": "byte_exact",
@@ -4231,8 +4231,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 50,
-    "timestamp": "1797400473"
+    "field_values": 49,
+    "timestamp": "1797437385"
   },
   "iSCSI_Data_In": {
     "tier": "byte_exact",
@@ -4242,8 +4242,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 49,
-    "timestamp": "1797400473"
+    "field_values": 48,
+    "timestamp": "1797437385"
   },
   "iSCSI_Data_Out": {
     "tier": "byte_exact",
@@ -4253,8 +4253,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 48,
-    "timestamp": "1797400473"
+    "field_values": 47,
+    "timestamp": "1797437385"
   },
   "iSCSI_Login_Req": {
     "tier": "byte_exact",
@@ -4264,8 +4264,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 48,
-    "timestamp": "1797400473"
+    "field_values": 47,
+    "timestamp": "1797437385"
   },
   "iSCSI_Login_Rsp": {
     "tier": "byte_exact",
@@ -4275,8 +4275,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 50,
-    "timestamp": "1797400473"
+    "field_values": 49,
+    "timestamp": "1797437385"
   },
   "iSCSI_Logout": {
     "tier": "byte_exact",
@@ -4286,8 +4286,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 46,
-    "timestamp": "1797400473"
+    "field_values": 45,
+    "timestamp": "1797437385"
   },
   "iSCSI_Logout_Rsp": {
     "tier": "byte_exact",
@@ -4297,8 +4297,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 50,
-    "timestamp": "1797400473"
+    "field_values": 49,
+    "timestamp": "1797437385"
   },
   "iSCSI_NOP_In": {
     "tier": "byte_exact",
@@ -4308,8 +4308,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 46,
-    "timestamp": "1797400473"
+    "field_values": 45,
+    "timestamp": "1797437385"
   },
   "iSCSI_NOP_Out": {
     "tier": "byte_exact",
@@ -4319,8 +4319,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 45,
-    "timestamp": "1797400473"
+    "field_values": 44,
+    "timestamp": "1797437385"
   },
   "iSCSI_R2T": {
     "tier": "byte_exact",
@@ -4330,8 +4330,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 48,
-    "timestamp": "1797400473"
+    "field_values": 47,
+    "timestamp": "1797437385"
   },
   "iSCSI_Reject": {
     "tier": "byte_exact",
@@ -4341,8 +4341,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 48,
-    "timestamp": "1797400473"
+    "field_values": 47,
+    "timestamp": "1797437385"
   },
   "iSCSI_SCSI_Cmd": {
     "tier": "byte_exact",
@@ -4352,8 +4352,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 45,
-    "timestamp": "1797400473"
+    "field_values": 44,
+    "timestamp": "1797437385"
   },
   "iSCSI_SCSI_Rsp": {
     "tier": "byte_exact",
@@ -4363,8 +4363,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 49,
-    "timestamp": "1797400473"
+    "field_values": 48,
+    "timestamp": "1797437385"
   },
   "iSCSI_TMF": {
     "tier": "byte_exact",
@@ -4374,8 +4374,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 47,
-    "timestamp": "1797400473"
+    "field_values": 46,
+    "timestamp": "1797437385"
   },
   "iSCSI_TMF_Rsp": {
     "tier": "byte_exact",
@@ -4385,8 +4385,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 47,
-    "timestamp": "1797400473"
+    "field_values": 46,
+    "timestamp": "1797437385"
   },
   "iSCSI_Text": {
     "tier": "byte_exact",
@@ -4396,8 +4396,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 45,
-    "timestamp": "1797400473"
+    "field_values": 44,
+    "timestamp": "1797437385"
   },
   "iSCSI_Text_Rsp": {
     "tier": "byte_exact",
@@ -4407,8 +4407,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 46,
-    "timestamp": "1797400473"
+    "field_values": 45,
+    "timestamp": "1797437385"
   },
   "mDNS": {
     "tier": "byte_exact",
@@ -4418,8 +4418,8 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 40,
-    "timestamp": "1797400473"
+    "field_values": 25,
+    "timestamp": "1797437385"
   },
   "sFlow": {
     "tier": "byte_exact",
@@ -4429,7 +4429,7 @@
     "byte_exact": 1,
     "field_exact": 0,
     "fail": 0,
-    "field_values": 27,
-    "timestamp": "1797400473"
+    "field_values": 26,
+    "timestamp": "1797437385"
   }
 }
