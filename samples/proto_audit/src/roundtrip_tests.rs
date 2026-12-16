@@ -1076,3 +1076,74 @@ fn roundtrip_omi_eobi_v3_triangle_entries() {
         assert_eq!(p.min_header_bytes, expected_bytes);
     }
 }
+
+/// SourcePaths filled from the PROTO_AUDIT_* environment (the way clap
+/// fills them for the binary); tests that need real defs skip when the
+/// sources are absent.
+fn env_paths() -> Option<crate::SourcePaths> {
+    let var = |k: &str| std::env::var(k).ok().map(std::path::PathBuf::from);
+    let paths = crate::SourcePaths {
+        proto_defs_dir: var("PROTO_AUDIT_PROTO_DEFS_DIR"),
+        kernel_src: var("PROTO_AUDIT_KERNEL_SRC"),
+        dpdk_src: var("PROTO_AUDIT_DPDK_SRC"),
+        ndpi_src: var("PROTO_AUDIT_NDPI_SRC"),
+        pppd_src: var("PROTO_AUDIT_PPPD_SRC"),
+        rdma_src: var("PROTO_AUDIT_RDMA_SRC"),
+        scapy_helper: var("PROTO_AUDIT_SCAPY_HELPER"),
+        python: std::env::var("PROTO_AUDIT_PYTHON").unwrap_or_else(|_| "python3".into()),
+        tshark_bin: std::env::var("PROTO_AUDIT_TSHARK_BIN").unwrap_or_else(|_| "tshark".into()),
+        pcap: var("PROTO_AUDIT_PCAP"),
+        etherparse_src: var("PROTO_AUDIT_ETHERPARSE_SRC"),
+        libpcap_src: var("PROTO_AUDIT_LIBPCAP_SRC"),
+        kaitai_dir: var("PROTO_AUDIT_KAITAI_DIR"),
+        suricata_dir: var("PROTO_AUDIT_SURICATA_DIR"),
+        omi_cstructs_dir: var("PROTO_AUDIT_OMI_CSTRUCTS_DIR"),
+        omi_lua_dir: var("PROTO_AUDIT_OMI_LUA_DIR"),
+        omi_pcaps_dir: var("PROTO_AUDIT_OMI_PCAPS_DIR"),
+        xtcp2_src: var("PROTO_AUDIT_XTCP2_SRC"),
+        xtcp2_pcaps: var("PROTO_AUDIT_XTCP2_PCAPS"),
+        xdp2_headers_dir: var("PROTO_AUDIT_XDP2_HEADERS_DIR"),
+    };
+    (paths.kernel_src.is_some() || paths.proto_defs_dir.is_some()).then_some(paths)
+}
+
+/// An iSCSI record whose BHS is the whole payload: the opcode dispatch
+/// must overlay the specific PDU def on the BHS bytes (the record carries
+/// one 48-byte blob that is both the generic header and the Login Request
+/// PDU — Wireshark dissects the BHS as the specific PDU's subtree).
+#[test]
+fn iscsi_login_req_overlays_bhs() {
+    let Some(paths) = env_paths() else { eprintln!("skip: no PROTO_AUDIT_* sources"); return; };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let data = std::fs::read("pcap_templates/iscsi_login_req.pcap").unwrap();
+    let f = crate::pcapfile::read_pcap(&data).unwrap();
+    let layers = crate::packet_parser::parse_packet(&f.packets[0].data, f.link_types[0], &ctx);
+    let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+    assert_eq!(names, vec!["Ethernet", "IPv4", "TCP", "iSCSI_Login_Req"]);
+    let pdu = layers.last().unwrap();
+    assert_eq!(pdu.len_bytes, 48);
+    assert!(pdu.fields.len() >= 12, "specific PDU def: {:?}", pdu.fields.iter().map(|f| f.name.clone()).collect::<Vec<_>>());
+}
+
+/// An SCTP record (common header + one chunk): the chunk is an `_always`
+/// child whose dispatch field lives in the chunk itself, so it is followed
+/// only under the decode-as target (the scan names SCTP_Data).
+#[test]
+fn sctp_chunk_follows_under_target() {
+    let Some(paths) = env_paths() else { eprintln!("skip: no PROTO_AUDIT_* sources"); return; };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let data = std::fs::read("pcap_templates/sctp_data.pcap").unwrap();
+    let f = crate::pcapfile::read_pcap(&data).unwrap();
+    let rec = &f.packets[0];
+    let layers = crate::packet_parser::parse_packet_as(
+        &rec.data,
+        f.link_types[0],
+        &ctx,
+        Some("SCTP_Data"),
+    );
+    let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+    assert_eq!(names, vec!["Ethernet", "IPv4", "SCTP", "SCTP_Data"]);
+    // without the target the payload stays verbatim (no phantom layers)
+    let plain = crate::packet_parser::parse_packet(&rec.data, f.link_types[0], &ctx);
+    assert_eq!(plain.len(), 3, "generic parse stops at the SCTP common header");
+}

@@ -592,12 +592,70 @@ fn resolve_type_bits(
     }
     // Try resolving from content (find struct/union definition)
     if let Some(content) = content {
+        // Same-header typedef first: `typedef uint32_t __bitwise itt_t;`
+        // (kernel headers alias wire types — scsi/iscsi_proto.h `itt_t`,
+        // SCTP `sctp_chunkhdr_t`). Without this every typedef field was
+        // dropped, shifting the offsets of all fields that follow it.
+        if depth < 4 {
+            if let Some(base) = typedef_base(content, c_type) {
+                if let Some(bits) = resolve_type_bits(&base, mappings, Some(content), depth + 1) {
+                    return Some(bits);
+                }
+                // `typedef struct sctp_chunkhdr { … } sctp_chunkhdr_t;`:
+                // the base names a struct defined in the same content
+                if let Some(bits) = resolve_nested_size(content, &base, "struct", mappings, depth + 1) {
+                    return Some(bits);
+                }
+                if let Some(bits) = resolve_nested_size(content, &base, "union", mappings, depth + 1) {
+                    return Some(bits);
+                }
+            }
+        }
         if let Some(bits) = resolve_nested_size(content, c_type, "struct", mappings, depth) {
             return Some(bits);
         }
         if let Some(bits) = resolve_nested_size(content, c_type, "union", mappings, depth) {
             return Some(bits);
         }
+    }
+    None
+}
+
+/// The base type of a same-header typedef of `name`, decorations stripped:
+/// `typedef uint32_t __bitwise itt_t;` → "uint32_t".
+/// Pointer typedefs are not wire fields (None).
+fn typedef_base(content: &str, name: &str) -> Option<String> {
+    for line in content.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("typedef ") else { continue };
+        let Some(def) = rest.strip_suffix(';') else { continue };
+        // last identifier before the trailing name must be `name` itself
+        let def = def.trim();
+        if !def.ends_with(name) {
+            continue;
+        }
+        let base = def[..def.len() - name.len()]
+            .trim()
+            .to_string();
+        if base.is_empty() || base.contains('*') {
+            return None;
+        }
+        // strip kernel decorations: __bitwise, __aligned(N), __packed,
+        // __attribute__((...))
+        let cleaned: Vec<&str> = base
+            .split_whitespace()
+            .filter(|t| {
+                !(t.starts_with("__bitwise")
+                    || t.starts_with("__aligned")
+                    || t.starts_with("__packed")
+                    || t.starts_with("__attribute__"))
+            })
+            .collect();
+        if cleaned.is_empty() {
+            return None;
+        }
+        // "struct sctp_chunkhdr" keeps its kind word for the nested search
+        return Some(cleaned.join(" "));
     }
     None
 }

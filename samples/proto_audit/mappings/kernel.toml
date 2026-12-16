@@ -11,6 +11,9 @@ __be8 = 8
 "unsigned char" = 8
 char = 8
 u8 = 8
+# stdint style (uapi headers like scsi/iscsi_proto.h, linux/sctp.h, linux/fuse.h)
+uint8_t = 8
+int8_t = 8
 
 __u16 = 16
 __s16 = 16
@@ -20,6 +23,8 @@ __sum16 = 16
 u16 = 16
 "unsigned short" = 16
 short = 16
+uint16_t = 16
+int16_t = 16
 
 __u32 = 32
 __s32 = 32
@@ -30,12 +35,16 @@ u32 = 32
 unsigned = 32
 "unsigned int" = 32
 int = 32
+uint32_t = 32
+int32_t = 32
 
 __u64 = 64
 __s64 = 64
 __be64 = 64
 __le64 = 64
 u64 = 64
+uint64_t = 64
+int64_t = 64
 
 [struct_sizes]
 # Embedded struct name → bit width.

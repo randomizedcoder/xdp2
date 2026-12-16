@@ -178,11 +178,25 @@ pub fn parse_packet_as(
         };
         // Resolve the next layer before fixing this layer's display length:
         // a dispatching parent covers only its header.
-        match dispatch_child(&def, &parsed.layer.fields) {
-            Some(next) => {
+        let avail_after = data.len().saturating_sub(offset + parsed.header_len);
+        match dispatch_child(ctx, target, &def, &parsed.layer.fields, avail_after) {
+            Some((next, route_field, route_value)) => {
                 let next_offset = offset + parsed.header_len;
                 if next_offset >= data.len() {
-                    layers.push(parsed.layer);
+                    // The dispatch consumed the whole record: an opcode-style
+                    // dispatch whose child re-describes the parent's own bytes
+                    // (the iSCSI BHS *is* the opcode-specific PDU — Wireshark
+                    // dissects the BHS as the specific PDU's subtree). Only a
+                    // child that restates the dispatch field with the routed
+                    // value may replace the parent; otherwise the record is
+                    // just the parent's header.
+                    if let Some(overlay) =
+                        overlay_child(ctx, &next, route_field, route_value, data, offset)
+                    {
+                        layers.push(overlay);
+                    } else {
+                        layers.push(parsed.layer);
+                    }
                     break;
                 }
                 if parsed.layer.len_bytes > parsed.header_len {
@@ -190,7 +204,7 @@ pub fn parse_packet_as(
                     parsed.layer.raw.0.truncate(parsed.header_len);
                 }
                 layers.push(parsed.layer);
-                proto = next;
+                proto = next.to_string();
                 offset = next_offset;
             }
             None => {
@@ -462,14 +476,22 @@ pub fn serialize_packet_preserve(
     Ok(buf)
 }
 
-/// Resolve the next protocol through `STACK_ROUTES`: routes whose parent is
-/// this protocol and whose dispatch field carries the routed value.
-/// L2 encapsulators that carry an inner ethertype (VLAN, QinQ, PBB, SNAP)
-/// inherit the Ethernet routes — no need to duplicate the whole ether_type
-/// subtree per parent.
-fn dispatch_child(def: &ProtocolDef, fields: &[FieldValue]) -> Option<String> {
-    if let Some(child) = dispatch_child_via(def, fields, &crate::generator::route_key(&def.name)) {
-        return Some(child);
+/// A dispatched child route: (child protocol, route field, route value).
+type ChildRoute = (&'static str, &'static str, u64);
+
+/// Pick the next layer after `def`: a routing-table entry whose dispatch
+/// field carries the routed value, an `_always` child the target names, or
+/// (for ether_type dispatchers) an inherited Ethernet route — see
+/// `dispatch_child_via`.
+fn dispatch_child(
+    ctx: &P2Context,
+    target: Option<&str>,
+    def: &ProtocolDef,
+    fields: &[FieldValue],
+    avail_after: usize,
+) -> Option<ChildRoute> {
+    if let Some(r) = dispatch_child_via(def, fields, &crate::generator::route_key(&def.name)) {
+        return Some(r);
     }
     // Ethertype fallback: an ether_type dispatch field means the parent
     // forwards the Ethernet namespace (VLAN 0x8100 → IPv4 0x0800 → …)
@@ -478,7 +500,65 @@ fn dispatch_child(def: &ProtocolDef, fields: &[FieldValue]) -> Option<String> {
         .as_deref()
         .is_some_and(|f| name_eq(f, "ether_type"))
     {
-        return dispatch_child_via(def, fields, "ethernet");
+        if let Some(r) = dispatch_child_via(def, fields, "ethernet") {
+            return Some(r);
+        }
+    }
+    // `_always` routes: the child always follows the parent — the dispatch
+    // field lives in the child, not the parent (SCTP chunks after the
+    // common header, EAP after EAPOL). Follow only under a decode-as
+    // target (the roundtrip scan names the template's protocol); generic
+    // parses keep the payload verbatim so netlink-attribute captures
+    // cannot gain phantom child layers.
+    if let Some(tk) = target.map(crate::generator::route_key) {
+        for (child, parent, rf, rv) in crate::generator::stack_routes() {
+            if *rf == "_always"
+                && crate::generator::route_key(parent) == crate::generator::route_key(&def.name)
+                && crate::generator::route_key(child) == tk
+                && child_fits(ctx, child, avail_after)
+            {
+                return Some((child, rf, *rv));
+            }
+        }
+    }
+    None
+}
+
+/// Does any def of `child` fit `avail` bytes? (Ranked candidates; a
+/// 0-field or oversized def cannot describe the payload.)
+fn child_fits(ctx: &P2Context, child: &str, avail: usize) -> bool {
+    ctx.def_candidates(child).iter().any(|c| {
+        let min = (c.min_header_bits as usize + 7) / 8;
+        min > 0 && min <= avail
+    })
+}
+
+/// An opcode-style dispatch whose child would start past the record end
+/// re-describes the parent's own bytes: the iSCSI BHS *is* the
+/// opcode-specific PDU (Wireshark dissects the BHS as the specific PDU's
+/// subtree). The overlay replaces the generic parent layer only when the
+/// child's def fits the parent's bytes and restates the dispatch field
+/// with the routed value — a bare Ethernet+IPv4 record must not
+/// mis-dispatch (the IPv4 def carries no ether_type field, so it cannot
+/// restate the route).
+fn overlay_child(
+    ctx: &P2Context,
+    child: &str,
+    route_field: &str,
+    route_value: u64,
+    data: &[u8],
+    offset: usize,
+) -> Option<LayerInstance> {
+    for cand in ctx.def_candidates(child) {
+        let Some(parsed) = parse_layer(data, offset, &cand) else {
+            continue;
+        };
+        let restates = parsed.layer.fields.iter().any(|f| {
+            is_route_field(&f.name, route_field) && raw_to_u64(&f.raw.0) == Some(route_value)
+        });
+        if restates {
+            return Some(parsed.layer);
+        }
     }
     None
 }
@@ -487,14 +567,17 @@ fn dispatch_child_via(
     def: &ProtocolDef,
     fields: &[FieldValue],
     parent_key: &str,
-) -> Option<String> {
+) -> Option<ChildRoute> {
     for (child, parent, route_field, route_value) in crate::generator::stack_routes() {
         if crate::generator::route_key(parent) != parent_key {
             continue;
         }
+        if *route_field == "_always" {
+            continue; // followed only via the decode-as target (dispatch_child)
+        }
         if let Some(v) = route_field_value(def, fields, route_field) {
             if v == *route_value {
-                return Some(child.to_string());
+                return Some((child, route_field, *route_value));
             }
         }
         // Port dispatch is bidirectional: server→client packets carry the
@@ -509,7 +592,7 @@ fn dispatch_child_via(
         if let Some(alt) = alt {
             if let Some(v) = route_field_value(def, fields, alt) {
                 if v == *route_value {
-                    return Some(child.to_string());
+                    return Some((child, route_field, *route_value));
                 }
             }
         }
