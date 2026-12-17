@@ -280,6 +280,11 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         "TACACS" => vec!["tcp.port==49,tacplus"],
         "ZeroMQ" => vec!["tcp.port==5555,zmtp"],
         "NVMe" => vec!["tcp.port==4420,nvme-tcp"],
+        // NVMe/TCP family (inc-4 follow-up): every child PDU rides TCP 4420 —
+        // without the hint tshark dissects the stream as plain data and
+        // the child's PDU tree never appears
+        "NVMe_TCP" | "NVMe_TCP_ICReq" | "NVMe_TCP_ICResp" | "NVMe_TCP_R2T"
+        | "NVMe_TCP_Data" | "NVMe_TCP_Rsp" => vec!["tcp.port==4420,nvme-tcp"],
         "DNP3" => vec!["tcp.port==20000,dnp3"],
         "AMQP" => vec!["tcp.port==5672,amqp"],
         "ENIP" => vec!["tcp.port==44818,enip"],

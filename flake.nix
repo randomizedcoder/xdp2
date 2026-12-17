@@ -721,6 +721,13 @@
         } ''
           mkdir -p $out
 
+          # PCAP round-trip plan, inc 7: without the templates env the
+          # all-path SYNTHESIZES pcaps (zero-value headers, e.g. NVMe/TCP
+          # hlen=0) and tshark cannot dissect them — the interactive
+          # `validate --proto NAME` is template-first, so the batch gate
+          # measured a different thing than local runs. Align them.
+          export PROTO_AUDIT_PCAP_TEMPLATES=${protoAuditSources.pcapTemplates}
+
           # Run validate-all: validates each protocol's IR→PCAP→tshark round-trip
           proto-audit validate --proto all --tier curated --json \
             ${protoAuditFlags} \
