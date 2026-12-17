@@ -1498,7 +1498,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .etherparse("LWAPPHeader", "src/proto_audit/lwapp.rs")
             .libpcap("lwapp_header", "pcap/proto_audit/lwapp.h"),
         PN::new("TP-Link-SmartHome", 4)
-            .xdp2("xdp2_parse_tplink_smarthome").tshark("tplink_smarthome").variable()
+            .xdp2("xdp2_parse_tplink_smarthome").tshark("tplink-smarthome").variable()
             .etherparse("TPLINK_SMARTHOMEHeader", "src/proto_audit/tplink_smarthome.rs")
             .libpcap("tplink_smarthome_header", "pcap/proto_audit/tplink_smarthome.h"),
         // ── Phase 5: Additional curated protocols ──

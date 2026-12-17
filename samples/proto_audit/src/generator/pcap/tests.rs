@@ -1730,7 +1730,7 @@ fn test_build_stack_cip() {
 fn test_build_stack_hci_cmd() {
     let protos = BTreeMap::new();
     let result = build_stack_no_discovery("HCI_CMD", &protos).unwrap();
-    assert_eq!(result.layers[0].proto_name, "HCI");
+    assert_eq!(result.layers[0].proto_name, "HCI_H4");
     assert_eq!(result.layers[1].proto_name, "HCI_CMD");
     assert_eq!(result.link_type, 187);
 }
@@ -1740,7 +1740,7 @@ fn test_build_stack_bt_att() {
     let protos = BTreeMap::new();
     let result = build_stack_no_discovery("BT_ATT", &protos).unwrap();
     assert_eq!(result.layers.len(), 4);
-    assert_eq!(result.layers[0].proto_name, "HCI");
+    assert_eq!(result.layers[0].proto_name, "HCI_H4");
     assert_eq!(result.layers[1].proto_name, "HCI_ACL");
     assert_eq!(result.layers[2].proto_name, "L2CAP");
     assert_eq!(result.layers[3].proto_name, "BT_ATT");
@@ -1751,9 +1751,15 @@ fn test_build_stack_bt_att() {
 fn test_build_stack_bt_rfcomm_upper_pdu() {
     let protos = BTreeMap::new();
     let result = build_stack_no_discovery("BT_RFCOMM", &protos).unwrap();
-    assert_eq!(result.layers[0].proto_name, "UpperPDU");
-    assert_eq!(result.layers[1].proto_name, "BT_RFCOMM");
-    assert_eq!(result.link_type, 252);
+    // RFCOMM rides the L2CAP connectionless channel (CID 0x0002, PSM 3):
+    // tshark's btrfcomm requires the btl2cap_data_t context, so the
+    // exported_pdu UpperPDU route is dead for it
+    assert_eq!(result.layers[0].proto_name, "HCI_H4");
+    assert_eq!(result.layers[1].proto_name, "HCI_ACL");
+    assert_eq!(result.layers[2].proto_name, "L2CAP");
+    assert_eq!(result.layers[3].proto_name, "L2CAP_CL");
+    assert_eq!(result.layers[4].proto_name, "BT_RFCOMM");
+    assert_eq!(result.link_type, 187);
 }
 
 // ── Phase 5 InfiniBand routes ──
@@ -1829,9 +1835,12 @@ fn test_build_stack_cdp() {
 fn test_build_stack_scsi_upper_pdu() {
     let protos = BTreeMap::new();
     let result = build_stack_no_discovery("SCSI", &protos).unwrap();
-    assert_eq!(result.layers[0].proto_name, "UpperPDU");
-    assert_eq!(result.layers[1].proto_name, "SCSI");
-    assert_eq!(result.link_type, 252);
+    // SCSI rides FCP_CMND (packet-fcp.c calls dissect_scsi_cdb for the CDB);
+    // the scsi dissector has no exported_pdu entry of its own
+    assert_eq!(result.layers[0].proto_name, "FC");
+    assert_eq!(result.layers[1].proto_name, "FCP_CMND");
+    assert_eq!(result.layers[2].proto_name, "SCSI");
+    assert_eq!(result.link_type, 224);
 }
 
 // ── Integration tests: PCAP generation for new DLTs ──
@@ -1847,7 +1856,7 @@ fn test_generate_pcap_bt_att() {
         FieldType::Uint,
     )]);
     let output = generate_pcap(&target, &protos).unwrap();
-    assert_eq!(output.stack, vec!["HCI", "HCI_ACL", "L2CAP", "BT_ATT"]);
+    assert_eq!(output.stack, vec!["HCI_H4", "HCI_ACL", "L2CAP", "BT_ATT"]);
     assert_eq!(output.link_type, 187);
     // Verify DLT in PCAP header (bytes 20-23, little-endian)
     let dlt = u32::from_le_bytes([
@@ -1875,17 +1884,20 @@ fn test_generate_pcap_stp() {
 
 #[test]
 fn test_generate_pcap_upper_pdu() {
+    let _guard = NoTemplatesGuard::new();
     let protos = BTreeMap::new();
-    let target = ProtocolDef::new("SCSI", 0);
+    // FDDI stays UpperPDU-only (SCSI now rides FCP_CMND); the guard keeps
+    // this test on the synthesized exported_pdu path
+    let target = ProtocolDef::new("FDDI", 0);
     let output = generate_pcap(&target, &protos).unwrap();
-    assert_eq!(output.stack, vec!["UpperPDU", "SCSI"]);
+    assert_eq!(output.stack, vec!["UpperPDU", "FDDI"]);
     assert_eq!(output.link_type, 252);
-    // Verify TLV preamble: tag=0x000C (EXP_PDU_TAG_DISSECTOR_NAME), len=4 ("scsi"), then 4 zero bytes
+    // Verify TLV preamble: tag=0x000C (EXP_PDU_TAG_DISSECTOR_NAME), len=4 ("fddi"), then 4 zero bytes
     assert_eq!(output.packet_bytes[0], 0x00);
     assert_eq!(output.packet_bytes[1], 0x0C);
     assert_eq!(output.packet_bytes[2], 0x00);
-    assert_eq!(output.packet_bytes[3], 0x04); // "scsi" = 4 bytes
-    assert_eq!(&output.packet_bytes[4..8], b"scsi");
+    assert_eq!(output.packet_bytes[3], 0x04); // "fddi" = 4 bytes
+    assert_eq!(&output.packet_bytes[4..8], b"fddi");
     assert_eq!(&output.packet_bytes[8..12], &[0, 0, 0, 0]);
 }
 
@@ -1933,7 +1945,10 @@ fn test_upper_pdu_preamble_format() {
 #[test]
 fn test_is_root() {
     assert!(is_root("Ethernet"));
-    assert!(is_root("HCI"));
+    assert!(is_root("HCI_H4")); // DLT 187 H4 envelope (distinct from the HCI protocol)
+    assert!(is_root("MTP3")); // DLT 141
+    assert!(is_root("SCCP")); // DLT 142
+    assert!(!is_root("HCI")); // the protocol rides H4 type 0x01, not a link layer
     assert!(!is_root("IB_LRH")); // now routed via UpperPDU
     assert!(is_root("UpperPDU"));
     assert!(is_root("CAN"));

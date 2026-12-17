@@ -182,7 +182,10 @@ pub fn run_tshark(
 /// Run tshark with optional decode-as hints.
 ///
 /// `decode_as` entries are tshark `-d` arguments, e.g. `"udp.port==5004,rtp"`.
-/// Multiple hints are passed as separate `-d` flags.
+/// Multiple hints are passed as separate `-d` flags. Entries prefixed with
+/// `o:` are passed as `-o` preference overrides instead — needed for
+/// dissectors that only register on heuristic tables gated behind
+/// preferences (STT on `ip.try_heuristic_first`, TCAP on `tcap.ssn`).
 pub fn run_tshark_with_hints(
     pcap_path: &Path,
     tshark_bin: &str,
@@ -199,7 +202,11 @@ pub fn run_tshark_with_hints(
         &count.to_string(),
     ]);
     for hint in decode_as {
-        cmd.args(["-d", hint]);
+        if let Some(pref) = hint.strip_prefix("o:") {
+            cmd.args(["-o", pref]);
+        } else {
+            cmd.args(["-d", hint]);
+        }
     }
     let output = cmd
         .output()
@@ -355,6 +362,14 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         "T38" => vec!["udp.port==4000,t38"],
         // Thread: OpenThread sniffer format (channel byte + 802.15.4 frame)
         "Thread" => vec!["udp.port==61631,openthread"],
+        // STT registers only as an "ip" heuristic (stt_ip); the IP dissector
+        // tries heuristics first only with this preference, otherwise the
+        // fixed proto=6 table hands the payload to TCP unconditionally.
+        // The o: prefix routes this through tshark's -o (preference) flag.
+        "STT" => vec!["o:ip.try_heuristic_first:TRUE"],
+        // TCAP registers on sccp.ssn via the tcap.ssn preference range, which
+        // defaults to empty — opt SSN 146 (national TCAP) in.
+        "TCAP" => vec!["o:tcap.ssn:146"],
         // WebSocket frames after the HTTP upgrade — decode-as the port
         "WebSocket" => vec!["tcp.port==80,websocket"],
         // CAN children ride the can.subdissector table (SocketCAN DLT 227)

@@ -162,6 +162,64 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 ])
                 .with_dispatch_field("cid"),
         ),
+        // ── L2CAP connectionless data channel (16 bits, child of L2CAP
+        // CID 0x0002): the 2-byte PSM precedes the payload ──
+        "L2CAP_CL" => Some(
+            ProtocolDef::new("L2CAP_CL", 16)
+                .with_fields(vec![
+                    FieldDef::new("psm", 0, 16, FieldType::Enum)
+                        .with_endian(Endian::Little)
+                        .with_dispatch(),
+                ])
+                .with_dispatch_field("psm"),
+        ),
+        // ── Bluetooth H4 envelope (DLT 187): 1-byte packet type ──
+        "HCI_H4" => Some(
+            ProtocolDef::new("HCI_H4", 8)
+                .with_fields(vec![
+                    FieldDef::new("type", 0, 8, FieldType::Enum).with_dispatch()
+                ])
+                .with_dispatch_field("type"),
+        ),
+        // ── Bluetooth H4 pseudoheader (DLT 201): 4-byte direction word ──
+        "HCI_PHDR" => Some(ProtocolDef::new("HCI_PHDR", 32).with_fields(vec![
+            FieldDef::new("direction", 0, 32, FieldType::Uint).with_endian(Endian::Little),
+        ])),
+        // ── SS7 MTP3 (DLT 141, 40 bits): SIO (si/ni/spare) + ITU routing
+        // label (DPC 14b, OPC 14b, SLS 4b packed LE) ──
+        "MTP3" => Some(
+            ProtocolDef::new("MTP3", 40)
+                .with_fields(vec![
+                    FieldDef::new("si", 0, 4, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("ni", 4, 2, FieldType::Uint),
+                    FieldDef::new("sio_spare", 6, 2, FieldType::Pad),
+                    FieldDef::new("dpc", 8, 14, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("opc", 22, 14, FieldType::Uint).with_endian(Endian::Little),
+                    FieldDef::new("sls", 36, 4, FieldType::Uint).with_endian(Endian::Little),
+                ])
+                .with_dispatch_field("si"),
+        ),
+        // ── SS7 SCCP (DLT 142): the 2020-format UDT — type, class, three
+        // pointers (relative to their own position), then the variable part
+        // (called/calling party addresses) and the data carrying TCAP ──
+        "SCCP" => Some(ProtocolDef::new("SCCP", 88).with_fields(vec![
+            FieldDef::new("msg_type", 0, 8, FieldType::Enum),
+            FieldDef::new("class", 8, 8, FieldType::Uint),
+            FieldDef::new("ptr1", 16, 8, FieldType::Uint),
+            FieldDef::new("ptr2", 24, 8, FieldType::Uint),
+            FieldDef::new("ptr3", 32, 8, FieldType::Uint),
+            FieldDef::new("called_len", 40, 8, FieldType::Uint),
+            FieldDef::new("called_ai", 48, 8, FieldType::Uint),
+            FieldDef::new("called_ssn", 56, 8, FieldType::Uint),
+            FieldDef::new("calling_len", 64, 8, FieldType::Uint),
+            FieldDef::new("calling_ai", 72, 8, FieldType::Uint),
+            FieldDef::new("calling_ssn", 80, 8, FieldType::Uint),
+        ])),
+        // ── CLTP over UDP (16 bits): LI byte + TPDU code 0x4 (UD_TPDU) ──
+        "CLTP" => Some(ProtocolDef::new("CLTP", 16).with_fields(vec![
+            FieldDef::new("li", 0, 8, FieldType::Uint),
+            FieldDef::new("tpdu", 8, 8, FieldType::Uint),
+        ])),
         // ── InfiniBand: LRH (64 bits, root DLT=247, dispatch on lnh) ──
         "IB_LRH" => Some(
             ProtocolDef::new("IB_LRH", 64)

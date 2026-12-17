@@ -657,16 +657,38 @@ fn dispatch_child(
     // `_always` routes: the child always follows the parent — the dispatch
     // field lives in the child, not the parent (SCTP chunks after the
     // common header, EAP after EAPOL). Follow only under a decode-as
-    // target (the roundtrip scan names the template's protocol); generic
-    // parses keep the payload verbatim so netlink-attribute captures
-    // cannot gain phantom child layers.
+    // target (the roundtrip scan names the template's protocol) AND when
+    // the routed child is either the target itself or an intermediate
+    // ancestor of it (BT_RFCOMM needs the L2CAP hop after HCI_ACL:
+    // ("L2CAP", "HCI_ACL", "_always", 0)); generic parses keep the payload
+    // verbatim so netlink-attribute captures cannot gain phantom child
+    // layers.
     if let Some(tk) = target.map(crate::generator::route_key) {
+        let mut ancestors: Vec<String> = Vec::new();
+        let mut cur = tk.clone();
+        for _ in 0..32 {
+            let Some(next) = crate::generator::stack_routes()
+                .iter()
+                .find(|(c, _, _, _)| crate::generator::route_key(c) == cur)
+                .map(|(_, p, _, _)| crate::generator::route_key(p))
+            else {
+                break;
+            };
+            if next == cur || ancestors.iter().any(|a| *a == next) {
+                break;
+            }
+            ancestors.push(next.clone());
+            cur = next;
+        }
         for (child, parent, rf, rv) in crate::generator::stack_routes() {
-            if *rf == "_always"
-                && crate::generator::route_key(parent) == crate::generator::route_key(&def.name)
-                && crate::generator::route_key(child) == tk
-                && child_fits(ctx, child, avail_after)
+            if *rf != "_always"
+                || crate::generator::route_key(parent) != crate::generator::route_key(&def.name)
             {
+                continue;
+            }
+            let ck = crate::generator::route_key(child);
+            let on_path = ck == tk || ancestors.iter().any(|a| *a == ck);
+            if on_path && child_fits(ctx, child, avail_after) {
                 return Some((child, rf, *rv));
             }
         }
@@ -879,11 +901,28 @@ fn route_field_value(def: &ProtocolDef, fields: &[FieldValue], route_field: &str
     for f in &def.fields {
         if is_route_field(&f.name, route_field) || matches(&f.source_names) {
             if let Some(fv) = fields.iter().find(|v| v.name == f.name) {
-                return raw_to_u64(&fv.raw.0);
+                return field_value_u64(f, &fv.raw.0);
             }
         }
     }
     None
+}
+
+/// Decode a field's raw bytes honoring the def's byte order: little-endian
+/// route fields (L2CAP cid/psm) must compare as the route value, not the
+/// big-endian reading `raw_to_u64` produces.
+fn field_value_u64(f: &crate::ir::FieldDef, raw: &[u8]) -> Option<u64> {
+    if raw.len() > 8 {
+        return None;
+    }
+    if f.endian == crate::ir::Endian::Little {
+        let mut v: u64 = 0;
+        for b in raw.iter().rev() {
+            v = (v << 8) | *b as u64;
+        }
+        return Some(v);
+    }
+    raw_to_u64(raw)
 }
 
 /// Case/separator-insensitive field-name comparison (route "ether_type" vs

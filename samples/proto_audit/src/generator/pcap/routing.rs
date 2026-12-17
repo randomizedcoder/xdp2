@@ -10,7 +10,10 @@ use super::embedded::embedded_proto;
 pub(super) const LINK_ROOTS: &[(&str, u32)] = &[
     ("Ethernet", 1),       // DLT_EN10MB
     ("Ethernet_802_3", 1), // DLT_EN10MB (802.3 length framing)
-    ("HCI", 187),          // DLT_BLUETOOTH_HCI_H4
+    ("HCI_H4", 187),       // DLT_BLUETOOTH_HCI_H4 (1-byte H4 type envelope;
+                          // distinct from the "HCI" protocol, whose def is
+                          // the 3-byte kernel hci_command_hdr opcode+plen)
+    ("HCI_PHDR", 201),     // DLT_BLUETOOTH_HCI_H4_WITH_PHDR (4-byte direction phdr)
     // IB_LRH routed via UpperPDU (tshark doesn't support DLT_INFINIBAND=247)
     ("CAN", 227),        // DLT_CAN_SOCKETCAN
     ("CAN_FD", 227),     // DLT_CAN_SOCKETCAN
@@ -27,6 +30,8 @@ pub(super) const LINK_ROOTS: &[(&str, u32)] = &[
     ("ERF", 197),      // DLT_ERF
     ("MPEG_TS", 243),  // DLT_MPEG_2_TS
     ("UpperPDU", 252), // DLT_WIRESHARK_UPPER_PDU
+    ("MTP3", 141),    // DLT_MTP3 (SS7 message transfer part 3)
+    ("SCCP", 142),    // DLT_SCCP (SS7 signalling connection control part)
 ];
 
 /// Separator-insensitive lookup key for protocol names.
@@ -422,15 +427,26 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("SCTP_Chunk", "SCTP", "_always", 0),
     ("EAP", "EAPOL", "_always", 0),
     ("CIP", "UpperPDU", "_always", 0),
-    // ── Bluetooth (DLT=187, root=HCI) ──
-    ("HCI_CMD", "HCI", "type", 0x01),
-    ("HCI_ACL", "HCI", "type", 0x02),
-    ("HCI_SCO", "HCI", "type", 0x03),
-    ("HCI_Event", "HCI", "type", 0x04),
-    ("HCI_ISO", "HCI", "type", 0x05),
+    // ── Bluetooth (DLT=187, root=HCI_H4; the 1-byte H4 type envelope
+    // carries the whole family — command/event/ACL/SCO/ISO) ──
+    ("HCI_H4", "HCI_PHDR", "_always", 0),
+    ("HCI", "HCI_H4", "type", 0x01),
+    ("HCI_CMD", "HCI_H4", "type", 0x01),
+    ("HCI_ACL", "HCI_H4", "type", 0x02),
+    ("HCI_SCO", "HCI_H4", "type", 0x03),
+    ("HCI_Event", "HCI_H4", "type", 0x04),
+    ("HCI_ISO", "HCI_H4", "type", 0x05),
     ("L2CAP", "HCI_ACL", "_always", 0),
     ("BT_ATT", "L2CAP", "cid", 0x0004),
     ("BT_SMP", "L2CAP", "cid", 0x0006),
+    // L2CAP connectionless data channel (CID 0x0002): the payload starts
+    // with a 2-byte PSM, which tshark's btl2cap dissector uses to dispatch
+    // (btrfcomm/btsdp/btavdtp all require the btl2cap_data_t context, so
+    // exported_pdu UpperPDU frames can never reach them)
+    ("L2CAP_CL", "L2CAP", "cid", 0x0002),
+    ("BT_RFCOMM", "L2CAP_CL", "psm", 0x0003),
+    ("BT_SDP", "L2CAP_CL", "psm", 0x0001),
+    ("BT_AVDTP", "L2CAP_CL", "psm", 0x0019),
     // ── InfiniBand (via UpperPDU, tshark doesn't support DLT_INFINIBAND) ──
     ("IB_LRH", "UpperPDU", "_always", 0),
     ("IB_GRH", "IB_LRH", "lnh", 0x03),
@@ -454,11 +470,11 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("ISIS", "LLC", "dsap", 0xFE),
     ("CDP", "SNAP", "protocol_id", 0x2000),
     // ── UpperPDU fallback (DLT=252) ──
-    ("BT_RFCOMM", "UpperPDU", "_always", 0),
     ("BT_BNEP", "UpperPDU", "_always", 0),
-    ("BT_SDP", "UpperPDU", "_always", 0),
-    ("BT_AVDTP", "UpperPDU", "_always", 0),
-    ("SCSI", "UpperPDU", "_always", 0),
+    // STT: the outer IP proto is 6 and the 20-byte fake-TCP header carries
+    // dport 7471; tshark's stt_ip heuristic requires ip.try_heuristic_first
+    ("STT", "TCP", "dport", 7471),
+    ("SCSI", "FCP_CMND", "_always", 0),
     ("iSER", "UDP", "dst_port", 4791),
     ("NTLMSSP", "UpperPDU", "_always", 0),
     ("OCSP", "UpperPDU", "_always", 0),
@@ -488,12 +504,14 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("MSDP", "TCP", "dst_port", 639),
     ("FDDI", "UpperPDU", "_always", 0),
     // ── Phase 5b: Telecom / Signaling (SS7/SIGTRAN) ──
+    // MTP3 (DLT 141) hands to ISUP on service indicator 5; SCCP (DLT 142)
+    // carries TCAP in UDT data (2020 message format: type+class+3 pointers)
     ("SCCP", "UpperPDU", "_always", 0),
     ("M3UA", "SCTP", "dst_port", 2905),
     ("M2PA", "SCTP", "dst_port", 3565),
     ("SUA", "SCTP", "dst_port", 14001),
-    ("ISUP", "UpperPDU", "_always", 0),
-    ("TCAP", "UpperPDU", "_always", 0),
+    ("ISUP", "MTP3", "si", 0x05),
+    ("TCAP", "SCCP", "_always", 0),
     // ── Phase 5b: Mobile Core ──
     ("GTP_Prime", "UDP", "dst_port", 3386),
     ("BSSGP", "UDP", "dst_port", 23000),
@@ -587,7 +605,8 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("MGCP_NCS", "UDP", "dst_port", 2727),
     ("SCTP_Init", "SCTP", "_always", 0),
     ("GOOSE", "Ethernet", "ether_type", 0x88B8),
-    ("R_GOOSE", "UpperPDU", "_always", 0),
+    ("CLTP", "UDP", "dst_port", 102),
+    ("R_GOOSE", "CLTP", "_always", 0),
     ("OPC_DA", "UpperPDU", "_always", 0),
     ("EtherNet_IP", "TCP", "dst_port", 44818),
     ("GTP_V0", "UDP", "dst_port", 3386),
