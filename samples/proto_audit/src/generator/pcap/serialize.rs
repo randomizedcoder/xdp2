@@ -53,7 +53,11 @@ pub fn generate_pcap_with_discovery(
     });
     let is_upper_pdu_only = UPPER_PDU_DISSECTORS.iter().any(|(proto, _)| {
         super::routing::route_key(proto) == super::routing::route_key(&target_proto.name)
-    }) && !has_non_upper_pdu_route;
+    }) && !has_non_upper_pdu_route
+        // Link-layer roots (ATM DLT 100, PPI DLT 192) keep their UpperPDU route
+        // for P2 packet-walking, but as roots they generate from their own
+        // link-type header — a template overrides the bare root frame
+        && !super::routing::is_root(&target_proto.name);
     if !is_upper_pdu_only {
         if let Some(tmpl) = load_pcap_template(&target_proto.name) {
             return Ok(PcapOutput {
@@ -299,9 +303,12 @@ pub fn pack_field(buf: &mut [u8], field: &FieldDef, value: u64) {
         return;
     }
 
-    // Bitfield path: pack MSB-first
+    // Bitfield path: pack MSB-first. Guard shifts >= 64 (fields wider than
+    // a u64, e.g. libpcap pad arrays): their high bits are always zero since
+    // the value itself is only 64 bits wide.
     for i in 0..size {
-        let bit_val = (value >> (size - 1 - i)) & 1;
+        let shift = size - 1 - i;
+        let bit_val = if shift < 64 { (value >> shift) & 1 } else { 0 };
         let target_bit = offset + i;
         let byte_idx = target_bit / 8;
         let bit_in_byte = 7 - (target_bit % 8); // MSB-first

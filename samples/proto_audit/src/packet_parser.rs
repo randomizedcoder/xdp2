@@ -203,9 +203,22 @@ pub fn parse_packet_as(
             let dbg = std::env::var("P2_DEBUG").is_ok();
             if dbg {
                 eprintln!(
-                    "[p2] {} cand {} min={}b hdr={} dispatch...",
-                    proto, cand.generation_source.as_deref().unwrap_or("?"), cand.min_header_bits, parsed.header_len
+                    "[p2] {} cand src={:?} name={} fields={} min={}b hdr={}b dispatch...",
+                    proto,
+                    cand.generation_source,
+                    cand.name,
+                    cand.fields.len(),
+                    cand.min_header_bits,
+                    parsed.header_len
                 );
+                if std::env::var("P2_DEBUG_FIELDS").is_ok() {
+                    for f in &cand.fields {
+                        eprintln!(
+                            "[p2]   field {} @{} +{}",
+                            f.name, f.offset_bits, f.size_bits
+                        );
+                    }
+                }
             }
             match dispatch_child(ctx, target, &cand, &parsed.layer.fields, avail_after) {
                 Some((next, route_field, route_value)) => {
@@ -838,6 +851,9 @@ const ROUTE_FIELD_ALIASES: &[(&str, &[&str])] = &[
     // IEEE 802.2: the tshark LLC def prefixes every field (llc.dsap …)
     ("dsap", &["llc.dsap", "dsap"]),
     ("ssap", &["llc.ssap", "ssap"]),
+    // FC: the kernel fc_frame_header spells the embedded def's "type"
+    // field fh_type (storage/proto_fc.h) — both dialects dispatch children
+    ("fh_type", &["fh_type", "type"]),
 ];
 
 /// Whether an IR field name is a dialect spelling of the route's dispatch

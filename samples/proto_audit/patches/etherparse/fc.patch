@@ -1,34 +1,32 @@
 --- /dev/null
 +++ b/src/proto_audit/fc.rs
-@@ -0,0 +1,31 @@
-+//! FC header — 24 bytes.
+@@ -0,0 +1,29 @@
++//! FC header — 24 bytes (struct fc_frame_header, uapi/scsi/fc/fc_fs.h).
 +
 +/// FC header — 24 bytes.
 +pub struct FCHeader {
-+    /// R_CTL: 0x6(Device_Data/Unsolicited Command).
++    /// R_CTL: routing control (e.g. 0x22 ELS request, 0x06 FCP command).
 +    pub fc_r_ctl: u8,
-+    /// Dest Addr: 6a.06.00.
-+    pub fc_d_id: u32,
-+    /// CS_CTL: 0x00.
++    /// Destination ID — 3 bytes.
++    pub fc_d_id: [u8; 3],
++    /// CS_CTL: class/priority of service.
 +    pub fc_cs_ctl: u8,
-+    /// Src Addr: 6a.03.00.
-+    pub fc_s_id: u32,
-+    /// Type: FCP (0x08).
++    /// Source ID — 3 bytes.
++    pub fc_s_id: [u8; 3],
++    /// Type: data structure type (ELS 0x01, FCP 0x08, FC-CT 0x20).
 +    pub fc_type: u8,
-+    /// Reassembled Frame: False.
-+    pub fc_reassembled: u8,
-+    /// F_CTL […]: 0x290000, ExgRpd: Exchange Originator, SeqRec: Seq Initiator, ExgFst: Exchg First, ExgLst: NOT exchg last, SeqLst: Seq Last, Pri: CS_CTL, TSI: Transfer Seq Initiative, LDF: Last Data Frame - No Info, A01: no ack required, RetS.
-+    pub fc_f_ctl: u32,
-+    /// SEQ_ID: 0x00.
++    /// F_CTL — 3 bytes of frame control flags.
++    pub fc_f_ctl: [u8; 3],
++    /// SEQ_ID: sequence ID.
 +    pub fc_seq_id: u8,
-+    /// DF_CTL: 0x00.
++    /// DF_CTL: data field control.
 +    pub fc_df_ctl: u8,
-+    /// SEQ_CNT: 0.
++    /// SEQ_CNT: sequence count.
 +    pub fc_seq_cnt: u16,
-+    /// OX_ID: 0x03ea.
++    /// OX_ID: originator exchange ID.
 +    pub fc_ox_id: u16,
-+    /// RX_ID: 0xffff.
++    /// RX_ID: responder exchange ID.
 +    pub fc_rx_id: u16,
-+    /// Parameter: 0x00000000.
++    /// Parameter / relative offset — 4 bytes.
 +    pub fc_parameter: u32,
 +}

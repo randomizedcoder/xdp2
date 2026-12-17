@@ -300,6 +300,13 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
             FieldDef::new("snap_oui", 24, 24, FieldType::Uint),
             FieldDef::new("snap_type", 48, 16, FieldType::Uint).with_endian(Endian::Big),
         ])),
+        // ── PPI (pcap packet pipeline information header, root DLT=192) ──
+        "PPI" => Some(ProtocolDef::new("PPI", 64).with_fields(vec![
+            FieldDef::new("pph_dlt", 0, 32, FieldType::Uint).with_endian(Endian::Little).with_default_value("1"),
+            FieldDef::new("pph_len", 32, 16, FieldType::Uint).with_endian(Endian::Little).with_default_value("8"),
+            FieldDef::new("pph_flags", 48, 8, FieldType::Uint),
+            FieldDef::new("pph_version", 56, 8, FieldType::Uint),
+        ])),
         // ── Fibre Channel (192 bits, root DLT=224) ──
         "FC" => Some(ProtocolDef::new("FC", 192).with_fields(vec![
             FieldDef::new("r_ctl", 0, 8, FieldType::Uint),

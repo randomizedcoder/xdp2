@@ -1646,7 +1646,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .etherparse("TCAPHeader", "src/proto_audit/tcap.rs")
             .libpcap("tcap_header", "pcap/proto_audit/tcap.h"),
         PN::new("GTP_Prime", 6)
-            .xdp2("xdp2_parse_gtp_prime").tshark("gtp_prime").variable()
+            .xdp2("xdp2_parse_gtp_prime").tshark("gtpprime").variable()
             .etherparse("GTPPrimeHeader", "src/proto_audit/gtp_prime.rs")
             .libpcap("gtp_prime_header", "pcap/proto_audit/gtp_prime.h"),
         PN::new("BSSGP", 3)
@@ -2046,7 +2046,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .etherparse("MPLSTPHeader", "src/proto_audit/mpls_tp.rs")
             .libpcap("mpls_tp_header", "pcap/proto_audit/mpls_tp.h"),
         PN::new("PWE3", 4)
-            .xdp2("xdp2_parse_pwe3").tshark("pw_eth_cw").variable()
+            .xdp2("xdp2_parse_pwe3").tshark("pwethcw").variable()
             .rfcs(&[3985, 4385])
             .etherparse("PWE3Header", "src/proto_audit/pwe3.rs")
             .libpcap("pwe3_header", "pcap/proto_audit/pwe3.h"),
@@ -2084,7 +2084,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .libpcap("wpa_eapol_key_header", "pcap/proto_audit/wpa_eapol_key.h"),
         // ── IoT ──
         PN::new("Thread", 1)
-            .xdp2("xdp2_parse_thread").tshark("thread").variable()
+            .xdp2("xdp2_parse_thread").tshark("openthread").variable()
             .etherparse("ThreadHeader", "src/proto_audit/thread.rs")
             .libpcap("thread_header", "pcap/proto_audit/thread.h"),
         PN::new("Matter", 1)
@@ -2163,7 +2163,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .rfcs(&[7001]),
         // ── MPLS variants ──
         PN::new("MPLS_PW_ETH", 4)
-            .xdp2("xdp2_parse_mpls_pw_eth").tshark("pw_eth_cw").variable()
+            .xdp2("xdp2_parse_mpls_pw_eth").tshark("pwethcw").variable()
             .rfcs(&[4448]),
         // ── More tunnels ──
         PN::new("GTP_U_V1", 8)
@@ -2339,7 +2339,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .xdp2("xdp2_parse_dcbx").tshark("lldp").variable()
             .ieee(&["802.1Qaz-2011"]),
         PN::new("FCoE_Init", 36)
-            .xdp2("xdp2_parse_fcoe_init").tshark("fcoe").variable(),
+            .xdp2("xdp2_parse_fcoe_init").tshark("fip").variable(),
         // ── CAN variants ──
         PN::new("CAN_J1939", 8)
             .xdp2("xdp2_parse_can_j1939").tshark("j1939").variable(),
@@ -2704,7 +2704,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
         // ── PFC (Priority Flow Control, 802.1Qbb) ──
         // PFC is a MAC Control sub-type (opcode 0x0101) for lossless RDMA networks.
         PN::new("PFC", 18)
-            .tshark("pfc")
+            .tshark("macc")
             .ieee(&["802.1Qbb-2011"]),
         // ── RoCEv2 (RDMA over Converged Ethernet v2) ──
         // RoCEv2 = Ethernet + IP + UDP:4791 + IB BTH. The BTH is the same as

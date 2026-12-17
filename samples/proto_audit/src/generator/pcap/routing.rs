@@ -21,7 +21,8 @@ pub(super) const LINK_ROOTS: &[(&str, u32)] = &[
     ("SLL", 113),        // DLT_LINUX_SLL
     ("SLL2", 276),       // DLT_LINUX_SLL2
     ("PPP", 9),          // DLT_PPP
-    // ATM routed via UpperPDU (tshark doesn't support DLT_ATM_RFC1483=11 from PCAP)
+    ("PPI", 192),       // DLT_PPI (pcap-file link-layer wrapper)
+    ("ATM", 100),      // DLT_ATM_RFC1483 (LLC/SNAP over AAL5)
     ("FC", 224),       // DLT_FC_2
     ("ERF", 197),      // DLT_ERF
     ("MPEG_TS", 243),  // DLT_MPEG_2_TS
@@ -121,6 +122,18 @@ pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("WOL", "wol"),
     ("SMTP", "smtp"),
     ("IB_LRH", "infiniband"),
+    // IB transport-header children: the infiniband dissector always adds its
+    // tree (starts at LRH), so a bare child header still dissects — and the
+    // pdml alias table already maps every IB* child to the "infiniband" layer
+    ("IB_BTH", "infiniband"),
+    ("IB_GRH", "infiniband"),
+    ("IB_DETH", "infiniband"),
+    ("IB_RETH", "infiniband"),
+    ("IB_AETH", "infiniband"),
+    ("IB_RDETH", "infiniband"),
+    ("IB_AtomicETH", "infiniband"),
+    ("IB_ImmDt", "infiniband"),
+    ("IB_MAD", "infiniband"),
     ("ATM", "atm"),
     ("FDDI", "fddi"),
     // Storage families (plan Phase 5): exported_pdu stub templates. Generic
@@ -384,7 +397,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("MPLS_OAM", "UDP", "dst_port", 3503),
     ("Teredo", "UDP", "dst_port", 3544),
     ("NetFlow_v9", "UDP", "dst_port", 2055),
-    ("TPLINK_SMARTHOME", "UpperPDU", "_always", 0),
+    ("TPLINK_SMARTHOME", "UDP", "dst_port", 9999),
     ("ONC_RPC", "UDP", "dst_port", 111),
     // ── Additional TCP routes ──
     ("HTTP2", "TCP", "dst_port", 443),
@@ -446,12 +459,12 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("BT_SDP", "UpperPDU", "_always", 0),
     ("BT_AVDTP", "UpperPDU", "_always", 0),
     ("SCSI", "UpperPDU", "_always", 0),
-    ("iSER", "UpperPDU", "_always", 0),
+    ("iSER", "UDP", "dst_port", 4791),
     ("NTLMSSP", "UpperPDU", "_always", 0),
     ("OCSP", "UpperPDU", "_always", 0),
     ("Phonet", "UpperPDU", "_always", 0),
-    ("MCTP", "UpperPDU", "_always", 0),
-    ("X25", "UpperPDU", "_always", 0),
+    ("MCTP", "SLL", "protocol", 0x00FA),
+    ("X25", "LLC", "dsap", 0x7E),
     ("DSA", "UpperPDU", "_always", 0),
     ("ATM", "UpperPDU", "_always", 0),
     // ── Phase 5: Additional protocols ──
@@ -483,7 +496,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("TCAP", "UpperPDU", "_always", 0),
     // ── Phase 5b: Mobile Core ──
     ("GTP_Prime", "UDP", "dst_port", 3386),
-    ("BSSGP", "UpperPDU", "_always", 0),
+    ("BSSGP", "UDP", "dst_port", 23000),
     ("NAS_EPS", "UpperPDU", "_always", 0),
     ("NAS_5GS", "UpperPDU", "_always", 0),
     ("S1AP", "SCTP", "dst_port", 36412),
@@ -493,18 +506,18 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("MEGACO", "UDP", "dst_port", 2944),
     ("H323", "TCP", "dst_port", 1720),
     ("H225", "UpperPDU", "_always", 0),
-    ("H245", "UpperPDU", "_always", 0),
+    ("H245", "TCP", "dst_port", 1503),
     ("T38", "UDP", "dst_port", 4000),
     ("SDP", "UpperPDU", "_always", 0),
     ("RTMP", "TCP", "dst_port", 1935),
     // ── Phase 5b: Modern Web ──
     ("gRPC", "TCP", "dst_port", 50051),
-    ("WebSocket", "UpperPDU", "_always", 0),
+    ("WebSocket", "TCP", "dst_port", 80),
     ("HTTP3", "UpperPDU", "_always", 0),
     // ── Phase 5b: Automotive / Industrial ──
     ("SOME_IP", "UDP", "dst_port", 30490),
     ("DoIP", "TCP", "dst_port", 13400),
-    ("UDS", "UpperPDU", "_always", 0),
+    ("UDS", "CAN", "can_id", 0x7E0),
     ("XCP", "UpperPDU", "_always", 0),
     ("S7COMM", "TCP", "dst_port", 102),
     ("IEC_104", "TCP", "dst_port", 2404),
@@ -541,7 +554,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("ASTERIX", "UDP", "dst_port", 8600),
     // ── Phase 5b: TSN / Automotive Ethernet ──
     ("MRP", "Ethernet", "ether_type", 0x88E3),
-    ("CAN_TP", "UpperPDU", "_always", 0),
+    ("CAN_TP", "CAN", "can_id", 0x7E0),
     // ── Phase 5b: Security / Auth ──
     ("ACME", "UpperPDU", "_always", 0),
     ("EST", "UpperPDU", "_always", 0),
@@ -563,11 +576,11 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("PIMv6", "IPv6", "next_header", 103),
     ("VXLAN_GPB", "UDP", "dst_port", 4789),
     ("DNS_TCP", "TCP", "dst_port", 53),
-    ("DoH", "UpperPDU", "_always", 0),
+    ("DoH", "TCP", "dst_port", 80),
     ("DoT", "TCP", "dst_port", 853),
-    ("FCP", "UpperPDU", "_always", 0),
+    // FCP (SCSI via FC) rides its parent FC frame — see the FC-family routes below
     ("FCOE_FIP", "Ethernet", "ether_type", 0x8914),
-    ("RDMA_CM", "UpperPDU", "_always", 0),
+    ("RDMA_CM", "TCP", "dst_port", 9874),
     ("Y1731", "Ethernet", "ether_type", 0x8902),
     ("G8032", "UpperPDU", "_always", 0),
     ("ELMI", "UpperPDU", "_always", 0),
@@ -580,19 +593,19 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("GTP_V0", "UDP", "dst_port", 3386),
     ("LISP_Control", "UDP", "dst_port", 4342),
     ("MPLS_TP", "Ethernet", "ether_type", 0x8847),
-    ("PWE3", "UpperPDU", "_always", 0),
+    ("PWE3", "MPLS", "_always", 0),
     ("LLDP_EXT_DOT1", "Ethernet", "ether_type", 0x88CC),
     ("LLDP_EXT_DOT3", "Ethernet", "ether_type", 0x88CC),
     ("SFLOW_V5", "UDP", "dst_port", 6343),
-    ("IEEE802_11_Beacon", "UpperPDU", "_always", 0),
-    ("IEEE802_11_Data", "UpperPDU", "_always", 0),
+    ("IEEE802_11_Beacon", "IEEE802.11", "frame_control", 0x0080),
+    ("IEEE802_11_Data", "IEEE802.11", "frame_control", 0x0008),
     ("WPA_EAPOL_Key", "EAPOL", "_always", 0),
-    ("Thread", "UpperPDU", "_always", 0),
-    ("Matter", "UpperPDU", "_always", 0),
+    ("Thread", "UDP", "dst_port", 61631),
+    ("Matter", "UDP", "dst_port", 5540),
     ("Zigbee_ZCL", "Zigbee_APS", "_always", 0),
     ("Zigbee_ZDP", "Zigbee_APS", "_always", 0),
     ("BLE_LL", "UpperPDU", "_always", 0),
-    ("OCSP_Response", "UpperPDU", "_always", 0),
+    ("OCSP_Response", "TCP", "dst_port", 80),
     ("DTLS_13", "UDP", "dst_port", 4433),
     ("EtherType_TSN", "Ethernet", "ether_type", 0xF1C1),
     ("LLDP_CDP", "SNAP", "protocol_id", 0x2000),
@@ -653,7 +666,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("RTP_OPUS", "UDP", "dst_port", 5004),
     ("RTCP_SR", "UDP", "dst_port", 5005),
     ("RTCP_RR", "UDP", "dst_port", 5005),
-    ("NFSv4", "UpperPDU", "_always", 0),
+    ("NFSv4", "TCP", "dst_port", 2049),
     ("CIFS", "TCP", "dst_port", 445),
     ("RADIUS_COA", "UDP", "dst_port", 3799),
     ("SNMPv3", "UDP", "dst_port", 161),
@@ -662,8 +675,8 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("MMRP", "Ethernet", "ether_type", 0x88F6),
     ("DCBX", "Ethernet", "ether_type", 0x88CC),
     ("FCoE_Init", "Ethernet", "ether_type", 0x8906),
-    ("CAN_J1939", "UpperPDU", "_always", 0),
-    ("CAN_OBD2", "UpperPDU", "_always", 0),
+    ("CAN_J1939", "CAN", "can_id", 0x0CF00400),
+    ("CAN_OBD2", "CAN", "can_id", 0x7DF),
     ("TZSP_V2", "UDP", "dst_port", 37008),
     ("ERSPAN_V3", "GRE", "protocol_type", 0x22EB),
     ("VXLAN_GBP", "UDP", "dst_port", 4789),
@@ -714,7 +727,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("NVMe_RDMA_CM_Rep", "RDMA_CM", "_always", 0),
     ("NVMe_RDMA_CM_Rej", "RDMA_CM", "_always", 0),
     // ── PFC (MAC Control sub-type, via UpperPDU for tshark) ──
-    ("PFC", "UpperPDU", "_always", 0),
+    ("PFC", "Ethernet", "ether_type", 0x8808),
     // ── RoCEv2 (UDP port 4791 → BTH) ──
     ("RoCEv2", "UDP", "dst_port", 4791),
     ("CNP", "RoCEv2", "opcode", 0x81),
@@ -728,7 +741,10 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("iSCSI_R2T", "iSCSI", "opcode", 0x31),
     ("iSCSI_NOP_Out", "iSCSI", "opcode", 0x00),
     ("iSCSI_NOP_In", "iSCSI", "opcode", 0x20),
-    ("iSCSI_Login_Req", "iSCSI", "opcode", 0x03),
+    // RFC 3720: Login Requests are always immediate commands (I-bit=1),
+    // so a valid wire byte is 0x43 — tshark's iscsi sanity gate enforces
+    // the same (top two bits must be 0x40 for LOGIN_COMMAND).
+    ("iSCSI_Login_Req", "iSCSI", "opcode", 0x43),
     ("iSCSI_Login_Rsp", "iSCSI", "opcode", 0x23),
     ("iSCSI_Text", "iSCSI", "opcode", 0x04),
     ("iSCSI_Text_Rsp", "iSCSI", "opcode", 0x24),
@@ -736,7 +752,31 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("iSCSI_Logout_Rsp", "iSCSI", "opcode", 0x26),
     ("iSCSI_Async", "iSCSI", "opcode", 0x32),
     ("iSCSI_Reject", "iSCSI", "opcode", 0x3f),
-    // ── SRP (SCSI RDMA Protocol, via UpperPDU) ──
+    // ── FC family (FC-rooted frames, DLT 224; the UpperPDU route is dead —
+    // fcels/fcct/fcp all bail without an fc_hdr context) ──
+    // FCP IUs: type=0x08, PDU kind in r_ctl (CMND=6, XFER_RDY=5, RSP=7,
+    // SRR=0x32 link-data). The generator dispatches on fh_type.
+    ("FCP_CMND", "FC", "fh_type", 0x08),
+    ("FCP_TXRDY", "FC", "fh_type", 0x08),
+    ("FCP_RSP", "FC", "fh_type", 0x08),
+    ("FCP_RSP_EXT", "FC", "fh_type", 0x08),
+    ("FCP_SRR", "FC", "fh_type", 0x08),
+    // ELS: type=0x01 (all ELS children share it; the target-hinted dispatch
+    // picks the right child, and the PDU opcode byte is in each payload)
+    ("FC_ELS_FLOGI", "FC", "fh_type", 0x01),
+    ("FC_ELS_LOGO", "FC", "fh_type", 0x01),
+    ("FC_ELS_PRLI", "FC", "fh_type", 0x01),
+    ("FC_ELS_ADISC", "FC", "fh_type", 0x01),
+    ("FC_ELS_RSCN", "FC", "fh_type", 0x01),
+    ("FC_ELS_SCR", "FC", "fh_type", 0x01),
+    ("FC_ELS_LS_ACC", "FC", "fh_type", 0x01),
+    ("FC_ELS_LS_RJT", "FC", "fh_type", 0x01),
+    // FC-CT / Name Service: type=0x20
+    ("FC_CT_HDR", "FC", "fh_type", 0x20),
+    ("FC_NS_GID_FT", "FC", "fh_type", 0x20),
+    ("FC_NS_GPN_FT_Rsp", "FC", "fh_type", 0x20),
+    // FCP root itself rides FC type=0x08
+    ("FCP", "FC", "fh_type", 0x08),
     ("SRP_Login_Req", "UpperPDU", "_always", 0),
     ("SRP_Login_Rsp", "UpperPDU", "_always", 0),
     ("SRP_Login_Rej", "UpperPDU", "_always", 0),
@@ -747,25 +787,6 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("SRP_T_Logout", "UpperPDU", "_always", 0),
     ("SRP_Cred_Req", "UpperPDU", "_always", 0),
     ("SRP_Cred_Rsp", "UpperPDU", "_always", 0),
-    // ── FC FCP IUs (via UpperPDU / FC type=0x08) ──
-    ("FCP_CMND", "UpperPDU", "_always", 0),
-    ("FCP_TXRDY", "UpperPDU", "_always", 0),
-    ("FCP_RSP", "UpperPDU", "_always", 0),
-    ("FCP_RSP_EXT", "UpperPDU", "_always", 0),
-    ("FCP_SRR", "UpperPDU", "_always", 0),
-    // ── FC ELS (via UpperPDU / FC type=0x01) ──
-    ("FC_ELS_FLOGI", "UpperPDU", "_always", 0),
-    ("FC_ELS_LOGO", "UpperPDU", "_always", 0),
-    ("FC_ELS_PRLI", "UpperPDU", "_always", 0),
-    ("FC_ELS_ADISC", "UpperPDU", "_always", 0),
-    ("FC_ELS_RSCN", "UpperPDU", "_always", 0),
-    ("FC_ELS_SCR", "UpperPDU", "_always", 0),
-    ("FC_ELS_LS_ACC", "UpperPDU", "_always", 0),
-    ("FC_ELS_LS_RJT", "UpperPDU", "_always", 0),
-    // ── FC GS/NS (via UpperPDU / FC type=0x20) ──
-    ("FC_CT_HDR", "UpperPDU", "_always", 0),
-    ("FC_NS_GID_FT", "UpperPDU", "_always", 0),
-    ("FC_NS_GPN_FT_Rsp", "UpperPDU", "_always", 0),
     // ── SAS SSP/SMP (point-to-point, via UpperPDU) ──
     ("SSP_Frame_Hdr", "UpperPDU", "_always", 0),
     ("SSP_Command_IU", "UpperPDU", "_always", 0),

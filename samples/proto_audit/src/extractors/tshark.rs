@@ -32,6 +32,8 @@ pub struct PdmlField {
     pub value: String,
     /// Display value
     pub show: String,
+    /// tshark hide="yes" (generated fields like reassembly markers)
+    pub hide: bool,
 }
 
 /// A protocol extracted from PDML XML.
@@ -292,6 +294,15 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         "SMTP" => vec!["tcp.port==25,smtp"],
         "Telnet" => vec!["tcp.port==23,telnet"],
         "NFS" => vec!["tcp.port==2049,rpc"],
+        // iSCSI family: port 3260 is registered by default, but the children
+        // need the hint's dissector name in the PDML-lookup fallback chain
+        // (their layers appear as "iscsi", and the name table has no entry for
+        // the child names)
+        "iSCSI" | "iSCSI_SCSI_Cmd" | "iSCSI_SCSI_Rsp" | "iSCSI_TMF" | "iSCSI_TMF_Rsp"
+        | "iSCSI_Data_Out" | "iSCSI_Data_In" | "iSCSI_R2T" | "iSCSI_NOP_Out" | "iSCSI_NOP_In"
+        | "iSCSI_Login_Req" | "iSCSI_Login_Rsp" | "iSCSI_Text" | "iSCSI_Text_Rsp"
+        | "iSCSI_Logout" | "iSCSI_Logout_Rsp" | "iSCSI_Async" | "iSCSI_Reject"
+            => vec!["tcp.port==3260,iscsi"],
         "CIP" => vec!["tcp.port==44818,enip"],
         "VXLAN_GBP" => vec!["udp.port==4789,vxlan"],
         "sFlow" => vec!["udp.port==6343,sflow"],
@@ -316,9 +327,13 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         "gRPC" => vec!["tcp.port==50051,http2"],
         "gNMI" => vec!["tcp.port==9339,http2"],
         "gNOI" => vec!["tcp.port==9340,http2"],
-        "H323" => vec!["tcp.port==1720,q931"],
+        // H.323: q931 rides TPKT via a TCP heuristic (HEURISTIC_ENABLE) —
+        // any decode-as on tcp.port PREEMPTS the heuristic, so no hint at all
+        "H323" => vec![],
         "IEC_104" => vec!["tcp.port==2404,iec60870_104"],
-        "S7COMM" => vec!["tcp.port==102,cotp"],
+        // S7COMM: port 102 dissects natively (tpkt→cotp→s7comm heuristics);
+        // cotp/q931 are not registered on tcp.port, which makes tshark error out
+        "S7COMM" => vec!["tcp.port==102,tpkt"],
         "RTP_H264" | "RTP_H265" | "RTP_MPEG" | "RTP_OPUS" => vec!["udp.port==5004,rtp"],
         "RTCP_SR" | "RTCP_RR" => vec!["udp.port==5005,rtcp"],
         "Diameter_S6a" => vec!["tcp.port==3868,diameter"],
@@ -326,6 +341,29 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         "MSDP_SA" => vec!["tcp.port==639,msdp"],
         "NTS" => vec!["udp.port==123,ntp"],
         "LMP" => vec!["udp.port==701,lmp"],
+        // BSSGP: GPRS-NS wraps BSSGP over UDP 23000 (NS_UNITDATA PDU 0x00)
+        "BSSGP" => vec!["udp.port==23000,gprs-ns"],
+        // GTP' (GTP Prime): filter name is gtpprime (no underscore)
+        "GTP_Prime" => vec!["udp.port==3386,gtpprime"],
+        // DTLS 1.3 uses the DTLS 1.2 legacy record version 0xFEFD
+        "DTLS_13" => vec!["udp.port==4433,dtls"],
+        // H.245 over TPKT (RFC 2458) — port 1503 not registered by default
+        "H245" => vec!["tcp.port==1503,h245"],
+        // Matter over UDP 5540 is decode-as only
+        "Matter" => vec!["udp.port==5540,matter"],
+        // T.38 IFP over UDP 4000 (matches the STACK route) — decode-as only
+        "T38" => vec!["udp.port==4000,t38"],
+        // Thread: OpenThread sniffer format (channel byte + 802.15.4 frame)
+        "Thread" => vec!["udp.port==61631,openthread"],
+        // WebSocket frames after the HTTP upgrade — decode-as the port
+        "WebSocket" => vec!["tcp.port==80,websocket"],
+        // CAN children ride the can.subdissector table (SocketCAN DLT 227)
+        "CAN_J1939" => vec!["can.subdissector,j1939"],
+        "CAN_OBD2" => vec!["can.subdissector,iso15765", "iso15765.subdissector,obd-ii"],
+        "CAN_TP" => vec!["can.subdissector,iso15765"],
+        "UDS" => vec!["can.subdissector,iso15765", "iso15765.subdissector,uds"],
+        // NFSv4: record-marking + ONC-RPC call (COMPOUND proc 1)
+        "NFSv4" => vec!["tcp.port==2049,rpc"],
         _ => vec![],
     }
 }
@@ -361,7 +399,32 @@ pub fn pdml_name_alias(proto: &str) -> Option<&'static str> {
         "FCOE" => Some("fcoe"),
         "MACSEC" => Some("macsec"),
         "WOL" => Some("wol"),
-        "GVRP" => Some("gvrp"),
+        // FC family: fcels/fcct/fcp all require the fc frame context, so
+        // their layers only appear in FC-rooted (DLT 224) captures
+        "FCELSFLOGI" | "FCELSLOGO" | "FCELSPRLI" | "FCELSADISC" | "FCELSRSCN"
+        | "FCELSSCR" | "FCELSLSACC" | "FCELSLSRJT" => Some("fcels"),
+        "FCCTHDR" | "FCNSGIDFT" | "FCNSGPNFTRSP" => Some("fcct"),
+        "FCPCMND" | "FCPTXRDY" | "FCPRSP" | "FCPRSPEXT" | "FCPSRR" => Some("fcp"),
+        // GRE_WCCPv2 = GRE with the WCCP redirection option — the layer is gre
+        "GREWCCPV2" => Some("gre"),
+        // GVRP moved into the MRP dissector (layer "mrp-mvrp") in modern tshark
+        "GVRP" => Some("mrp-mvrp"),
+        // tshark renamed mip6 → mipv6
+        "IPV6MOBILEIP" => Some("mipv6"),
+        "MPLSPWETH" => Some("mpls"),
+        // EAP methods (TLS/TTLS/PEAP/AKA/SIM) appear as fields under the eap
+        // proto layer, not as separate protos
+        "EAPTLS" | "EAPTTLS" | "EAPPEAP" | "EAPAKA" | "EAPSIM" => Some("eap"),
+        // Zigbee children: NWK/APS/ZCL/ZDP are separate PDML protos inside
+        // a valid 802.15.4 (FCS-correct) frame
+        "ZIGBEENWK" => Some("zbee_nwk"),
+        "ZIGBEEAPS" => Some("zbee_aps"),
+        "ZIGBEEZCL" => Some("zbee_zcl"),
+        "ZIGBEEZDP" => Some("zbee_zdp"),
+        // CNP rides RoCEv2 — the layer is infiniband
+        "CNP" => Some("infiniband"),
+        // S7COMM: tshark dissects port 102 as tpkt/cotp/s7comm natively
+        "S7COMM" => Some("s7comm"),
         "MSTP" => Some("stp"),
         // IP-proto based
         "L2TPV3" => Some("l2tp"),
@@ -387,6 +450,22 @@ pub fn pdml_name_alias(proto: &str) -> Option<&'static str> {
         "CANJ1939" => Some("j1939"),
         "CANOBD2" => Some("obd-ii"),
         "CANTP" => Some("iso15765"),
+        // Thread: the OpenThread sniffer dissector (channel + 802.15.4)
+        "THREAD" => Some("openthread"),
+        // PWE3: the PW Ethernet control word layer inside MPLS
+        "PWE3" => Some("pwethcw"),
+        // PFC rides MAC Control (ethertype 0x8808, opcode 0x0101)
+        "PFC" => Some("macc"),
+        // IEEE 802.11 management frames add the dotted wlan.mgt layer
+        "IEEE80211BEACON" => Some("wlan.mgt"),
+        // FINGER over TCP 79
+        "FINGER" => Some("finger"),
+        // NLAttr rides the netlink layer (DLT 253 netlink-route family)
+        "NLATTR" => Some("netlink"),
+        // iSER over RoCEv2: the transport layer is infiniband
+        "ISER" => Some("infiniband"),
+        // ATM RFC1483 (DLT 100) dissects as the llc layer
+        "ATM" => Some("llc"),
         // InfiniBand sub-protocols
         "IBLRH" | "IBGRH" | "IBBTH" | "IBDETH" | "IBRETH"
         | "IBAETH" | "IBRDETH" | "IBATOMICETH" | "IBIMMDT"
@@ -417,7 +496,8 @@ pub fn pdml_name_alias(proto: &str) -> Option<&'static str> {
         "MONGODB" => Some("mongo"),
         "CASSANDRA" => Some("cql"),
         "POSTGRESQL" => Some("pgsql"),
-        "FCOEINIT" => Some("fcoe"),
+        // FCoE_Init is the FIP Discovery protocol (ethertype 0x8914)
+        "FCOEINIT" => Some("fip"),
         "IEC104" => Some("iec60870_104"),
         "DOT" => Some("tls"),
         "RADIUSACCT" => Some("radius"),
@@ -432,7 +512,8 @@ pub fn pdml_name_alias(proto: &str) -> Option<&'static str> {
         "LISPCONTROL" => Some("lisp"),
         "GTPUV1" => Some("gtp"),
         "GTPV0" => Some("gtp"),
-        "GTPPRIME" => Some("gtp_prime"),
+        // GTP' dissector filter name is gtpprime (no underscore)
+        "GTPPRIME" => Some("gtpprime"),
         "NFSV4" => Some("nfs"),
         "CIFS" => Some("smb"),
         "DCBX" => Some("lldp"),
@@ -442,6 +523,7 @@ pub fn pdml_name_alias(proto: &str) -> Option<&'static str> {
         "DTLS13" => Some("dtls"),
         "VXLANGPB" => Some("vxlan"),
         "SNMPTRAP" => Some("snmp"),
+        // H.323: Q.931 over TPKT (dissected by the q931_tcp heuristic)
         "H323" => Some("q931"),
         "GRPC" => Some("grpc"),
         "GNMI" => Some("grpc"),
@@ -546,6 +628,7 @@ fn extract_fields_recursive(node: &roxmltree::Node, fields: &mut Vec<PdmlField>)
                 .attribute("show")
                 .unwrap_or("")
                 .to_string(),
+            hide: field_node.attribute("hide") == Some("yes"),
         });
     }
 }
@@ -597,6 +680,7 @@ fn flatten_fields(fields: &[PdmlFieldNode], out: &mut Vec<PdmlField>) {
             size: f.size,
             value: f.value.clone(),
             show: f.show.clone(),
+            hide: f.hide,
         });
     }
 }
@@ -960,6 +1044,16 @@ pub fn to_protocol_def_with(pdml: &PdmlProtocol, mappings: &TsharkMappings) -> P
     for pf in &pdml.fields {
         if pf.size == 0 {
             continue; // Skip zero-size fields (metadata)
+        }
+
+        // Skip UI-hidden fields: `hide="yes"` marks tshark-GENERATED
+        // fields (reassembly markers like fc.reassembled) that carry a
+        // byte span on the wire they don't own — including one shifts
+        // every later field's offset and inflates the field count
+        // (the 13-field FC def outranked the correct 12-field kernel def
+        // via the field-count tiebreak in build_rich_ir_candidates).
+        if pf.hide {
+            continue;
         }
 
         // Skip payload/padding/trailer fields that aren't part of the header
