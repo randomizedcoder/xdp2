@@ -287,12 +287,16 @@ build on earlier ones but nothing lands half-wired.
 
 ### Phase 6 — CI gates & reports (small)
 
-- [ ] `proto-audit-pcap-roundtrip` derivation (pattern: `proto-audit-validate-all`):
-      `roundtrip --proto all --tier curated --json`, baseline JSON in-repo,
-      gate on regressions vs baseline (improvements must update the baseline).
-- [ ] Add roundtrip summary + manifest to `proto-audit-report`.
-- [ ] Unit tests in `roundtrip_tests.rs` for the new path; docs updated
-      ([validation.md](validation.md) approaches #5–#8 get implemented marks,
+- [x] `proto-audit-pcap-roundtrip` derivation (pattern: `proto-audit-validate-all`):
+      `roundtrip --proto all --tier curated --gate 80 --min-byte-exact
+      (roundtrip_baseline) --no-regressions --report ...` (baseline JSON
+      in-repo: `roundtrip_cache.json` + `roundtrip_baseline`).
+- [x] Add roundtrip summary + manifest to `proto-audit-report`
+      (informational `--gate 0 --min-byte-exact 0` re-runs; the gates stay
+      in `proto-audit-pcap-roundtrip` / `proto-audit-pcap-coverage`).
+- [x] Unit tests in `roundtrip_tests.rs` for the new path; docs updated
+      ([validation.md](validation.md) #6–#8 get implemented marks — #5
+      (generated-vs-corpus framing) stays future work —
       [roadmap.md](roadmap.md) next-steps section).
 - **Acceptance:** deliberate byte-flip in a serializer makes the gate red;
       reverting makes it green.

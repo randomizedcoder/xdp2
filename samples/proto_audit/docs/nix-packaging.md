@@ -82,6 +82,7 @@ overlay protocols and fine-grained field analysis.
 | `proto-audit-c-check` | `nix build` (cached) | Generates every curated-tier protocol as a C header (`generate-all --target c --tier curated`) and compile-tests each with `clang -fsyntax-only -target bpf`. Outputs: `result/headers/*.h`, `result/logs/{generate.log,compile.log,failures.txt,summary.txt}`. Catches generator regressions across the whole curated set. |
 | `proto-audit-validate-all` | `nix build` (cached) | Runs `validate --proto all --tier curated --json` — IR→PCAP→tshark→IR round-trip for every curated protocol. Outputs: `result/validate_all.json` plus an `audit_baseline.json` for regression tracking. Use as the baseline for CI regressions. |
 | `proto-audit-pcap-coverage` | `nix build` (cached, gated) | Runs `pcap-coverage` — per-protocol PCAP coverage manifest across templates / corpus / OMI / xtcp2. Outputs: `result/pcap_manifest.json`, `result/pcap-coverage.txt`. Fails the build when more routable protocols than the baseline (`samples/proto_audit/pcap_coverage_baseline`) lack any pcap source. See [PCAP Round-Trip Plan](pcap-roundtrip-plan.md). |
+| `proto-audit-pcap-roundtrip` | `nix build` (cached, gated) | Runs `roundtrip --proto all --tier curated --gate 80 --min-byte-exact (samples/proto_audit/roundtrip_baseline) --no-regressions` — pcap→P2 parse→preserve-serialize→byte-exact compare for every curated protocol with a pcap. Outputs: `result/roundtrip.txt` (+`.json`), `result/roundtrip.log`. Fails on a ByteExact count below the ratchet, a share under 80%, or any per-protocol tier regression vs `samples/proto_audit/roundtrip_cache.json` (improvements print in the log — commit the refreshed cache via `roundtrip --update-cache`). See [PCAP Round-Trip Plan](pcap-roundtrip-plan.md). |
 
 ### Typical invocations
 
@@ -95,18 +96,24 @@ overlay protocols and fine-grained field analysis.
     nix build .#proto-audit-c-check       && cat  result/logs/summary.txt
     nix build .#proto-audit-validate-all  && head result/validate_all.json
     nix build .#proto-audit-pcap-coverage  && cat   result/pcap-coverage.txt
+    nix build .#proto-audit-pcap-roundtrip && head result/roundtrip.txt
 
 ### CI usage
 
-`proto-audit-c-check`, `proto-audit-validate-all`, and
-`proto-audit-pcap-coverage` are the regression gates: each produces a
+`proto-audit-c-check`, `proto-audit-validate-all`,
+`proto-audit-pcap-coverage`, and `proto-audit-pcap-roundtrip` are the
+regression gates: each produces a
 deterministic output that can be
 diffed against a previous run to detect generator or extractor drift.
 The summary files (`logs/summary.txt`, `validate_all.json`) are small
 enough to commit as baselines. The pcap-coverage gate compares against the
 routable-gap baseline in `samples/proto_audit/pcap_coverage_baseline` —
-update it downward as gaps close (see
-[pcap-roundtrip-progress.md](pcap-roundtrip-progress.md)).
+update it downward as gaps close; the pcap-roundtrip gate ratchets the
+ByteExact count in `samples/proto_audit/roundtrip_baseline` (update upward
+as gaps close) and compares per-protocol tiers against
+`samples/proto_audit/roundtrip_cache.json` (refresh with a local
+`roundtrip --proto all --tier curated --update-cache` run, then commit).
+See [pcap-roundtrip-progress.md](pcap-roundtrip-progress.md).
 
 The `proto-audit` wrapper sets environment variables so the tool finds all
 external sources without CLI flags. See the

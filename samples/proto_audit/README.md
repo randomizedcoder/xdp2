@@ -50,11 +50,12 @@ nix build .#proto-audit-report        && cat  result/matrix.txt        # full au
 nix build .#proto-audit-c-check       && cat  result/logs/summary.txt  # all curated C headers compile
 nix build .#proto-audit-validate-all  && head result/validate_all.json # round-trip all curated protos
 nix build .#proto-audit-pcap-coverage && cat   result/pcap-coverage.txt # per-protocol pcap coverage + gap gate
+nix build .#proto-audit-pcap-roundtrip && head result/roundtrip.txt    # pcap round-trip gate (80% + ratchet + no-regressions)
 ```
 
 See [Nix Packaging](docs/nix-packaging.md) for the full flake output
-table and CI-gate usage of `proto-audit-c-check` and
-`proto-audit-validate-all`.
+table and CI-gate usage of `proto-audit-c-check`,
+`proto-audit-validate-all`, and the pcap round-trip gates.
 
 ## Sources
 

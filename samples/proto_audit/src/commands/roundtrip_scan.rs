@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::packet_ir::LayerInstance;
 use crate::packet_parser::{self, P2Context};
@@ -491,7 +491,7 @@ pub(crate) fn synthesize_fixtures_mode(
 }
 
 /// Cache entry (mirrors validation_cache.json's shape).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoundtripCacheEntry {
     pub tier: String,
     /// Whether the protocol's own layer appeared in the parse (a ByteExact
@@ -516,6 +516,53 @@ fn roundtrip_cache_path() -> PathBuf {
         })
 }
 
+/// Phase 6.2: severity of a round-trip tier for the regression gate.
+/// ByteExact > FieldExact > Passthrough > Fail: FieldExact exercised the
+/// parse→serialize path (values match, bytes do not), Passthrough is a
+/// byte copy that never produced the target layer.
+pub(crate) fn tier_rank(tier: &str) -> i8 {
+    match tier {
+        "byte_exact" => 3,
+        "field_exact" => 2,
+        "passthrough" => 1,
+        _ => 0, // "fail" and anything unrecognized
+    }
+}
+
+/// Phase 6.2: compare a scan against the checked-in baseline cache.
+/// Returns (regressions, improvements) as (protocol, baseline tier,
+/// measured tier) triples. A baseline protocol absent from the results
+/// counts as a regression — its pcap source vanished (rank 0, "unmeasured");
+/// protocols missing from the baseline are new and never regressions.
+pub(crate) fn regression_report<
+    'a,
+>(
+    baseline: &'a BTreeMap<String, RoundtripCacheEntry>,
+    measured: &'a [(String, RoundtripTier)],
+) -> (
+    Vec<(&'a str, &'a str, &'a str)>,
+    Vec<(&'a str, &'a str, &'a str)>,
+) {
+    let mut regressions = Vec::new();
+    let mut improvements = Vec::new();
+    for (name, entry) in baseline {
+        let now = match measured.iter().find(|(n, _)| n == name) {
+            Some((_, t)) => t.as_str(),
+            None => {
+                regressions.push((name.as_str(), entry.tier.as_str(), "unmeasured"));
+                continue;
+            }
+        };
+        let (was, m) = (tier_rank(&entry.tier), tier_rank(now));
+        if m < was {
+            regressions.push((name.as_str(), entry.tier.as_str(), now));
+        } else if m > was {
+            improvements.push((name.as_str(), entry.tier.as_str(), now));
+        }
+    }
+    (regressions, improvements)
+}
+
 /// `--proto all` (or a single name): resolve each protocol's template and
 /// round-trip it. Gate: ByteExact share of measured protocols.
 pub(crate) fn serialize_scan_mode(
@@ -524,10 +571,25 @@ pub(crate) fn serialize_scan_mode(
     gate: f64,
     min_byte_exact: usize,
     update_cache: bool,
+    no_regressions: bool,
     report: Option<&Path>,
     json_output: bool,
     paths: &SourcePaths,
 ) -> Result<()> {
+    // Phase 6.2: read the regression baseline BEFORE the scan (and before
+    // --update-cache can overwrite it at the end of this run)
+    let baseline: Option<BTreeMap<String, RoundtripCacheEntry>> = if no_regressions {
+        let path = roundtrip_cache_path();
+        let raw = std::fs::read_to_string(&path)
+            .with_context(|| format!("--no-regressions needs a readable baseline cache at {} (set PROTO_AUDIT_ROUNDTRIP_CACHE)", path.display()))?;
+        Some(
+            serde_json::from_str(&raw)
+                .with_context(|| format!("parsing baseline cache {}", path.display()))?,
+        )
+    } else {
+        None
+    };
+
     let manifest = crate::commands::build_pcap_manifest(paths);
 
     if proto != "all" {
@@ -667,6 +729,29 @@ pub(crate) fn serialize_scan_mode(
     }
 
     emit(&text, &json, report, json_output)?;
+
+    // Phase 6.2: per-protocol regression gate vs the checked-in baseline
+    if let Some(baseline) = &baseline {
+        let measured: Vec<(String, RoundtripTier)> =
+            results.iter().map(|(n, fv)| (n.clone(), fv.tier)).collect();
+        let (regressions, improvements) = regression_report(baseline, &measured);
+        for (name, was, now) in &improvements {
+            eprintln!(
+                "  improvement: {} {} -> {} (commit the refreshed cache)",
+                name, was, now
+            );
+        }
+        if !regressions.is_empty() {
+            let mut msg = format!(
+                "ROUNDTRIP REGRESSION GATE FAILED: {} protocol(s) worse than the baseline cache:",
+                regressions.len()
+            );
+            for (name, was, now) in &regressions {
+                msg.push_str(&format!("\n  {} {} -> {}", name, was, now));
+            }
+            anyhow::bail!(msg);
+        }
+    }
 
     // Ratchet: at least `min_byte_exact` protocols ByteExact (the checked-in
     // roundtrip_baseline; the 80% gate stays the Phase 5 target)

@@ -1843,3 +1843,101 @@ fn foreign_tree_defs_demoted() {
     );
     assert!(crate::commands::all_fields_foreign(&snap[snap.len() - 1]));
 }
+
+/// ── Phase 6.2: regression gate helpers ──
+/// Pure comparisons against the checked-in roundtrip cache — no env, no
+/// pcap sources (the derivation-level behavior is exercised by the
+/// `proto-audit-pcap-roundtrip` nix build; these tests pin the ranking
+/// and the report semantics).
+
+use crate::commands::{regression_report, tier_rank, RoundtripCacheEntry};
+
+fn cache_entry(tier: &str) -> RoundtripCacheEntry {
+    RoundtripCacheEntry {
+        tier: tier.to_string(),
+        target_layer: true,
+        template: "t.pcap".to_string(),
+        records: 1,
+        byte_exact: 1,
+        field_exact: 0,
+        fail: 0,
+        field_values: 4,
+        timestamp: String::new(),
+    }
+}
+
+#[test]
+fn tier_rank_orders_severity() {
+    assert!(tier_rank("byte_exact") > tier_rank("field_exact"));
+    assert!(tier_rank("field_exact") > tier_rank("passthrough"));
+    assert!(tier_rank("passthrough") > tier_rank("fail"));
+    assert_eq!(tier_rank("fail"), tier_rank("anything-unknown"));
+}
+
+#[test]
+fn regression_report_detects_and_ranks_changes() {
+    let mut baseline = BTreeMap::new();
+    baseline.insert("A".to_string(), cache_entry("byte_exact"));
+    baseline.insert("B".to_string(), cache_entry("byte_exact"));
+    baseline.insert("C".to_string(), cache_entry("passthrough"));
+    baseline.insert("D".to_string(), cache_entry("passthrough"));
+    // E: baseline byte_exact but no pcap any more
+    baseline.insert("E".to_string(), cache_entry("byte_exact"));
+
+    use crate::commands::RoundtripTier as T;
+    let measured = vec![
+        ("A".to_string(), T::ByteExact),  // unchanged
+        ("B".to_string(), T::Passthrough), // regression
+        ("C".to_string(), T::ByteExact),   // improvement
+        ("D".to_string(), T::Passthrough), // unchanged
+        ("NEW".to_string(), T::Fail),      // not in baseline: never a regression
+    ];
+
+    let (regressions, improvements) = regression_report(&baseline, &measured);
+    // B regressed; E lost its pcap source (unmeasured counts as a regression)
+    let regs: Vec<_> = regressions.iter().map(|(n, w, m)| (*n, *w, *m)).collect();
+    assert!(regs.contains(&("B", "byte_exact", "passthrough")));
+    assert!(regs.contains(&("E", "byte_exact", "unmeasured")));
+    assert_eq!(regs.len(), 2, "{:?}", regs);
+    assert_eq!(
+        improvements,
+        vec![("C", "passthrough", "byte_exact")],
+        "{:?}",
+        improvements
+    );
+}
+
+#[test]
+fn committed_roundtrip_cache_parses_and_is_self_consistent() {
+    // The checked-in baseline cache is what the nix gate reads via
+    // PROTO_AUDIT_ROUNDTRIP_CACHE; it must deserialize into the entry
+    // shape, and measuring exactly its tiers must produce an empty
+    // regression report (the ratchet/gate semantics).
+    let raw = std::fs::read_to_string("roundtrip_cache.json")
+        .expect("roundtrip_cache.json sits next to Cargo.toml");
+    let cache: BTreeMap<String, RoundtripCacheEntry> =
+        serde_json::from_str(&raw).expect("cache deserializes");
+    assert!(cache.len() > 300, "expected the full baseline, got {}", cache.len());
+    assert!(
+        cache.values().filter(|e| e.tier == "byte_exact").count() >= 338,
+        "baseline must carry the current ratchet floor"
+    );
+
+    use crate::commands::RoundtripTier as T;
+    let measured: Vec<(String, T)> = cache
+        .iter()
+        .map(|(n, e)| {
+            (
+                n.clone(),
+                match e.tier.as_str() {
+                    "byte_exact" => T::ByteExact,
+                    "field_exact" => T::FieldExact,
+                    "passthrough" => T::Passthrough,
+                    _ => T::Fail,
+                },
+            )
+        })
+        .collect();
+    let (regressions, improvements) = regression_report(&cache, &measured);
+    assert!(regressions.is_empty() && improvements.is_empty());
+}

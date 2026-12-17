@@ -125,6 +125,17 @@ with XDP2 as the primary beneficiary.
 
 ## Next Steps
 
+### Done: PCAP Round-Trip Validation (Phase 5/6 of the [round-trip plan](pcap-roundtrip-plan.md))
+
+Corpus round-trip, per-source pcap parse, and multi-parse validation
+approaches ([validation.md](validation.md) #6–#8) are implemented: 403
+protocols measured, 338 ByteExact locally (345 under the Nix gate), 80%
+share gate + count ratchet + per-protocol no-regression gate wired into
+`nix build .#proto-audit-pcap-roundtrip` (approach #5, generated-vs-corpus
+framing comparison, remains future work). The remaining passthrough set is
+dominated by hard blockers (arbitrary-port trading protocols, DLT-187 HCI,
+netlink-attr layers, RoCEv2-routed UET/Falcon).
+
 ### Near-Term: Continue Gold Promotion (112 → 150+)
 
 112 protocols are Gold-validated. The main blockers for the remaining ~90 routable protocols:

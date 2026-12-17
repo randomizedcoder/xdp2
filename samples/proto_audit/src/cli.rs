@@ -739,6 +739,13 @@ pub(crate) enum Commands {
         #[arg(long)]
         update_cache: bool,
 
+        /// Phase 6.2 regression gate: fail when any protocol measures worse
+        /// than the checked-in roundtrip cache (the baseline is read BEFORE
+        /// --update-cache can overwrite it); improvements are reported on
+        /// stderr
+        #[arg(long)]
+        no_regressions: bool,
+
         /// Write the re-serialized PCAP to this path
         #[arg(long)]
         write: Option<PathBuf>,

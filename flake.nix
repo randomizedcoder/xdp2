@@ -113,6 +113,9 @@
         protoAuditSources = import ./nix/proto-audit-sources.nix { inherit pkgs; };
         # PCAP gap-gate baseline (routable protocols tolerated without any
         # pcap source). Update downward as gaps close.
+        # ByteExact ratchet floor for the round-trip gate (roundtrip_baseline)
+        roundtripBaselineMin =
+          lib.toInt (lib.fileContents ./samples/proto_audit/roundtrip_baseline);
         pcapCoverageMaxMissing = lib.toInt (lib.fileContents ./samples/proto_audit/pcap_coverage_baseline);
         proto-audit-bin = import ./nix/proto-audit.nix {
           inherit pkgs protoAuditSources;
@@ -642,6 +645,19 @@
           proto-audit scan --proto-defs-dir ${./src/include/xdp2/proto_defs} --json \
             > $out/xdp2-scan.json
 
+          # PCAP round-trip summary + PCAP coverage manifest (pcap
+          # round-trip plan, Phase 6 — informational; the gates live in
+          # the proto-audit-pcap-roundtrip / proto-audit-pcap-coverage
+          # derivations). The wrapped binary supplies the source env vars.
+          ${proto-audit}/bin/proto-audit roundtrip --proto all --tier curated \
+            --gate 0 --min-byte-exact 0 \
+            --report $out/roundtrip.txt \
+            --json > $out/roundtrip.json 2>$out/roundtrip.log || true
+          ${proto-audit}/bin/proto-audit pcap-coverage \
+            --output $out/pcap_manifest.json \
+            --report $out/pcap-coverage.txt \
+            2>$out/pcap-coverage.log || true
+
           echo "Proto-audit report generated at: $out"
           ls -la $out/
         '';
@@ -750,6 +766,47 @@
           fi
 
           echo "PCAP coverage manifest + report written to $out"
+          ls -la $out/
+        '';
+
+        # PCAP round-trip gate (pcap round-trip plan, Phase 6 —
+        # docs/pcap-roundtrip-plan.md): re-run the full byte-exact scan in
+        # a store sandbox and fail on (a) a ByteExact count below the
+        # checked-in roundtrip_baseline ratchet, (b) a ByteExact share under
+        # 80%, or (c) any per-protocol tier regression vs the checked-in
+        # roundtrip_cache.json (--no-regressions). Improvements print in the
+        # build log — land them by committing the refreshed cache + baseline
+        # (roundtrip --update-cache locally).
+        proto-audit-pcap-roundtrip = pkgs.runCommand "proto-audit-pcap-roundtrip" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+            protoAuditSources.tshark
+          ];
+        } ''
+          mkdir -p $out
+
+          # Env vars (templates dir incl. the committed pcap_templates/, OMI
+          # pcaps, xtcp2 pcaps, and the baseline roundtrip_cache.json itself)
+          # come pre-set from the proto-audit wrapper.
+          set +e
+          proto-audit roundtrip --proto all --tier curated \
+            --gate 80 \
+            --min-byte-exact ${toString roundtripBaselineMin} \
+            --no-regressions \
+            --report $out/roundtrip.txt \
+            --json > $out/roundtrip.json 2>$out/roundtrip.log
+          status=$?
+          set -e
+          cat $out/roundtrip.log >&2
+          grep -A3 -E "^Summary|^ByteExact|^Gate" $out/roundtrip.txt >&2 || true
+
+          if [ $status -ne 0 ]; then
+            echo "round-trip regression gate FAILED (see the log above)" >&2
+            exit $status
+          fi
+
+          echo "Round-trip gate passed; report in $out"
           ls -la $out/
         '';
 
@@ -877,7 +934,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip;
 
           # ===================================================================
           # XDP2 Rust Reimplementation
