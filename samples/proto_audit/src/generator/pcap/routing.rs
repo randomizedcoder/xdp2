@@ -536,7 +536,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("SOME_IP", "UDP", "dst_port", 30490),
     ("DoIP", "TCP", "dst_port", 13400),
     ("UDS", "CAN", "can_id", 0x7E0),
-    ("XCP", "UpperPDU", "_always", 0),
+    ("XCP", "UDP", "dst_port", 5555),
     ("S7COMM", "TCP", "dst_port", 102),
     ("IEC_104", "TCP", "dst_port", 2404),
     ("PROFINET_DCP", "Ethernet", "ether_type", 0x8892),

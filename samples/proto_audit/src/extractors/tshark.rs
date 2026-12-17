@@ -370,6 +370,11 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         // TCAP registers on sccp.ssn via the tcap.ssn preference range, which
         // defaults to empty — opt SSN 146 (national TCAP) in.
         "TCAP" => vec!["o:tcap.ssn:146"],
+        // XCP-on-UDP has no fixed port: the XCP_Mapping_UDP_TCP UAT maps
+        // ports (uat: entries reach UATs by their filename)
+        "XCP" => vec![
+            "o:uat:XCP_Mapping_UDP_TCP:\"ANY\",\"\",\"UDP\",\"5555\",\"0\"",
+        ],
         // WebSocket frames after the HTTP upgrade — decode-as the port
         "WebSocket" => vec!["tcp.port==80,websocket"],
         // CAN children ride the can.subdissector table (SocketCAN DLT 227)
