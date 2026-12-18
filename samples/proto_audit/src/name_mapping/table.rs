@@ -2780,31 +2780,40 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .tshark("scsi.srp"),
         PN::new("SRP_Login_Rsp", 52)
             .kernel("srp_login_rsp", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_login_rsp", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_login_rsp", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_Login_Rej", 32)
             .kernel("srp_login_rej", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_login_rej", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_login_rej", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_Cmd", 48)
             .kernel("srp_cmd", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_cmd", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_cmd", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_Rsp", 36)
             .kernel("srp_rsp", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_rsp", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_rsp", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_TSK_Mgmt", 48)
             .kernel("srp_tsk_mgmt", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_tsk_mgmt", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_tsk_mgmt", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_I_Logout", 16)
             .kernel("srp_i_logout", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_i_logout", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_i_logout", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_T_Logout", 16)
             .kernel("srp_t_logout", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_t_logout", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_t_logout", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_Cred_Req", 16)
             .kernel("srp_cred_req", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_cred_req", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_cred_req", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_Cred_Rsp", 16)
             .kernel("srp_cred_rsp", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_cred_rsp", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_cred_rsp", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         // ── FC FCP expanded (Fibre Channel Protocol for SCSI, T10 FCP-3) ──
         PN::new("FCP_CMND", 32)
             .kernel("fcp_cmnd", "scsi/fc/fc_fcp.h")

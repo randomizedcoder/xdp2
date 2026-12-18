@@ -107,6 +107,26 @@ pub fn stack_route_for(child: &str) -> Option<(&'static str, &'static str, &'sta
 }
 
 /// Wireshark Upper PDU dissector names for protocols routed via DLT_WIRESHARK_UPPER_PDU.
+/// Field defaults for UpperPDU synthesis: the kernel structs these IR defs
+/// are extracted from carry no default values, so the synthesized payload
+/// would start with a zero opcode — dissecting as the zero-value message
+/// variant (every SRP protocol validated as a Login Request). These
+/// defaults make the payload carry the protocol's own opcode so the Lua
+/// dissectors under `lua/` (specs/INDEX.md) dissect the right message.
+pub(super) const UPPER_PDU_FIELD_DEFAULTS: &[(&str, &str, u64)] = &[
+    // SRP opcodes — enum srp_opcode, include/scsi/srp.h
+    ("SRP_Login_Req", "opcode", 0x00),
+    ("SRP_TSK_Mgmt", "opcode", 0x01),
+    ("SRP_Cmd", "opcode", 0x02),
+    ("SRP_I_Logout", "opcode", 0x03),
+    ("SRP_T_Logout", "opcode", 0x80),
+    ("SRP_Cred_Req", "opcode", 0x81),
+    ("SRP_Login_Rsp", "opcode", 0xc0),
+    ("SRP_Rsp", "opcode", 0xc1),
+    ("SRP_Login_Rej", "opcode", 0xc2),
+    ("SRP_Cred_Rsp", "opcode", 0x42),
+];
+
 pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("BT_RFCOMM", "btrfcomm"),
     ("BT_BNEP", "btbnep"),
@@ -953,11 +973,26 @@ pub(super) fn build_protocol_stack(
         });
     }
 
+    // UpperPDU-rooted stacks: inject the target's field defaults (e.g. the
+    // SRP opcode — the kernel structs these defs come from carry none, so
+    // every synthesized payload would otherwise dissect as the zero-value
+    // message variant). See UPPER_PDU_FIELD_DEFAULTS.
+    if root_name == "UpperPDU" {
+        if let Some(layer) = layers.last_mut() {
+            let target_key = route_key(&layer.proto_name);
+            for (proto, field, value) in UPPER_PDU_FIELD_DEFAULTS {
+                if route_key(proto) == target_key {
+                    layer.overrides.entry(field.to_string()).or_insert(*value);
+                }
+            }
+        }
+    }
+
     Ok(StackResult { layers, link_type })
 }
 
 /// Resolve a protocol definition: prefer embedded (PCAP-correct field names),
-/// fall back to extracted IR. Embedded protos use dispatch field names that
+/// fall back to extracted IR. Embedded protos use dispatch field dispatch names that
 /// match STACK_ROUTES (e.g., "ether_type", "protocol"), while extracted protos
 /// use source-specific names (e.g., kernel's "h_proto", "ip_proto").
 fn resolve_proto(name: &str, all_protos: &BTreeMap<String, ProtocolDef>) -> ProtocolDef {

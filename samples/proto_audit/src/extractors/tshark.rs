@@ -166,6 +166,33 @@ pub fn parse_pdml_tree(xml: &str) -> Result<Vec<Vec<PdmlProtoNode>>> {
     Ok(packets)
 }
 
+/// `-X lua_script:` argument values for every `.lua` file in
+/// `PROTO_AUDIT_LUA_DIR` (sorted by path, so the load order is stable).
+///
+/// Empty when the env var is unset or the directory does not exist (e.g.
+/// cargo-test environments without the nix wrapper).
+pub(crate) fn lua_script_args() -> Vec<String> {
+    let dir = match std::env::var("PROTO_AUDIT_LUA_DIR") {
+        Ok(d) if !d.is_empty() => d,
+        _ => return Vec::new(),
+    };
+    let mut paths: Vec<std::path::PathBuf> = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.is_file()
+                    && p.extension().map(|x| x == "lua").unwrap_or(false)
+            })
+            .collect(),
+        Err(_) => return Vec::new(),
+    };
+    paths.sort();
+    paths
+        .into_iter()
+        .map(|p| format!("lua_script:{}", p.display()))
+        .collect()
+}
+
 /// Run tshark and capture PDML output for a pcap file.
 ///
 /// `pcap_path` is the path to the capture file.
@@ -186,6 +213,11 @@ pub fn run_tshark(
 /// `o:` are passed as `-o` preference overrides instead — needed for
 /// dissectors that only register on heuristic tables gated behind
 /// preferences (STT on `ip.try_heuristic_first`, TCAP on `tcap.ssn`).
+///
+/// Protocol dissectors under `PROTO_AUDIT_LUA_DIR` (one `.lua` per wire
+/// format) are loaded as `-X lua_script:` arguments — covering protocols
+/// stock Wireshark has no dissector for (SRP, Falcon, SSP, ...). See
+/// `lua/` and `specs/` in the crate root.
 pub fn run_tshark_with_hints(
     pcap_path: &Path,
     tshark_bin: &str,
@@ -193,6 +225,9 @@ pub fn run_tshark_with_hints(
     decode_as: &[&str],
 ) -> Result<String> {
     let mut cmd = Command::new(tshark_bin);
+    for arg in lua_script_args() {
+        cmd.args(["-X", &arg]);
+    }
     cmd.args([
         "-r",
         &pcap_path.to_string_lossy(),
@@ -1586,5 +1621,30 @@ mod tests {
         assert!(json.contains("\"dissector\": \"ip\""));
         assert!(json.contains("\"value\": \"1\"")); // masked extraction
         assert!(json.contains("\"show\": \"4\""));
+    }
+
+    #[test]
+    fn lua_script_args_loads_sorted_lua_files_only() {
+        let dir = std::env::temp_dir().join("proto-audit-lua-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("b_second.lua"), "").unwrap();
+        std::fs::write(dir.join("a_first.lua"), "").unwrap();
+        std::fs::write(dir.join("not_lua.txt"), "").unwrap();
+
+        std::env::set_var("PROTO_AUDIT_LUA_DIR", &dir);
+        let args = lua_script_args();
+        std::env::remove_var("PROTO_AUDIT_LUA_DIR");
+
+        assert_eq!(args.len(), 2);
+        assert!(args[0].starts_with("lua_script:"));
+        assert!(args[0].ends_with("a_first.lua"));
+        assert!(args[1].ends_with("b_second.lua"));
+        // Unset or missing directory yields no arguments
+        assert!(lua_script_args().is_empty());
+        std::env::set_var("PROTO_AUDIT_LUA_DIR", dir.join("missing"));
+        assert!(lua_script_args().is_empty());
+        std::env::remove_var("PROTO_AUDIT_LUA_DIR");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -140,6 +140,7 @@
             export PROTO_AUDIT_SCAPY_HELPER="''${PROTO_AUDIT_SCAPY_HELPER:-${proto-audit-bin}/share/proto-audit/scapy_dump.py}"
             export PROTO_AUDIT_PYTHON="''${PROTO_AUDIT_PYTHON:-${protoAuditSources.scapyPython}/bin/python3}"
             export PROTO_AUDIT_TSHARK_BIN="''${PROTO_AUDIT_TSHARK_BIN:-${protoAuditSources.tshark}/bin/tshark}"
+            export PROTO_AUDIT_LUA_DIR="''${PROTO_AUDIT_LUA_DIR:-${proto-audit-bin}/share/proto-audit/lua}"
             export PROTO_AUDIT_PCAP="''${PROTO_AUDIT_PCAP:-${test-pcap}/combo.pcap}"
             export PROTO_AUDIT_VALIDATION_CACHE="''${PROTO_AUDIT_VALIDATION_CACHE:-${./samples/proto_audit/validation_cache.json}}"
             export PROTO_AUDIT_ROUNDTRIP_CACHE="''${PROTO_AUDIT_ROUNDTRIP_CACHE:-${./samples/proto_audit/roundtrip_cache.json}}"
@@ -727,6 +728,9 @@
           # `validate --proto NAME` is template-first, so the batch gate
           # measured a different thing than local runs. Align them.
           export PROTO_AUDIT_PCAP_TEMPLATES=${protoAuditSources.pcapTemplates}
+          # Lua dissectors for protocols stock Wireshark cannot decode
+          # (scsi.srp for the exported_pdu UpperPDU templates, etc.)
+          export PROTO_AUDIT_LUA_DIR=${proto-audit-bin}/share/proto-audit/lua
 
           # Run validate-all: validates each protocol's IR→PCAP→tshark round-trip
           proto-audit validate --proto all --tier curated --json \

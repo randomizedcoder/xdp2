@@ -30,6 +30,10 @@ pkgs.rustPlatform.buildRustPackage {
     cp ${../samples/proto_audit/helpers/tshark_registry.py} $out/share/proto-audit/tshark_registry.py
     cp ${../samples/proto_audit/helpers/kernel_scan.py} $out/share/proto-audit/kernel_scan.py
     cp ${../samples/proto_audit/helpers/gen_pcap_templates.py} $out/share/proto-audit/gen_pcap_templates.py
+    # Protocol dissectors for tshark (stock Wireshark lacks these) — loaded
+    # via PROTO_AUDIT_LUA_DIR by run_tshark_with_hints. See samples/proto_audit/lua/.
+    mkdir -p $out/share/proto-audit/lua
+    cp ${../samples/proto_audit/lua}/*.lua $out/share/proto-audit/lua/
   '';
 
   meta = {

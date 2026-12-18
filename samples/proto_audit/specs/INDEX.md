@@ -1,0 +1,46 @@
+# Protocol specification library
+
+Reference texts for the curated protocols that stock Wireshark 4.6 has
+no dissector for — the 39 remaining `validate --proto all` fails. The
+increment plan (see `docs/dissectors.md`): for each family, save the
+authoritative specification here, write a Lua dissector under `lua/`
+loaded by every tshark invocation (`PROTO_AUDIT_LUA_DIR`), and flip the
+family to validation Gold.
+
+## What may be vendored
+
+- **IETF RFCs and Internet-Drafts** — redistributable verbatim with
+  their copyright notice intact (kept as fetched from rfc-editor.org).
+- **BSD/Apache-licensed protocol docs** — vendored with attribution.
+- **T10 / T13 / ITU / OPC Foundation specs** — *not* redistributable;
+  for those this directory carries our own BSD-licensed curated field
+  summaries (built from the Linux kernel headers proto-audit extracts
+  its IR from) plus the canonical URL.
+
+## Index
+
+| Family | Protocols | Spec | File / link | Dissector |
+|--------|-----------|------|-------------|-----------|
+| SRP | SRP_Login_Req/Rsp/Rej, SRP_Cmd, SRP_Rsp, SRP_TSK_Mgmt, SRP_I/T_Logout, SRP_Cred_Req/Rsp (10) | T10 SRP r16a | [srp.md](srp.md) | `lua/scsi_srp.lua` — done |
+| SSP | SSP_Frame_Hdr, SSP_Command_IU, SSP_TMF_IU, SSP_XFER_RDY, SSP_Response_IU (5) | T10 SAS-3 SSP | to write (kernel `include/scsi/sas.h`) | planned |
+| SAS | SAS_Identify (1) | T10 SAS-3 | to write (kernel `include/scsi/sas.h`) | planned |
+| ATA FIS | ATA_H2D_FIS, ATA_D2H_FIS (2) | T13 Serial ATA 3.x | to write (kernel libata) | planned |
+| Falcon | Falcon-Base-ACK, Falcon-Ext-ACK, Falcon-NACK, Falcon-Packet-Type-OV, Falcon-Pull-Data, Falcon-Pull-Request, Falcon-Push-Data, Falcon-Resync, Falcon-Version-OV (9) | Google Falcon | to link (github.com/google/falcon) | planned |
+| GUE | GUE (1) | draft-ietf-intarea-gue-06 | [draft-ietf-intarea-gue.txt](draft-ietf-intarea-gue.txt) | planned |
+| NATS | NATS (1) | NATS wire protocol | to vendor (Apache-2.0, nats-io/docs protocol.md) | planned |
+| NETCONF | NETCONF (1) | RFC 6241 + RFC 6242 (chunk framing) | [rfc6241.txt](rfc6241.txt), [rfc6242.txt](rfc6242.txt) | planned |
+| DSA/EDSA | DSA, EDSA (2) | Linux kernel DSA tagging | to write (net/dsa/tag_*.c) | planned |
+| Phonet | Phonet (1) | kernel `Documentation/networking/phonet.rst` | to write | planned |
+| RMON | RMON (1) | RFC 2819 | [rfc2819.txt](rfc2819.txt) | planned |
+| ACME | ACME (1) | RFC 8555 | [rfc8555.txt](rfc8555.txt) | planned |
+| EST | EST (1) | RFC 7030 | [rfc7030.txt](rfc7030.txt) | planned |
+| AIS | AIS (1) | ITU-R M.1371-5 | to write (link only — ITU copyright) | planned |
+| OPC_DA | OPC_DA (1) | OPC Foundation DA spec | link only (license) | planned |
+| HTTP3 | HTTP3 (1) | RFC 9114 | [rfc9114.txt](rfc9114.txt) | planned — stock dissector needs a QUIC conversation, so a name-shadowing Lua dissector dissects our exported_pdu frames |
+
+## Sources
+
+- IETF: fetched from <https://www.rfc-editor.org/rfc/N.txt> (RFCs) and
+  <https://www.ietf.org/archive/id/> (drafts)
+- Kernel headers: `$PROTO_AUDIT_KERNEL_SRC` (see `nix/proto-audit-sources.nix`)
+- T10 drafts: <https://www.t10.org/drafts.htm> (guest access form required)

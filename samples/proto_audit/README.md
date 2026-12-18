@@ -210,6 +210,7 @@ See [Nix Packaging](docs/nix-packaging.md) for flake outputs and source pinning.
 | [Adding a Source](docs/adding-a-source.md) | Step-by-step guide using etherparse as a worked example |
 | [Nix Packaging](docs/nix-packaging.md) | Build, source pinning, `applyPatches`, flake outputs |
 | [Round-Trip Validation](docs/validation.md) | IR → PCAP → tshark round-trip verification, validation tiers |
+| [Protocol Dissectors](docs/dissectors.md) | Lua dissectors + saved specs for protocols stock Wireshark cannot decode |
 | [PCAP Round-Trip Plan](docs/pcap-roundtrip-plan.md) | Plan: per-protocol pcap coverage + pcap → IR → pcap byte-exact round-trip |
 | [PCAP Round-Trip Progress](docs/pcap-roundtrip-progress.md) | Implementation tracker: phase checklists, gap burn-down, exceptions, history |
 | [Status](docs/status.md) | Iteration history, current metrics, known issues |

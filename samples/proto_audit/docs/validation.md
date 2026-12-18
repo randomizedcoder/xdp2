@@ -63,9 +63,15 @@ encoding we produce is parsed identically by an independent implementation.
 **Validation tier:** Gold (round-trip validated).
 
 **Coverage:** 205 of 206 curated protocols are routable (have PCAP generation
-paths). 85 currently pass Gold validation. Split-aware comparison tolerates
-tshark's byte-aligned PDML merging sub-byte fields. The remaining fail due to
-tshark dissection issues (NO_DISSECT) or field comparison tolerance (FAIL).
+paths). 431 of 460 currently pass Gold validation (validate-all baseline;
+0 errors). The remaining 29 fail because stock Wireshark 4.6 has no
+dissector for their wire format — for those we are building our own Lua
+dissectors loaded into every tshark invocation (`PROTO_AUDIT_LUA_DIR`, see
+[Protocol Dissectors](dissectors.md) and `specs/INDEX.md`); the SRP family
+(10 protocols) already validates Gold through them. Split-aware comparison
+tolerates tshark's byte-aligned PDML merging sub-byte fields. The remaining
+fails break down as tshark dissection issues (NO_DISSECT) or field comparison
+tolerance (FAIL).
 
 See sections below for protocol stack construction, field defaults, and
 limitations.

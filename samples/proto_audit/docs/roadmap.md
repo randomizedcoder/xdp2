@@ -138,6 +138,17 @@ exact). The remaining passthrough set is
 dominated by hard blockers (arbitrary-port trading protocols, DLT-187 HCI,
 netlink-attr layers, RoCEv2-routed UET/Falcon).
 
+### Done: Dissector framework for the no-stock-dissector backlog
+
+The 29 remaining validate-all fails all lack a stock Wireshark 4.6
+dissector (verified against the wireshark source tree). For them we now
+ship our own Lua dissectors — loaded into every tshark invocation via
+`PROTO_AUDIT_LUA_DIR`, so `validate --proto all` can reach Gold — with
+the specification texts saved under `specs/`. The SRP family (10 of 29)
+is done; see [Protocol Dissectors](dissectors.md) and
+`specs/INDEX.md` for the family roadmap (SSP/SAS, ATA, Falcon, GUE,
+NATS, NETCONF, DSA/EDSA, Phonet, RMON, ACME, EST, AIS, OPC_DA, HTTP3).
+
 ### Near-Term: Continue Gold Promotion (112 → 150+)
 
 112 protocols are Gold-validated. The main blockers for the remaining ~90 routable protocols:
