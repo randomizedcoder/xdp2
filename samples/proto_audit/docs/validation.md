@@ -219,13 +219,16 @@ opus payload layer needs SDP negotiation), GRE_WCCPv2 its gre chain,
 DoT its tls chain and MPLS_PW_ETH its mpls chain.
 
 Current baseline (corpus PDML 308 dissectors; 460 candidates, 246 with
-corpus captures): **193 exact (78.5%), 18 partial, 29 diff, 0 no_layer,
-6 no_corpus_layer**. The 29 diffs are three honest structural classes: 12
+corpus captures): **196 exact (79.7%), 18 partial, 26 diff, 0 no_layer,
+6 no_corpus_layer**. The 26 diffs are three honest structural classes: 12
 InfiniBand-family protocols whose only corpus capture uses the ERF link
 type (our RoCEv2/ethernet framing is the standard deployment), 7
 UpperPDU-only protocols (BLE_LL, H225, OCSP, RANAP, Radiotap, SMTP, WoL)
 whose generated frames use the exported-pdu encapsulation while the
-corpus captured the full real stack, and 10 protocols whose only corpus
+corpus captured the full real stack (SMTP, OCSP and Radiotap previously
+belonged here; their templates are real encapsulations now — SMTP
+eth/ip/tcp 25, OCSP HTTP-wrapped on 80, Radiotap DLT 127), and 10
+protocols whose only corpus
 capture uses a different (equally valid) framing (VRRP_IPv6's capture is
 IPv4-framed, ESP's is AH-tunneled, BACnet's is Arcnet, DoH's is plain
 UDP DNS, ATM's is Ethernet-LLC). The 18 partials share the target + >=1

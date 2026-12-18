@@ -358,6 +358,14 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
             FieldDef::new("snap_oui", 24, 24, FieldType::Uint),
             FieldDef::new("snap_type", 48, 16, FieldType::Uint).with_endian(Endian::Big),
         ])),
+        // ── Radiotap (8-byte header, root DLT=127; the 802.11 frame follows,
+        // `len` covers only this header, `present` is a flags bitmask) ──
+        "Radiotap" => Some(ProtocolDef::new("Radiotap", 64).with_fields(vec![
+            FieldDef::new("it_version", 0, 8, FieldType::Uint).with_default_value("0"),
+            FieldDef::new("it_pad", 8, 8, FieldType::Uint).with_default_value("0"),
+            FieldDef::new("it_len", 16, 16, FieldType::Uint).with_endian(Endian::Little).with_default_value("8"),
+            FieldDef::new("it_present", 32, 32, FieldType::Uint).with_endian(Endian::Little).with_default_value("0"),
+        ])),
         // ── PPI (pcap packet pipeline information header, root DLT=192) ──
         "PPI" => Some(ProtocolDef::new("PPI", 64).with_fields(vec![
             FieldDef::new("pph_dlt", 0, 32, FieldType::Uint).with_endian(Endian::Little).with_default_value("1"),

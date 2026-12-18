@@ -1320,7 +1320,7 @@ fn test_build_stack_ftp() {
 
 #[test]
 fn test_build_stack_smtp() {
-    assert_stack("SMTP", &["UpperPDU", "SMTP"], 0, "_always", 0);
+    assert_stack("SMTP", &["Ethernet", "IPv4", "TCP", "SMTP"], 2, "dst_port", 25);
 }
 
 #[test]

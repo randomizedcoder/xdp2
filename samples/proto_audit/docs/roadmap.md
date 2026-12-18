@@ -133,7 +133,7 @@ protocols measured, 338 ByteExact locally (345 under the Nix gate), 80%
 share gate + count ratchet + per-protocol no-regression gate wired into
 `nix build .#proto-audit-pcap-roundtrip`, and approach #5 (generated-vs-
 corpus framing comparison via `proto-audit framing`) measures structural
-validity against real captures (246 protocols with corpus captures, 193
+validity against real captures (246 protocols with corpus captures, 196
 exact). The remaining passthrough set is
 dominated by hard blockers (arbitrary-port trading protocols, DLT-187 HCI,
 netlink-attr layers, RoCEv2-routed UET/Falcon).

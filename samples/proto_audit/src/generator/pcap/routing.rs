@@ -28,6 +28,7 @@ pub(super) const LINK_ROOTS: &[(&str, u32)] = &[
     ("ATM", 100),      // DLT_ATM_RFC1483 (LLC/SNAP over AAL5)
     ("FC", 224),       // DLT_FC_2
     ("ERF", 197),      // DLT_ERF
+    ("Radiotap", 127), // DLT_IEEE802_11_RADIOTAP
     ("MPEG_TS", 243),  // DLT_MPEG_2_TS
     ("UpperPDU", 252), // DLT_WIRESHARK_UPPER_PDU
     ("MTP3", 141),    // DLT_MTP3 (SS7 message transfer part 3)
@@ -360,6 +361,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("SRT", "UDP", "dst_port", 1935),
     // ── L4: TCP port dispatch (stack: Eth → IPv4 → TCP → target) ──
     ("HTTP", "TCP", "dst_port", 80),
+    ("SMTP", "TCP", "dst_port", 25),
     ("TLS", "TCP", "dst_port", 443),
     ("BGP", "TCP", "dst_port", 179),
     ("SSH", "TCP", "dst_port", 22),
@@ -485,6 +487,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("STT", "TCP", "dport", 7471),
     ("SCSI", "FCP_CMND", "_always", 0),
     ("iSER", "UDP", "dst_port", 4791),
+    ("OCSP", "TCP", "dst_port", 80),
     ("NTLMSSP", "UpperPDU", "_always", 0),
     ("OCSP", "UpperPDU", "_always", 0),
     ("Phonet", "UpperPDU", "_always", 0),
