@@ -251,8 +251,9 @@ impl CorpusChains {
 /// IR build and tshark run.
 struct FramingWork {
     protocol: String,
-    layer: String,
-    labels: Vec<String>,
+    /// Candidate layer names (validate resolution order); the first one
+    /// present in the generated PDML is the compared layer
+    candidates: Vec<String>,
 }
 
 // ── Report ───────────────────────────────────────────────────────────────────
@@ -283,21 +284,44 @@ pub(crate) struct FramingReport {
     pub(crate) protocols: Vec<FramingResult>,
 }
 
-/// Resolve the tshark layer name for a protocol the same way `validate`
-/// does: name table entry, then PDML alias, then the tail of a decode-as
-/// hint.
-fn layer_name_for(proto: &str) -> Option<String> {
+/// Candidate layer names for a protocol, in `validate`'s resolution
+/// order: the name-table entry, then the tails of decode-as hints, then
+/// the PDML alias (deduplicated).
+fn layer_candidates(proto: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
     if let Some(n) = name_mapping::find_by_canonical(proto) {
         if let Some(t) = n.tshark {
-            return Some(t.to_string());
+            out.push(t.to_string());
+        }
+    }
+    for h in extractors::tshark::decode_as_hints(proto) {
+        if let Some(t) = h.rsplit(',').next() {
+            if !out.iter().any(|c| c == t) {
+                out.push(t.to_string());
+            }
         }
     }
     if let Some(alias) = extractors::tshark::pdml_name_alias(proto) {
-        return Some(alias.to_string());
+        if !out.iter().any(|c| c == alias) {
+            out.push(alias.to_string());
+        }
     }
-    extractors::tshark::decode_as_hints(proto)
+    out
+}
+
+/// The candidate layer actually present in the generated PDML (the first
+/// that appears in any packet — `validate` resolves the same way, so a
+/// protocol whose name-table layer never dissects still validates through
+/// its decode-as tail, e.g. RTP_OPUS -> "rtp", GRE_WCCPv2 -> "gre").
+fn resolve_layer(gen_raw: &[Vec<String>], candidates: &[String]) -> Option<String> {
+    candidates
         .iter()
-        .find_map(|h| h.rsplit(',').next().map(String::from))
+        .find(|c| {
+            gen_raw
+                .iter()
+                .any(|names| names.iter().any(|n| n == *c))
+        })
+        .cloned()
 }
 
 /// Run tshark on the generated pcap for `proto` (template-first, the same
@@ -364,20 +388,22 @@ pub(crate) fn cmd_framing(
     // layer name or without corpus captures are not comparable.
     let mut work: Vec<FramingWork> = Vec::new();
     for proto in &candidates {
-        let Some(layer) = layer_name_for(proto) else {
+        let layers = layer_candidates(proto);
+        if layers.is_empty() {
             // No tshark layer name at all — not comparable (mostly the
             // no-dissector protocols; validate-all already tracks them)
             continue;
-        };
-        let labels = corpus.labels_for(&layer, max_labels);
-        if labels.is_empty() {
-            // The corpus has no capture for this layer
+        }
+        if !layers
+            .iter()
+            .any(|l| !corpus.labels_for(l, 1).is_empty())
+        {
+            // No candidate layer has a corpus capture
             continue;
         }
         work.push(FramingWork {
             protocol: proto.clone(),
-            layer,
-            labels,
+            candidates: layers,
         });
     }
     eprintln!("comparing {} protocols ({} with corpus captures)...", candidates.len(), work.len());
@@ -401,7 +427,7 @@ pub(crate) fn cmd_framing(
     let verdicts: Vec<Option<FramingResult>> = pool.install(|| {
         work.par_iter()
             .map(|w| {
-                let r = framing_one(w, &*corpus, paths, &discovery_state);
+                let r = framing_one(w, &*corpus, max_labels, paths, &discovery_state);
                 let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
                 eprint!("\r  [{}/{}] {}...", n, work.len(), w.protocol);
                 r
@@ -470,21 +496,31 @@ pub(crate) fn cmd_framing(
 fn framing_one(
     w: &FramingWork,
     corpus: &std::sync::Mutex<CorpusChains>,
+    max_labels: usize,
     paths: &SourcePaths,
     discovery_state: &DiscoveryState,
 ) -> Option<FramingResult> {
     // Generated side: tshark on our pcap (template-first)
     let gen_raw = generated_chains(&w.protocol, paths, discovery_state).ok()?;
+    // The compared layer: the first candidate actually present in our
+    // PDML (validate's own resolution), so e.g. RTP_OPUS compares its
+    // rtp chain, not the opus payload layer tshark never dissects
+    let layer = resolve_layer(&gen_raw, &w.candidates)
+        .unwrap_or_else(|| w.candidates[0].clone());
     let gen_chains: Vec<Vec<String>> = gen_raw
         .iter()
-        .filter_map(|names| chain_to_target(names, &w.layer))
+        .filter_map(|names| chain_to_target(names, &layer))
         .map(|c| normalize_chain(&c))
         .collect();
 
     // Corpus side: chains containing the layer, labeled by capture
-    let corpus_pairs = {
+    let corpus_pairs = if gen_chains.is_empty() {
+        // No layer to compare — keep the corpus side empty (NoLayer)
+        Vec::new()
+    } else {
         let mut c = corpus.lock().unwrap();
-        c.target_chains(&w.labels, &w.layer)
+        let labels = c.labels_for(&layer, max_labels);
+        c.target_chains(&labels, &layer)
     };
 
     let (tier, gen_idx, corpus_idx) = if gen_chains.is_empty() {
@@ -509,7 +545,7 @@ fn framing_one(
     };
     Some(FramingResult {
         protocol: w.protocol.clone(),
-        layer: w.layer.clone(),
+        layer,
         tier,
         shared_suffix,
         generated_chain: gen_chains.get(gen_idx).cloned().unwrap_or_default(),
@@ -636,5 +672,32 @@ mod tests {
         assert!(FramingTier::Partial.rank() > FramingTier::Diff.rank());
         assert_eq!(FramingTier::Exact.label(), "exact");
         assert_eq!(FramingTier::NoCorpusLayer.label(), "no_corpus_layer");
+    }
+
+    #[test]
+    fn layer_candidates_follow_validate_resolution_order() {
+        // RTP_OPUS: name-table entry "opus" first, then the decode-as tail
+        let c = layer_candidates("RTP_OPUS");
+        assert_eq!(c[0], "opus");
+        assert!(c.contains(&"rtp".to_string()));
+        // GRE_WCCPv2: name-table "wccp", alias "gre"
+        let c = layer_candidates("GRE_WCCPv2");
+        assert_eq!(c[0], "wccp");
+        assert!(c.contains(&"gre".to_string()));
+    }
+
+    #[test]
+    fn resolve_layer_picks_first_present_candidate() {
+        let gen = vec![chain(&["frame", "eth", "ip", "udp", "rtp"])];
+        // opus absent, rtp present -> resolves rtp (validate's fallback:
+        // the opus payload layer needs SDP negotiation)
+        let cands = vec!["opus".to_string(), "rtp".to_string()];
+        assert_eq!(resolve_layer(&gen, &cands).as_deref(), Some("rtp"));
+        // first candidate present wins even if a later one also is
+        let both = vec!["rtp".to_string(), "udp".to_string()];
+        assert_eq!(resolve_layer(&gen, &both).as_deref(), Some("rtp"));
+        // nothing present -> None (NoLayer)
+        let none = vec!["opus".to_string(), "dns".to_string()];
+        assert!(resolve_layer(&gen, &none).is_none());
     }
 }
