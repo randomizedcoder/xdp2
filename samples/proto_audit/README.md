@@ -124,6 +124,7 @@ both tshark and Scapy, comparing parsed field values at the value level.
 | `corpus-parse --pcap F` | Parse PCAP through tshark + Scapy, compare field values across parsers |
 | `corpus` | PCAP corpus coverage inspection |
 | `pcap-coverage` | Per-protocol PCAP coverage manifest across templates/corpus/OMI/xtcp2 (pcap round-trip plan Phase 0) |
+| `framing [--proto P]` | Generated-vs-corpus framing comparison (validation approach #5): the layer chain of our generated packet vs the chains tshark saw in real corpus captures, tiered exact / corpus_outer / generated_outer / partial / diff / no_layer |
 | `roundtrip --pcap F` | PCAP → PacketIR → PCAP with byte-exact identity check; classic pcap (all magics) + pcapng (pcap round-trip plan Phase 1) |
 | `roundtrip --scan-templates` / `--corpus-sample N` | P1 (tshark PDML) dissection of every template / corpus sample with per-protocol field-value coverage report (pcap round-trip plan Phase 2) |
 | `crosscheck --pcap F` / `--gold-scan` | P2 (native IR parser) vs P1 (tshark) field-value agreement on a capture / over every Gold-tier protocol's template with a `--gate` threshold (pcap round-trip plan Phase 3) |

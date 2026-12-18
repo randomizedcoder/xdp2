@@ -207,6 +207,23 @@ fn main() -> Result<()> {
             json,
             &paths,
         ),
+        Commands::Framing {
+            proto,
+            tier,
+            max_labels,
+            jobs,
+            output,
+            json,
+            paths,
+        } => cmd_framing(
+            proto.as_deref(),
+            &tier,
+            max_labels,
+            jobs,
+            output.as_deref(),
+            json,
+            &paths,
+        ),
         Commands::Roundtrip {
             stage,
             proto,

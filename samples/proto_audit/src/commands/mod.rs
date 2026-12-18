@@ -1,4 +1,5 @@
 mod extract;
+mod framing;
 mod generate;
 mod crosscheck;
 mod helpers;
@@ -12,6 +13,7 @@ mod validate;
 
 pub(crate) use crosscheck::*;
 pub(crate) use extract::*;
+pub(crate) use framing::*;
 pub(crate) use generate::*;
 pub(super) use helpers::*;
 pub(crate) use metadata::*;

@@ -692,6 +692,37 @@ pub(crate) enum Commands {
         json: bool,
     },
 
+    /// Generated-vs-corpus framing comparison (validation approach #5)
+    #[command(name = "framing")]
+    Framing {
+        /// Compare only this protocol (default: all curated)
+        #[arg(long)]
+        proto: Option<String>,
+
+        /// Curated tier filter (curated/discovered/all)
+        #[arg(long, default_value = "curated")]
+        tier: String,
+
+        /// Maximum corpus captures to dissect per protocol
+        #[arg(long, default_value = "40")]
+        max_labels: usize,
+
+        /// Parallel workers (each builds the generated pcap + runs tshark)
+        #[arg(long, default_value = "8")]
+        jobs: usize,
+
+        /// Write the full report JSON to this path
+        #[arg(long)]
+        output: Option<PathBuf>,
+
+        #[command(flatten)]
+        paths: SourcePaths,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+
     /// PCAP → PacketIR → PCAP round trip with byte-exact comparison
     /// (pcap round-trip plan Phase 1+)
     Roundtrip {
