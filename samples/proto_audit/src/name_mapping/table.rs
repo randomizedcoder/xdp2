@@ -2694,13 +2694,16 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
         // ── NVMe/RDMA CM private data (NVMe over RoCEv2 connection setup) ──
         PN::new("NVMe_RDMA_CM_Req", 32)
             .kernel("nvme_rdma_cm_req", "linux/nvme-rdma.h")
-            .xdp2_hdr("xdp2_nvme_rdma_cm_req", "xdp2/proto_defs/storage/proto_nvme_rdma.h"),
+            .xdp2_hdr("xdp2_nvme_rdma_cm_req", "xdp2/proto_defs/storage/proto_nvme_rdma.h")
+            .tshark("nvme-rdma"),
         PN::new("NVMe_RDMA_CM_Rep", 32)
             .kernel("nvme_rdma_cm_rep", "linux/nvme-rdma.h")
-            .xdp2_hdr("xdp2_nvme_rdma_cm_rep", "xdp2/proto_defs/storage/proto_nvme_rdma.h"),
+            .xdp2_hdr("xdp2_nvme_rdma_cm_rep", "xdp2/proto_defs/storage/proto_nvme_rdma.h")
+            .tshark("nvme-rdma"),
         PN::new("NVMe_RDMA_CM_Rej", 4)
             .kernel("nvme_rdma_cm_rej", "linux/nvme-rdma.h")
-            .xdp2_hdr("xdp2_nvme_rdma_cm_rej", "xdp2/proto_defs/storage/proto_nvme_rdma.h"),
+            .xdp2_hdr("xdp2_nvme_rdma_cm_rej", "xdp2/proto_defs/storage/proto_nvme_rdma.h")
+            .tshark("nvme-rdma"),
         // ── PFC (Priority Flow Control, 802.1Qbb) ──
         // PFC is a MAC Control sub-type (opcode 0x0101) for lossless RDMA networks.
         PN::new("PFC", 18)

@@ -277,6 +277,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("PROFINET", "Ethernet", "ether_type", 0x8892),
     ("FCoE", "Ethernet", "ether_type", 0x8906),
     ("FIP", "Ethernet", "ether_type", 0x8914),
+    ("IB_GRH", "Ethernet", "ether_type", 0x8915), // RoCEv2: GRH follows directly
     ("Slow_Protocols", "Ethernet", "ether_type", 0x8809),
     ("LACP", "Ethernet", "ether_type", 0x8809),
     ("MAC_Control", "Ethernet", "ether_type", 0x8808),
@@ -452,6 +453,14 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("IB_GRH", "IB_LRH", "lnh", 0x03),
     ("IB_BTH", "IB_LRH", "lnh", 0x02),
     ("IB_DETH", "IB_BTH", "opcode", 100),
+    ("IB_MAD", "IB_DETH", "_always", 0),
+    // NVMe/RDMA CM private data rides a CM MAD (class 7) with attr 0x0010/13/12
+    ("NVMe_RDMA_CM_Req", "IB_MAD", "attr_id", 0x0010),
+    ("NVMe_RDMA_CM_Rep", "IB_MAD", "attr_id", 0x0013),
+    ("NVMe_RDMA_CM_Rej", "IB_MAD", "attr_id", 0x0012),
+    // RoCEv2: BTH follows the GRH (next header 0x1B) — listed after the
+    // LRH route so the synthesizer keeps the UpperPDU root
+    ("IB_BTH", "IB_GRH", "next_header", 0x1B),
     ("IB_RETH", "IB_BTH", "opcode", 10),
     ("IB_AETH", "IB_BTH", "opcode", 17),
     ("IB_RDETH", "IB_BTH", "opcode", 40),
