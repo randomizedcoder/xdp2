@@ -26,9 +26,9 @@ family to validation Gold.
 | SAS | SAS_Identify (1) | T10 SAS-3 | [sas.md](sas.md) | `lua/sas_ssp.lua` — done |
 | ATA FIS | ATA_H2D_FIS, ATA_D2H_FIS (2) | T13 Serial ATA 3.x | [sas.md](sas.md) | `lua/ata_fis.lua` — done |
 | Falcon | Falcon-Base-ACK, Falcon-Ext-ACK, Falcon-NACK, Falcon-Packet-Type-OV, Falcon-Pull-Data, Falcon-Pull-Request, Falcon-Push-Data, Falcon-Resync, Falcon-Version-OV (9) | Google Falcon | to link (github.com/google/falcon) | planned |
-| GUE | GUE (1) | draft-ietf-intarea-gue-06 | [draft-ietf-intarea-gue.txt](draft-ietf-intarea-gue.txt) | planned |
-| NATS | NATS (1) | NATS wire protocol | to vendor (Apache-2.0, nats-io/docs protocol.md) | planned |
-| NETCONF | NETCONF (1) | RFC 6241 + RFC 6242 (chunk framing) | [rfc6241.txt](rfc6241.txt), [rfc6242.txt](rfc6242.txt) | planned |
+| GUE | GUE (1) | RFC 8926 (draft-ietf-intarea-gue) | [draft-ietf-intarea-gue.txt](draft-ietf-intarea-gue.txt) | `lua/gue.lua` — done |
+| NATS | NATS (1) | NATS wire protocol | [nats.md](nats.md) | `lua/nats.lua` — done |
+| NETCONF | NETCONF (1) | RFC 6241 + RFC 6242 (chunk framing) | [rfc6241.txt](rfc6241.txt), [rfc6242.txt](rfc6242.txt) | `lua/netconf.lua` — done |
 | DSA/EDSA | DSA, EDSA (2) | Linux kernel DSA tagging | to write (net/dsa/tag_*.c) | planned |
 | Phonet | Phonet (1) | kernel `Documentation/networking/phonet.rst` | to write | planned |
 | RMON | RMON (1) | RFC 2819 | [rfc2819.txt](rfc2819.txt) | planned |

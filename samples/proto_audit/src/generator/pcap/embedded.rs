@@ -832,6 +832,37 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_default_value("178257930"), // "\nOK\n" = 0x0A4F4B0A
                 ]),
         ),
+        // ── NATS wire protocol (text) — INFO server greeting ──
+        // Line protocol "OP <args>\r\n": the fixed prefix is the 4-byte
+        // operation + separator space ("INFO " = 5 bytes); the JSON body is
+        // variable payload. Template: pcap_templates/nats.pcap. Custom Lua
+        // dissector: lua/nats.lua (TCP 4222).
+        "NATS" => Some(
+            ProtocolDef::new("NATS", 40) // "INFO " = 5 bytes (40 bits)
+                .with_fields(vec![
+                    FieldDef::new("op", 0, 32, FieldType::Uint)
+                        .with_endian(Endian::Big)
+                        .with_default_value("1229866575"), // "INFO" = 0x494E464F
+                    FieldDef::new("sep", 32, 8, FieldType::Uint)
+                        .with_default_value("32"), // ' '
+                ]),
+        ),
+        // ── NETCONF over SSH (RFC 6242 §5) — transport banner prefix ──
+        // "SSH-2.0-" = 8 bytes: the fixed SSH banner magic + protocol
+        // version (RFC 4253 §4.2); the software string is variable payload.
+        // Template: pcap_templates/netconf.pcap. Custom Lua dissector:
+        // lua/netconf.lua (TCP 830).
+        "NETCONF" => Some(
+            ProtocolDef::new("NETCONF", 64) // "SSH-2.0-" = 8 bytes (64 bits)
+                .with_fields(vec![
+                    FieldDef::new("ssh_magic", 0, 32, FieldType::Uint)
+                        .with_endian(Endian::Big)
+                        .with_default_value("1397966893"), // "SSH-" = 0x5353482D
+                    FieldDef::new("ssh_version", 32, 32, FieldType::Uint)
+                        .with_endian(Endian::Big)
+                        .with_default_value("841887789"), // "2.0-" = 0x322E302D
+                ]),
+        ),
         // ── OCSP (Online Certificate Status Protocol) ──
         // Minimal DER: SEQUENCE { SEQUENCE { SEQUENCE { ... } } }
         // OCSPRequest ::= SEQUENCE { tbsRequest TBSRequest }

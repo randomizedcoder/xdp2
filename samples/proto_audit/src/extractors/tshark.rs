@@ -311,8 +311,11 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         // STT uses heuristic dissector, not port-based decode-as
         // NVGRE is GRE with Key bit — tshark dissects as "gre", no separate dissector
         "NVGRE" => vec!["ip.proto==47,gre"],
-        // GUE has no tshark dissector — tshark sees the UDP payload as data
-        "GUE" => vec!["udp.port==6080,data"],
+        // GUE: lua/gue.lua registers on udp.port 6080 — a decode-as hint
+        // here would OVERRIDE that registration (decode-as replaces the
+        // port-table dissector), so the port table owns the dissection
+        // (same pattern as NATS/NETCONF, which carry no hints either).
+        "GUE" => vec![],
         "OWAMP" => vec!["udp.port==861,owamp.test"],
         "MPLS_Echo" => vec!["udp.port==3503,mpls-echo"],
         "CAPWAP" => vec!["udp.port==5247,capwap"],
