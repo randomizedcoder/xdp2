@@ -57,6 +57,11 @@ pub struct KernelStruct {
     pub file_path: String,
     /// Whether the struct uses __BIG_ENDIAN_BITFIELD ordering
     pub has_endian_bitfield: bool,
+    /// Whether the struct is `__attribute__((packed))` — packed structs get
+    /// no natural alignment padding between bitfield groups and multi-byte
+    /// fields (include/scsi/sas.h: cdb[16] after a bitfield byte must sit
+    /// at offset 96, not aligned to a 64-bit boundary).
+    pub packed: bool,
 }
 
 /// Map a kernel C type to its size in bits using loaded mappings.
@@ -126,6 +131,7 @@ pub fn parse_kernel_struct(content: &str, struct_name: &str) -> Result<Option<Ke
     ];
 
     let mut body = None;
+    let mut struct_close: Option<usize> = None;
     for (i, pat) in start_patterns.iter().enumerate() {
         let re = Regex::new(pat)?;
         if let Some(m) = re.find(content) {
@@ -157,6 +163,7 @@ pub fn parse_kernel_struct(content: &str, struct_name: &str) -> Result<Option<Ke
                     }
                 }
                 body = Some(content[after_open..close].to_string());
+                struct_close = Some(close);
                 break;
             }
         }
@@ -168,6 +175,14 @@ pub fn parse_kernel_struct(content: &str, struct_name: &str) -> Result<Option<Ke
     };
 
     let has_endian_bitfield = body.contains("__BIG_ENDIAN_BITFIELD");
+
+    // Packed attribute: `} __attribute__ ((packed));` — check the text
+    // between the closing brace and the terminating semicolon (also
+    // matches the `__packed` shorthand).
+    let packed = struct_close
+        .and_then(|close| content[close..].split(';').next())
+        .map(|tail| tail.contains("packed"))
+        .unwrap_or(false);
 
     // We parse the __BIG_ENDIAN_BITFIELD section if present (network byte order),
     // otherwise parse all fields
@@ -210,6 +225,7 @@ pub fn parse_kernel_struct(content: &str, struct_name: &str) -> Result<Option<Ke
         fields,
         file_path: String::new(),
         has_endian_bitfield,
+        packed,
     }))
 }
 
@@ -470,6 +486,24 @@ fn parse_struct_fields(body: &str) -> Result<Vec<KernelField>> {
                 let body = &rest_trimmed[1..body_end];
                 let after_close = rest_trimmed[body_end + 1..].trim().trim_end_matches(';').trim();
                 if after_close.is_empty() {
+                    // Fully anonymous union/struct — NO trailing declarator
+                    // (`union { ... };`, include/scsi/sas.h ssp_command_iu).
+                    // It still occupies wire space (union: max member size,
+                    // struct: sum), so emit a synthetic field with the body
+                    // for later size resolution — dropping it (the old
+                    // behavior) shifted every following field early.
+                    let inner_fields = parse_struct_fields(body).unwrap_or_default();
+                    fields.push(KernelField {
+                        c_type: format!("__anon_{}_{}", kind, fields.len()),
+                        name: format!("__anon_{}", kind),
+                        bitfield_width: None,
+                        array_size: None,
+                        anon_body: Some(AnonymousBody {
+                            kind: kind.to_string(),
+                            body: body.to_string(),
+                            fields: inner_fields,
+                        }),
+                    });
                     continue;
                 }
                 let field_name = after_close.to_string();
@@ -790,7 +824,9 @@ fn build_field_defs(
 
         // C struct alignment: after a bitfield group, pad to byte boundary,
         // then align the next non-bitfield to its natural alignment.
-        if !is_bitfield && prev_was_bitfield {
+        // Packed structs (`__attribute__((packed))`, include/scsi/sas.h)
+        // get no such padding: fields follow back to back.
+        if !ks.packed && !is_bitfield && prev_was_bitfield {
             // Round up to next byte boundary (end of bitfield storage unit)
             offset_bits = (offset_bits + 7) & !7;
             // Natural alignment: field aligns to min(field_size, 64) bits
@@ -858,6 +894,54 @@ pub fn extract_protocol(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SSP_COMMAND_IU: &str = r#"
+struct ssp_command_iu {
+	u8     lun[8];
+	u8     _r_a;
+
+	union {
+		struct {
+			u8  attr:3;
+			u8  prio:4;
+			u8  efb:1;
+		};
+		u8 efb_prio_attr;
+	};
+
+	u8    _r_b;
+
+	u8    _r_c:2;
+	u8    add_cdb_len:6;
+
+	u8    cdb[16];
+	u8    add_cdb[];
+} __attribute__ ((packed));
+"#;
+
+    #[test]
+    fn test_parse_ssp_command_iu_anon_union() {
+        let ks = parse_kernel_struct(SSP_COMMAND_IU, "ssp_command_iu")
+            .unwrap()
+            .expect("struct should parse");
+        assert!(ks.packed, "__attribute__((packed)) should be detected");
+        // The fully-anonymous union (attr:3/prio:4/efb:1 vs efb_prio_attr)
+        // occupies one byte and must NOT be dropped — _r_b follows at byte 10.
+        let names: Vec<&str> = ks.fields.iter().map(|f| f.name.as_str()).collect();
+        assert!(names.contains(&"__anon_union"), "fields: {:?}", names);
+        assert!(names.contains(&"_r_b"), "fields: {:?}", names);
+        let defs = to_field_defs(&ks);
+        let by_name: std::collections::HashMap<_, _> =
+            defs.iter().map(|d| (d.name.as_str(), d)).collect();
+        assert_eq!(by_name["lun"].offset_bits, 0);
+        assert_eq!(by_name["__anon_union"].offset_bits, 72);
+        assert_eq!(by_name["_r_b"].offset_bits, 80);
+        assert_eq!(by_name["_r_c"].offset_bits, 88);
+        assert_eq!(by_name["add_cdb_len"].offset_bits, 90);
+        // packed: cdb[16] directly at byte 12, NOT 64-bit aligned to 16
+        assert_eq!(by_name["cdb"].offset_bits, 96);
+        assert_eq!(by_name["cdb"].size_bits, 128);
+    }
 
     const IPHDR: &str = r#"
 struct iphdr {

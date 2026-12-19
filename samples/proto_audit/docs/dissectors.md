@@ -8,9 +8,9 @@ no decoder). The failures break down into 15 wire formats:
 | Family | Protocols | Spec | Dissector |
 |--------|-----------|------|-----------|
 | SRP | SRP_Login_Req/Rsp/Rej, SRP_Cmd, SRP_Rsp, SRP_TSK_Mgmt, SRP_I/T_Logout, SRP_Cred_Req/Rsp (10) | T10 SRP r16a | **done** — `lua/scsi_srp.lua` |
-| SSP | SSP_Frame_Hdr, SSP_Command_IU, SSP_TMF_IU, SSP_XFER_RDY, SSP_Response_IU (5) | T10 SAS-3 SSP | planned |
-| SAS | SAS_Identify (1) | T10 SAS-3 | planned |
-| ATA FIS | ATA_H2D_FIS, ATA_D2H_FIS (2) | T13 Serial ATA | planned |
+| SSP | SSP_Frame_Hdr, SSP_Command_IU, SSP_TMF_IU, SSP_XFER_RDY, SSP_Response_IU (5) | T10 SAS-3 SSP | **done** — `lua/sas_ssp.lua` |
+| SAS | SAS_Identify (1) | T10 SAS-3 | **done** — `lua/sas_ssp.lua` |
+| ATA FIS | ATA_H2D_FIS, ATA_D2H_FIS (2) | T13 Serial ATA | **done** — `lua/ata_fis.lua` |
 | Falcon | Falcon-Base-ACK, Falcon-Ext-ACK, Falcon-NACK, Falcon-Packet-Type-OV, Falcon-Pull-Data, Falcon-Pull-Request, Falcon-Push-Data, Falcon-Resync, Falcon-Version-OV (9) | Google Falcon | planned |
 | GUE | GUE (1) | draft-ietf-intarea-gue | spec saved |
 | NATS | NATS (1) | NATS wire protocol | planned |
@@ -52,6 +52,14 @@ Three registration patterns cover all families:
    NATS on 4222, NETCONF on 830).
 3. **ethertype table** — EDSA (0xDADA) via `("ethertype")`.
 
+For UpperPDU-routed families there is a further split: **one sniffing
+Proto** when the payload is self-identifying (SRP — opcode at byte 0
+routes every message), or **one Proto per message** when it is not
+(SSP — a Command IU and a TMF IU are indistinguishable without
+context, so `lua/sas_ssp.lua` registers `ssp.command_iu`, `ssp.tmf_iu`,
+etc., and `UPPER_PDU_DISSECTORS` points each protocol at its own
+message Proto).
+
 ## Synthesized payload defaults
 
 The kernel structs these IR definitions are extracted from carry no
@@ -78,7 +86,10 @@ name claims.
 4. If the synthesized payload needs an opcode/type byte to dissect as
    the right variant, add an `UPPER_PDU_FIELD_DEFAULTS` entry.
 5. `validate --proto <each>` → Gold; run the gates; add the family row
-   above and a progress-doc entry.
+   above and a progress-doc entry. If the family's IR defs changed
+   (e.g. a kernel-extractor fix), regenerate its stub templates too
+   (`roundtrip --synthesize-fixtures`) — a template synthesized from a
+   stale layout no longer fits the def and measures passthrough.
 
 ## Honesty notes
 

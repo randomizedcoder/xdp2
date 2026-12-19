@@ -125,6 +125,13 @@ pub(super) const UPPER_PDU_FIELD_DEFAULTS: &[(&str, &str, u64)] = &[
     ("SRP_Rsp", "opcode", 0xc1),
     ("SRP_Login_Rej", "opcode", 0xc2),
     ("SRP_Cred_Rsp", "opcode", 0x42),
+    // SAS/SSP + ATA FIS — frame/type bytes per T10 SAS-3 / T13 Serial ATA
+    // (struct ssp_frame_hdr / sas_identify_frame / host_to_dev_fis /
+    // dev_to_host_fis, include/scsi/sas.h; lua/sas_ssp.lua, lua/ata_fis.lua)
+    ("SSP_Frame_Hdr", "frame_type", 0x06), // SSP COMMAND
+    ("SAS_Identify", "frame_type_dev_type", 0x10), // frame_type=1 (IDENTIFY)
+    ("ATA_H2D_FIS", "fis_type", 0x27),
+    ("ATA_D2H_FIS", "fis_type", 0x34),
 ];
 
 pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
@@ -252,14 +259,14 @@ pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("FC_CT_HDR", "fcct"),
     ("FC_NS_GID_FT", "fcct"),
     ("FC_NS_GPN_FT_Rsp", "fcct"),
-    ("SSP_Frame_Hdr", "sas"),
-    ("SSP_Command_IU", "sas"),
-    ("SSP_Response_IU", "sas"),
-    ("SSP_XFER_RDY", "sas"),
-    ("SSP_TMF_IU", "sas"),
-    ("ATA_H2D_FIS", "ata"),
-    ("ATA_D2H_FIS", "ata"),
-    ("SAS_Identify", "sas"),
+    ("SSP_Frame_Hdr", "ssp.frame_hdr"),
+    ("SSP_Command_IU", "ssp.command_iu"),
+    ("SSP_Response_IU", "ssp.response_iu"),
+    ("SSP_XFER_RDY", "ssp.xfer_rdy_iu"),
+    ("SSP_TMF_IU", "ssp.tmf_iu"),
+    ("ATA_H2D_FIS", "ata.h2d_fis"),
+    ("ATA_D2H_FIS", "ata.d2h_fis"),
+    ("SAS_Identify", "sas.identify"),
 ];
 
 /// One layer in the protocol stack being constructed.

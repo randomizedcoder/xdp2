@@ -22,9 +22,9 @@ family to validation Gold.
 | Family | Protocols | Spec | File / link | Dissector |
 |--------|-----------|------|-------------|-----------|
 | SRP | SRP_Login_Req/Rsp/Rej, SRP_Cmd, SRP_Rsp, SRP_TSK_Mgmt, SRP_I/T_Logout, SRP_Cred_Req/Rsp (10) | T10 SRP r16a | [srp.md](srp.md) | `lua/scsi_srp.lua` — done |
-| SSP | SSP_Frame_Hdr, SSP_Command_IU, SSP_TMF_IU, SSP_XFER_RDY, SSP_Response_IU (5) | T10 SAS-3 SSP | to write (kernel `include/scsi/sas.h`) | planned |
-| SAS | SAS_Identify (1) | T10 SAS-3 | to write (kernel `include/scsi/sas.h`) | planned |
-| ATA FIS | ATA_H2D_FIS, ATA_D2H_FIS (2) | T13 Serial ATA 3.x | to write (kernel libata) | planned |
+| SSP | SSP_Frame_Hdr, SSP_Command_IU, SSP_TMF_IU, SSP_XFER_RDY, SSP_Response_IU (5) | T10 SAS-3 SSP | [sas.md](sas.md) | `lua/sas_ssp.lua` — done |
+| SAS | SAS_Identify (1) | T10 SAS-3 | [sas.md](sas.md) | `lua/sas_ssp.lua` — done |
+| ATA FIS | ATA_H2D_FIS, ATA_D2H_FIS (2) | T13 Serial ATA 3.x | [sas.md](sas.md) | `lua/ata_fis.lua` — done |
 | Falcon | Falcon-Base-ACK, Falcon-Ext-ACK, Falcon-NACK, Falcon-Packet-Type-OV, Falcon-Pull-Data, Falcon-Pull-Request, Falcon-Push-Data, Falcon-Resync, Falcon-Version-OV (9) | Google Falcon | to link (github.com/google/falcon) | planned |
 | GUE | GUE (1) | draft-ietf-intarea-gue-06 | [draft-ietf-intarea-gue.txt](draft-ietf-intarea-gue.txt) | planned |
 | NATS | NATS (1) | NATS wire protocol | to vendor (Apache-2.0, nats-io/docs protocol.md) | planned |

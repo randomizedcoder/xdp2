@@ -2871,27 +2871,35 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
         // ── SAS (Serial Attached SCSI) SSP/SMP frames ──
         PN::new("SSP_Frame_Hdr", 24)
             .kernel("ssp_frame_hdr", "scsi/sas.h")
-            .xdp2_hdr("xdp2_ssp_frame_hdr", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_ssp_frame_hdr", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ssp.frame_hdr"),
         PN::new("SSP_Command_IU", 28)
             .kernel("ssp_command_iu", "scsi/sas.h")
-            .xdp2_hdr("xdp2_ssp_command_iu", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_ssp_command_iu", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ssp.command_iu"),
         PN::new("SSP_Response_IU", 24)
             .kernel("ssp_response_iu", "scsi/sas.h")
-            .xdp2_hdr("xdp2_ssp_response_iu", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_ssp_response_iu", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ssp.response_iu"),
         PN::new("SSP_XFER_RDY", 12)
             .kernel("xfer_rdy_iu", "scsi/sas.h")
-            .xdp2_hdr("xdp2_xfer_rdy_iu", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_xfer_rdy_iu", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ssp.xfer_rdy_iu"),
         PN::new("SSP_TMF_IU", 24)
             .kernel("ssp_tmf_iu", "scsi/sas.h")
-            .xdp2_hdr("xdp2_ssp_tmf_iu", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_ssp_tmf_iu", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ssp.tmf_iu"),
         PN::new("ATA_H2D_FIS", 20)
             .kernel("host_to_dev_fis", "scsi/sas.h")
-            .xdp2_hdr("xdp2_host_to_dev_fis", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_host_to_dev_fis", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ata.h2d_fis"),
         PN::new("ATA_D2H_FIS", 20)
             .kernel("dev_to_host_fis", "scsi/sas.h")
-            .xdp2_hdr("xdp2_dev_to_host_fis", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_dev_to_host_fis", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ata.d2h_fis"),
         PN::new("SAS_Identify", 32)
             .kernel("sas_identify_frame", "scsi/sas.h")
-            .xdp2_hdr("xdp2_sas_identify_frame", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_sas_identify_frame", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("sas.identify"),
     ]
 }
