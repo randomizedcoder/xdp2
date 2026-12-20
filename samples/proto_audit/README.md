@@ -4,7 +4,7 @@ Extracts protocol header definitions from sixteen independent sources, normalize
 them to a common intermediate representation indexed by wire bit offset, and
 compares to find layout disagreements, coverage gaps, and type differences.
 
-**567 curated protocols** across every network layer (networking, trading, storage, telecom, industrial), code generation in 3 languages + PCAP wire output, 332 per-protocol overlay patches each for etherparse and libpcap, 378 PCAP templates for round-trip validation, 517 unit tests.
+**567 curated protocols** across every network layer (networking, trading, storage, telecom, industrial), code generation in 3 languages + PCAP wire output, 332 per-protocol overlay patches each for etherparse and libpcap, 378 PCAP templates for round-trip validation, 564 unit tests.
 
 ## Highlights
 
@@ -22,7 +22,7 @@ compares to find layout disagreements, coverage gaps, and type differences.
 - Nix-reproducible builds with pinned external sources and cached report derivation
 - Cross-generator round-trip verification (generate code → re-extract → compare to IR)
 - Corpus cross-source parsing (same PCAP through tshark + Scapy, value-level comparison)
-- 517 unit tests, JSON output on every command
+- 564 unit tests, JSON output on every command
 
 ## Vision
 
@@ -49,11 +49,13 @@ nix run .#proto-audit -- stats                               # system-wide stati
 nix build .#proto-audit-report        && cat  result/matrix.txt        # full audit
 nix build .#proto-audit-c-check       && cat  result/logs/summary.txt  # all curated C headers compile
 nix build .#proto-audit-validate-all  && head result/validate_all.json # round-trip all curated protos
+nix build .#proto-audit-pcap-coverage && cat   result/pcap-coverage.txt # per-protocol pcap coverage + gap gate
+nix build .#proto-audit-pcap-roundtrip && head result/roundtrip.txt    # pcap round-trip gate (80% + ratchet + no-regressions)
 ```
 
 See [Nix Packaging](docs/nix-packaging.md) for the full flake output
-table and CI-gate usage of `proto-audit-c-check` and
-`proto-audit-validate-all`.
+table and CI-gate usage of `proto-audit-c-check`,
+`proto-audit-validate-all`, and the pcap round-trip gates.
 
 ## Sources
 
@@ -121,6 +123,13 @@ both tshark and Scapy, comparing parsed field values at the value level.
 | `crossgen --proto P [--target T]` | Cross-generator round-trip: generate → re-extract → compare (targets: `etherparse`, `c`, `scapy`, `pcap`, `all`) |
 | `corpus-parse --pcap F` | Parse PCAP through tshark + Scapy, compare field values across parsers |
 | `corpus` | PCAP corpus coverage inspection |
+| `pcap-coverage` | Per-protocol PCAP coverage manifest across templates/corpus/OMI/xtcp2 (pcap round-trip plan Phase 0) |
+| `framing [--proto P]` | Generated-vs-corpus framing comparison (validation approach #5): the layer chain of our generated packet vs the chains tshark saw in real corpus captures, tiered exact / corpus_outer / generated_outer / partial / diff / no_layer |
+| `roundtrip --pcap F` | PCAP → PacketIR → PCAP with byte-exact identity check; classic pcap (all magics) + pcapng (pcap round-trip plan Phase 1) |
+| `roundtrip --scan-templates` / `--corpus-sample N` | P1 (tshark PDML) dissection of every template / corpus sample with per-protocol field-value coverage report (pcap round-trip plan Phase 2) |
+| `crosscheck --pcap F` / `--gold-scan` | P2 (native IR parser) vs P1 (tshark) field-value agreement on a capture / over every Gold-tier protocol's template with a `--gate` threshold (pcap round-trip plan Phase 3) |
+| `roundtrip --pcap F --stage serialize` / `--proto all` | P2 parse → preserve-mode serializer → byte-exact comparison, per-protocol tiers (ByteExact / FieldExact / Fail / Passthrough; a byte-exact file whose parse never produced the protocol's own layer is Passthrough) with a `--gate` target, `--min-byte-exact` ratchet (roundtrip_baseline), pcap resolution template > OMI > xtcp2, and roundtrip_cache.json (pcap round-trip plan Phases 4–5) |
+| `roundtrip --synthesize-fixtures [--dry-run]` | Regenerate preamble-only exported_pdu stub templates as preamble + def-packed payload (plan §5.3): fits-aware def candidates, decode-as target semantics, Wireshark-format (unpadded TLV) preambles |
 | `quality` | Validation quality analysis |
 | `generate-libpcap-patches` | Generate libpcap overlay patches from corpus PDML data |
 | `generate-etherparse-patches` | Generate etherparse Rust overlay patches from corpus PDML data |
@@ -182,7 +191,7 @@ documents these granularity differences as findings rather than patching them.
 ```bash
 nix build .#proto-audit          # wrapped with all source paths
 nix build .#proto-audit-bin      # raw binary (no env var defaults)
-nix develop --command cargo test  # 517 unit tests
+nix develop --command cargo test  # 564 unit tests
 ```
 
 The Nix wrapper sets all `PROTO_AUDIT_*` variables automatically.
@@ -201,6 +210,9 @@ See [Nix Packaging](docs/nix-packaging.md) for flake outputs and source pinning.
 | [Adding a Source](docs/adding-a-source.md) | Step-by-step guide using etherparse as a worked example |
 | [Nix Packaging](docs/nix-packaging.md) | Build, source pinning, `applyPatches`, flake outputs |
 | [Round-Trip Validation](docs/validation.md) | IR → PCAP → tshark round-trip verification, validation tiers |
+| [Protocol Dissectors](docs/dissectors.md) | Lua dissectors + saved specs for protocols stock Wireshark cannot decode |
+| [PCAP Round-Trip Plan](docs/pcap-roundtrip-plan.md) | Plan: per-protocol pcap coverage + pcap → IR → pcap byte-exact round-trip |
+| [PCAP Round-Trip Progress](docs/pcap-roundtrip-progress.md) | Implementation tracker: phase checklists, gap burn-down, exceptions, history |
 | [Status](docs/status.md) | Iteration history, current metrics, known issues |
 | [Coverage](docs/proto-audit-coverage.md) | Per-protocol source coverage analysis |
 | [Roadmap](docs/roadmap.md) | Scaling plan, completed phases, next steps |
@@ -216,6 +228,8 @@ samples/proto_audit/
   src/
     main.rs, commands.rs   CLI entry point + subcommands
     ir.rs, comparator.rs   IR types + cross-source field matching
+    pcapfile.rs            PCAP/pcapng file I/O (all magic variants, identity re-emit)
+    packet_ir.rs           PacketIR: per-packet instance layer (values, raw layers, payload)
     name_mapping/          567-protocol canonical name table (16 sources)
     type_mapping/          TOML loading + per-source type inference (9 modules)
     report/                Text/JSON output (matrix, findings)

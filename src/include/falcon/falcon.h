@@ -219,9 +219,10 @@ struct falcon_version_switch_header {
 struct falcon_packet_type_switch_header {
 	__be32 rsvd1;
 #if defined(__BIG_ENDIAN_BITFIELD)
-	__u32 rsvd2: 1;
+	__u32 rsvd2: 24;
+	__u32 rsvd3: 3;
 	__u32 packet_type: 4;
-	__u32 rsvd3: 27;
+	__u32 rsvd4: 1;
 #elif defined(__LITTLE_ENDIAN_BITFIELD)
 	__u32 rsvd2: 25;
 	__u32 packet_type: 4;
@@ -341,7 +342,7 @@ struct falcon_base_ack_pkt {
 	__u32 rsvd7: 8;
 #if defined(__BIG_ENDIAN_BITFIELD)
 	__u32 rsvd8: 1;
-	__u32 rue_info: 21
+	__u32 rue_info: 21;
 	__u32 oo_wind_notify: 2;
 #else
 	__u32 rue_info1: 7;
@@ -371,7 +372,7 @@ static inline void falcon_base_ack_set_rue_info(void *vhdr, __u32 rue_info)
 	struct falcon_base_ack_pkt *bhdr = vhdr;
 
 #if defined(__BIG_ENDIAN_BITFIELD)
-	bhdr->rue_info = val;
+	bhdr->rue_info = rue_info;
 #else
 	bhdr->rue_info1 = rue_info >> 14;
 	bhdr->rue_info2 = (rue_info >> 6) & 0xff;
@@ -397,7 +398,7 @@ static inline void falcon_base_ack_set_rx_buffer_occ(
 	struct falcon_base_ack_pkt *bhdr = vhdr;
 
 #if defined(__BIG_ENDIAN_BITFIELD)
-	bhdr->rx_buffer_occ = val;
+	bhdr->rx_buffer_occ = rx_buffer_occ;
 #else
 	bhdr->rx_buffer_occ1 = rx_buffer_occ >> 1;
 	bhdr->rx_buffer_occ2 = rx_buffer_occ & 0x1;
@@ -422,7 +423,7 @@ static inline void falcon_base_ack_set_ecn_rx_pkt_cnt(
 	struct falcon_base_ack_pkt *bhdr = vhdr;
 
 #if defined(__BIG_ENDIAN_BITFIELD)
-	bhdr->ecn_rx_pkt_cnt = val;
+	bhdr->ecn_rx_pkt_cnt = ecn_rx_pkt_cnt;
 #else
 	bhdr->ecn_rx_pkt_cnt1 = ecn_rx_pkt_cnt >> 7;
 	bhdr->ecn_rx_pkt_cnt2 = ecn_rx_pkt_cnt & 0x7f;
@@ -532,7 +533,7 @@ static inline void falcon_nack_set_rue_info(void *vhdr, __u32 rue_info)
 	struct falcon_nack_pkt *nack = vhdr;
 
 #if defined(__BIG_ENDIAN_BITFIELD)
-	nack->rue_info = val;
+	nack->rue_info = rue_info;
 #else
 	nack->rue_info1 = rue_info >> 14;
 	nack->rue_info2 = (rue_info >> 6) & 0xff;
@@ -558,7 +559,7 @@ static inline void falcon_nack_set_rx_buffer_occ(
 	struct falcon_nack_pkt *nack = vhdr;
 
 #if defined(__BIG_ENDIAN_BITFIELD)
-	nack->rx_buffer_occ = val;
+	nack->rx_buffer_occ = rx_buffer_occ;
 #else
 	nack->rx_buffer_occ1 = rx_buffer_occ >> 1;
 	nack->rx_buffer_occ2 = rx_buffer_occ & 0x1;
@@ -583,7 +584,7 @@ static inline void falcon_nack_set_ecn_rx_pkt_cnt(
 	struct falcon_nack_pkt *nack = vhdr;
 
 #if defined(__BIG_ENDIAN_BITFIELD)
-	nack->ecn_rx_pkt_cnt = val;
+	nack->ecn_rx_pkt_cnt = ecn_rx_pkt_cnt;
 #else
 	nack->ecn_rx_pkt_cnt1 = ecn_rx_pkt_cnt >> 7;
 	nack->ecn_rx_pkt_cnt2 = ecn_rx_pkt_cnt & 0x7f;

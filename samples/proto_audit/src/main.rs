@@ -12,6 +12,9 @@ mod generator;
 mod ir;
 mod name_mapping;
 mod netlink;
+mod packet_ir;
+pub mod packet_parser;
+mod pcapfile;
 mod report;
 mod type_mapping;
 
@@ -189,5 +192,90 @@ fn main() -> Result<()> {
             paths,
             json,
         } => cmd_validate_netlink(&proto, keep_lua, json, &paths),
+        Commands::PcapCoverage {
+            output,
+            report,
+            fail_on_missing,
+            max_missing,
+            paths,
+            json,
+        } => cmd_pcap_coverage(
+            output.as_deref(),
+            report.as_deref(),
+            fail_on_missing,
+            max_missing,
+            json,
+            &paths,
+        ),
+        Commands::Framing {
+            proto,
+            tier,
+            max_labels,
+            jobs,
+            output,
+            json,
+            paths,
+        } => cmd_framing(
+            proto.as_deref(),
+            &tier,
+            max_labels,
+            jobs,
+            output.as_deref(),
+            json,
+            &paths,
+        ),
+        Commands::Roundtrip {
+            stage,
+            proto,
+            synthesize_fixtures,
+            output,
+            dry_run,
+            tier,
+            gate,
+            min_byte_exact,
+            update_cache,
+            no_regressions,
+            write,
+            scan_templates,
+            corpus_sample,
+            report,
+            json,
+            paths,
+        } => cmd_roundtrip(
+            paths.pcap.as_deref(),
+            &stage,
+            proto.as_deref(),
+            synthesize_fixtures,
+            &output,
+            dry_run,
+            &tier,
+            gate,
+            min_byte_exact,
+            update_cache,
+            no_regressions,
+            write.as_deref(),
+            json,
+            scan_templates,
+            corpus_sample.unwrap_or(0),
+            report.as_deref(),
+            &paths,
+        ),
+
+        Commands::Crosscheck {
+            protocol,
+            gold_scan,
+            gate,
+            report,
+            json,
+            paths,
+        } => cmd_crosscheck(
+            paths.pcap.as_deref(),
+            protocol.as_deref(),
+            gold_scan,
+            gate,
+            report.as_deref(),
+            json,
+            &paths,
+        ),
     }
 }

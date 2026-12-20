@@ -9,7 +9,7 @@ use crate::{
 
 /// Try to extract a protocol from a single source. Returns None on failure
 /// (missing path, protocol not found) rather than hard error.
-pub(super) fn try_extract(
+pub(crate) fn try_extract(
     source: &str,
     proto: &str,
     paths: &SourcePaths,
@@ -457,7 +457,7 @@ pub(super) fn try_discovered_route(
 
 /// Build a rich IR ProtocolDef by extracting from available sources and merging.
 /// Prefers kernel fields (most accurate struct layout), supplemented by scapy defaults.
-pub(super) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::ProtocolDef> {
+pub(crate) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::ProtocolDef> {
     // Try each source in priority order
     let source_priority = ["kernel", "xdp2_headers", "ue_spec", "xtcp2", "omi", "scapy", "tshark", "etherparse"];
     let mut best: Option<ir::ProtocolDef> = None;
@@ -508,6 +508,76 @@ pub(super) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::Prot
     }
 
     Ok(def)
+}
+
+/// All source defs for a protocol, ranked: most fields first, ties broken by
+/// source priority (kernel > xdp2_headers > …). Includes embedded and 0-field
+/// fallbacks last — even a field-less def gives the native parser (P2) a
+/// layer to anchor on (plan §3.2: exported_pdu targets with no def fields).
+///
+/// A def whose every field carries a FOREIGN dissector prefix describes
+/// another protocol's tree (tshark's SNAP def repeats the LLC subtree:
+/// llc.dsap/llc.ssap/llc.oui/llc.type). Such hybrids are demoted in the
+/// candidate ranking and never qualify as opcode overlays — the tshark
+/// SNAP def "restates" LLC's dsap because it IS the LLC def.
+pub(crate) fn all_fields_foreign(d: &ir::ProtocolDef) -> bool {
+    !d.fields.is_empty()
+        && d.fields.iter().all(|f| {
+            f.name
+                .split_once('.')
+                .is_some_and(|(p, _)| {
+                    crate::generator::route_key(p) != crate::generator::route_key(&d.name)
+                })
+        })
+}
+
+/// The native parser tries candidates in order until one's minimum header
+/// fits the available bytes: etherparse's FC header (13 fields, min 28) is
+/// richer than kernel's (12 fields, min 24), but a real FC frame is 24 bytes
+/// — the fits-aware walk picks the def that matches the wire.
+pub(crate) fn build_rich_ir_candidates(proto: &str, paths: &SourcePaths) -> Vec<ir::ProtocolDef> {
+    let source_priority = [
+        "kernel", "xdp2_headers", "ue_spec", "xtcp2", "omi", "scapy", "tshark", "etherparse",
+    ];
+    let mut cands: Vec<(usize, ir::ProtocolDef)> = Vec::new();
+    for (i, source) in source_priority.iter().enumerate() {
+        if let Some(def) = try_extract(source, proto, paths) {
+            cands.push((i, def));
+        }
+    }
+    // Embedded defs only when no source produced fields (same rule as
+    // build_rich_ir, so the candidate order never contradicts it)
+    if !cands.iter().any(|(_, d)| !d.fields.is_empty()) {
+        if let Some(mut edef) = crate::generator::pcap::embedded_proto(proto) {
+            if !edef.fields.is_empty() {
+                edef.generation_source = Some("embedded".to_string());
+                cands.push((source_priority.len(), edef));
+            }
+        }
+    }
+    // Name-mapping fallback last (0 fields, but its minimum header still
+    // anchors a layer — same rule build_rich_ir applies)
+    if let Some(names) = name_mapping::find_by_canonical(proto) {
+        let mut def = ir::ProtocolDef::new(names.canonical, names.min_header_bytes * 8);
+        if names.variable_length {
+            def = def.with_variable_length();
+        }
+        cands.push((source_priority.len() + 1, def));
+    }
+    cands.sort_by(|a, b| {
+        // Demote foreign-tree hybrids below own-named defs (the predicate is
+        // shared with the overlay check — see all_fields_foreign).
+        crate::commands::all_fields_foreign(&a.1)
+            .cmp(&crate::commands::all_fields_foreign(&b.1))
+            .then_with(|| b.1.fields.len().cmp(&a.1.fields.len()))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    cands.into_iter().map(|(_, mut d)| {
+        if let Some(names) = name_mapping::find_by_canonical(proto) {
+            inject_standards_metadata(&mut d, &names);
+        }
+        d
+    }).collect()
 }
 
 /// Build a rich IR for a discovered (non-curated) protocol.
@@ -1219,7 +1289,7 @@ pub(super) fn load_validation_cache() -> std::collections::BTreeMap<String, disc
         .collect()
 }
 
-pub(super) fn chrono_timestamp() -> String {
+pub(crate) fn chrono_timestamp() -> String {
     use std::time::SystemTime;
     let dur = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)

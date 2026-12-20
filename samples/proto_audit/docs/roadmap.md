@@ -125,6 +125,35 @@ with XDP2 as the primary beneficiary.
 
 ## Next Steps
 
+### Done: PCAP Round-Trip Validation (Phase 5/6 of the [round-trip plan](pcap-roundtrip-plan.md))
+
+Corpus round-trip, per-source pcap parse, and multi-parse validation
+approaches ([validation.md](validation.md) #5–#8) are implemented: 403
+protocols measured, 338 ByteExact locally (345 under the Nix gate), 80%
+share gate + count ratchet + per-protocol no-regression gate wired into
+`nix build .#proto-audit-pcap-roundtrip`, and approach #5 (generated-vs-
+corpus framing comparison via `proto-audit framing`) measures structural
+validity against real captures (246 protocols with corpus captures, 196
+exact). The remaining passthrough set is
+dominated by hard blockers (arbitrary-port trading protocols, DLT-187 HCI,
+netlink-attr layers, RoCEv2-routed UET/Falcon).
+
+### Done: Dissector framework for the no-stock-dissector backlog — 460/460
+
+39 of the 460 curated protocols had no stock Wireshark 4.6 dissector
+(verified against the wireshark source tree), so validate-all could
+never reach Gold for them. All 39 are now covered by our own Lua
+dissectors — loaded into every tshark invocation via
+`PROTO_AUDIT_LUA_DIR` — with the specification texts saved under
+`specs/`. The SRP (10), SSP/SAS/ATA (8), port-table trio
+GUE/NATS/NETCONF (3), Falcon (9), DSA/EDSA (2), the application family
+Phonet, AIS, ACME, EST, RMON (5), and the final pair HTTP3 (namespaced
+`http3.frames` — a same-name Lua Proto collides with the stock
+dissector) and OPC_DA (license-blocked spec, modeled as the C706 §12.5.1
+DCE RPC bind preamble) are all done; see
+[Protocol Dissectors](dissectors.md) and `specs/INDEX.md`.
+validate-all now reports 460 pass / 0 fail / 0 error.
+
 ### Near-Term: Continue Gold Promotion (112 → 150+)
 
 112 protocols are Gold-validated. The main blockers for the remaining ~90 routable protocols:

@@ -9,10 +9,12 @@
 
 use anyhow::{Context, Result};
 use roxmltree::Document;
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 
 use crate::ir::{Endian, FieldDef, FieldType, ProtocolDef, SourceInfo};
+use crate::name_mapping;
 use crate::type_mapping::{self, TsharkMappings};
 
 /// A field extracted from PDML XML.
@@ -30,6 +32,8 @@ pub struct PdmlField {
     pub value: String,
     /// Display value
     pub show: String,
+    /// tshark hide="yes" (generated fields like reassembly markers)
+    pub hide: bool,
 }
 
 /// A protocol extracted from PDML XML.
@@ -45,6 +49,148 @@ pub struct PdmlProtocol {
     pub pos: u32,
     /// Size in bytes
     pub size: u32,
+}
+
+/// A field in the PDML tree, keeping nesting and every value attribute.
+///
+/// This is the value-preserving view used by [`pdml_to_packet_ir`] (pcap
+/// round-trip plan Phase 2): PDML `value` carries the masked sub-field
+/// extraction, `unmaskedvalue` the raw wire bytes it was extracted from.
+#[derive(Debug, Clone, Default)]
+pub struct PdmlFieldNode {
+    /// tshark filter name (e.g., "ip.version")
+    pub name: String,
+    /// Human-readable name
+    pub show_name: String,
+    /// Byte position in packet
+    pub pos: u32,
+    /// Size in bytes
+    pub size: u32,
+    /// tshark `value` attribute (masked extraction for sub-byte fields)
+    pub value: String,
+    /// tshark `unmaskedvalue` attribute (raw wire bytes for masked fields)
+    pub unmasked_value: String,
+    /// tshark `show` display value
+    pub show: String,
+    /// tshark `hide="yes"` (fields hidden in the UI; still real values)
+    pub hide: bool,
+    /// Nested sub-fields
+    pub children: Vec<PdmlFieldNode>,
+}
+
+/// A protocol layer in the PDML tree (nested sub-protos kept as children).
+#[derive(Debug, Clone, Default)]
+pub struct PdmlProtoNode {
+    /// tshark dissector name (e.g., "ip")
+    pub name: String,
+    /// Human-readable name
+    pub show_name: String,
+    /// Byte position in packet
+    pub pos: u32,
+    /// Size in bytes
+    pub size: u32,
+    /// Direct fields of this layer
+    pub fields: Vec<PdmlFieldNode>,
+    /// Nested sub-protos (e.g. IPv6 extension headers inside `<proto ipv6>`)
+    pub children: Vec<PdmlProtoNode>,
+}
+
+fn xml_attr(node: &roxmltree::Node, name: &str) -> String {
+    node.attribute(name).unwrap_or("").to_string()
+}
+
+fn xml_attr_u32(node: &roxmltree::Node, name: &str) -> u32 {
+    node.attribute(name).and_then(|s| s.parse().ok()).unwrap_or(0)
+}
+
+fn parse_field_node(field_node: &roxmltree::Node) -> PdmlFieldNode {
+    let mut children = Vec::new();
+    for child in field_node.children().filter(|n| n.has_tag_name("field")) {
+        children.push(parse_field_node(&child));
+    }
+    PdmlFieldNode {
+        name: xml_attr(field_node, "name"),
+        show_name: xml_attr(field_node, "showname"),
+        pos: xml_attr_u32(field_node, "pos"),
+        size: xml_attr_u32(field_node, "size"),
+        value: xml_attr(field_node, "value"),
+        unmasked_value: xml_attr(field_node, "unmaskedvalue"),
+        show: xml_attr(field_node, "show"),
+        hide: field_node.attribute("hide") == Some("yes"),
+        children,
+    }
+}
+
+fn parse_proto_node(proto_node: &roxmltree::Node) -> PdmlProtoNode {
+    let mut fields = Vec::new();
+    let mut children = Vec::new();
+    for child in proto_node.children() {
+        if child.has_tag_name("field") {
+            fields.push(parse_field_node(&child));
+        } else if child.has_tag_name("proto") {
+            children.push(parse_proto_node(&child));
+        }
+    }
+    PdmlProtoNode {
+        name: xml_attr(proto_node, "name"),
+        show_name: xml_attr(proto_node, "showname"),
+        pos: xml_attr_u32(proto_node, "pos"),
+        size: xml_attr_u32(proto_node, "size"),
+        fields,
+        children,
+    }
+}
+
+/// Parse PDML XML into the value-preserving tree (one entry per packet).
+///
+/// Unlike [`parse_pdml`] (which flattens to leaf fields for schema
+/// extraction), this keeps field nesting, `unmaskedvalue`, `hide`, and
+/// nested protos so [`pdml_to_packet_ir`] can carry every wire value into
+/// the PacketIR instance layer.
+pub fn parse_pdml_tree(xml: &str) -> Result<Vec<Vec<PdmlProtoNode>>> {
+    let doc = Document::parse(xml).context("parsing PDML XML")?;
+    let mut packets = Vec::new();
+    for packet_node in doc
+        .root()
+        .children()
+        .filter(|n| n.is_element())
+        .flat_map(|n| n.children())
+        .filter(|n| n.has_tag_name("packet"))
+    {
+        let mut protos = Vec::new();
+        for proto_node in packet_node.children().filter(|n| n.has_tag_name("proto")) {
+            protos.push(parse_proto_node(&proto_node));
+        }
+        packets.push(protos);
+    }
+    Ok(packets)
+}
+
+/// `-X lua_script:` argument values for every `.lua` file in
+/// `PROTO_AUDIT_LUA_DIR` (sorted by path, so the load order is stable).
+///
+/// Empty when the env var is unset or the directory does not exist (e.g.
+/// cargo-test environments without the nix wrapper).
+pub(crate) fn lua_script_args() -> Vec<String> {
+    let dir = match std::env::var("PROTO_AUDIT_LUA_DIR") {
+        Ok(d) if !d.is_empty() => d,
+        _ => return Vec::new(),
+    };
+    let mut paths: Vec<std::path::PathBuf> = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.is_file()
+                    && p.extension().map(|x| x == "lua").unwrap_or(false)
+            })
+            .collect(),
+        Err(_) => return Vec::new(),
+    };
+    paths.sort();
+    paths
+        .into_iter()
+        .map(|p| format!("lua_script:{}", p.display()))
+        .collect()
 }
 
 /// Run tshark and capture PDML output for a pcap file.
@@ -63,7 +209,15 @@ pub fn run_tshark(
 /// Run tshark with optional decode-as hints.
 ///
 /// `decode_as` entries are tshark `-d` arguments, e.g. `"udp.port==5004,rtp"`.
-/// Multiple hints are passed as separate `-d` flags.
+/// Multiple hints are passed as separate `-d` flags. Entries prefixed with
+/// `o:` are passed as `-o` preference overrides instead — needed for
+/// dissectors that only register on heuristic tables gated behind
+/// preferences (STT on `ip.try_heuristic_first`, TCAP on `tcap.ssn`).
+///
+/// Protocol dissectors under `PROTO_AUDIT_LUA_DIR` (one `.lua` per wire
+/// format) are loaded as `-X lua_script:` arguments — covering protocols
+/// stock Wireshark has no dissector for (SRP, Falcon, SSP, ...). See
+/// `lua/` and `specs/` in the crate root.
 pub fn run_tshark_with_hints(
     pcap_path: &Path,
     tshark_bin: &str,
@@ -71,6 +225,9 @@ pub fn run_tshark_with_hints(
     decode_as: &[&str],
 ) -> Result<String> {
     let mut cmd = Command::new(tshark_bin);
+    for arg in lua_script_args() {
+        cmd.args(["-X", &arg]);
+    }
     cmd.args([
         "-r",
         &pcap_path.to_string_lossy(),
@@ -80,7 +237,11 @@ pub fn run_tshark_with_hints(
         &count.to_string(),
     ]);
     for hint in decode_as {
-        cmd.args(["-d", hint]);
+        if let Some(pref) = hint.strip_prefix("o:") {
+            cmd.args(["-o", pref]);
+        } else {
+            cmd.args(["-d", hint]);
+        }
     }
     let output = cmd
         .output()
@@ -150,8 +311,11 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         // STT uses heuristic dissector, not port-based decode-as
         // NVGRE is GRE with Key bit — tshark dissects as "gre", no separate dissector
         "NVGRE" => vec!["ip.proto==47,gre"],
-        // GUE has no tshark dissector — tshark sees the UDP payload as data
-        "GUE" => vec!["udp.port==6080,data"],
+        // GUE: lua/gue.lua registers on udp.port 6080 — a decode-as hint
+        // here would OVERRIDE that registration (decode-as replaces the
+        // port-table dissector), so the port table owns the dissection
+        // (same pattern as NATS/NETCONF, which carry no hints either).
+        "GUE" => vec![],
         "OWAMP" => vec!["udp.port==861,owamp.test"],
         "MPLS_Echo" => vec!["udp.port==3503,mpls-echo"],
         "CAPWAP" => vec!["udp.port==5247,capwap"],
@@ -163,6 +327,11 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         "TACACS" => vec!["tcp.port==49,tacplus"],
         "ZeroMQ" => vec!["tcp.port==5555,zmtp"],
         "NVMe" => vec!["tcp.port==4420,nvme-tcp"],
+        // NVMe/TCP family (inc-4 follow-up): every child PDU rides TCP 4420 —
+        // without the hint tshark dissects the stream as plain data and
+        // the child's PDU tree never appears
+        "NVMe_TCP" | "NVMe_TCP_ICReq" | "NVMe_TCP_ICResp" | "NVMe_TCP_R2T"
+        | "NVMe_TCP_Data" | "NVMe_TCP_Rsp" => vec!["tcp.port==4420,nvme-tcp"],
         "DNP3" => vec!["tcp.port==20000,dnp3"],
         "AMQP" => vec!["tcp.port==5672,amqp"],
         "ENIP" => vec!["tcp.port==44818,enip"],
@@ -170,6 +339,15 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         "SMTP" => vec!["tcp.port==25,smtp"],
         "Telnet" => vec!["tcp.port==23,telnet"],
         "NFS" => vec!["tcp.port==2049,rpc"],
+        // iSCSI family: port 3260 is registered by default, but the children
+        // need the hint's dissector name in the PDML-lookup fallback chain
+        // (their layers appear as "iscsi", and the name table has no entry for
+        // the child names)
+        "iSCSI" | "iSCSI_SCSI_Cmd" | "iSCSI_SCSI_Rsp" | "iSCSI_TMF" | "iSCSI_TMF_Rsp"
+        | "iSCSI_Data_Out" | "iSCSI_Data_In" | "iSCSI_R2T" | "iSCSI_NOP_Out" | "iSCSI_NOP_In"
+        | "iSCSI_Login_Req" | "iSCSI_Login_Rsp" | "iSCSI_Text" | "iSCSI_Text_Rsp"
+        | "iSCSI_Logout" | "iSCSI_Logout_Rsp" | "iSCSI_Async" | "iSCSI_Reject"
+            => vec!["tcp.port==3260,iscsi"],
         "CIP" => vec!["tcp.port==44818,enip"],
         "VXLAN_GBP" => vec!["udp.port==4789,vxlan"],
         "sFlow" => vec!["udp.port==6343,sflow"],
@@ -194,11 +372,12 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         "gRPC" => vec!["tcp.port==50051,http2"],
         "gNMI" => vec!["tcp.port==9339,http2"],
         "gNOI" => vec!["tcp.port==9340,http2"],
-        // Q.931 / H.225 and S7 both ride TPKT (RFC 1006) directly on TCP; the
-        // "q931"/"cotp" dissectors are not valid decode-as targets for tcp.port
-        // (a bad hint hard-errors the whole validate), so route via tpkt.
-        "H323" => vec!["tcp.port==1720,tpkt"],
+        // H.323: q931 rides TPKT via a TCP heuristic (HEURISTIC_ENABLE) —
+        // any decode-as on tcp.port PREEMPTS the heuristic, so no hint at all
+        "H323" => vec![],
         "IEC_104" => vec!["tcp.port==2404,iec60870_104"],
+        // S7COMM: port 102 dissects natively (tpkt→cotp→s7comm heuristics);
+        // cotp/q931 are not registered on tcp.port, which makes tshark error out
         "S7COMM" => vec!["tcp.port==102,tpkt"],
         "RTP_H264" | "RTP_H265" | "RTP_MPEG" | "RTP_OPUS" => vec!["udp.port==5004,rtp"],
         "RTCP_SR" | "RTCP_RR" => vec!["udp.port==5005,rtcp"],
@@ -207,6 +386,42 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
         "MSDP_SA" => vec!["tcp.port==639,msdp"],
         "NTS" => vec!["udp.port==123,ntp"],
         "LMP" => vec!["udp.port==701,lmp"],
+        // BSSGP: GPRS-NS wraps BSSGP over UDP 23000 (NS_UNITDATA PDU 0x00)
+        "BSSGP" => vec!["udp.port==23000,gprs-ns"],
+        // GTP' (GTP Prime): filter name is gtpprime (no underscore)
+        "GTP_Prime" => vec!["udp.port==3386,gtpprime"],
+        // DTLS 1.3 uses the DTLS 1.2 legacy record version 0xFEFD
+        "DTLS_13" => vec!["udp.port==4433,dtls"],
+        // H.245 over TPKT (RFC 2458) — port 1503 not registered by default
+        "H245" => vec!["tcp.port==1503,h245"],
+        // Matter over UDP 5540 is decode-as only
+        "Matter" => vec!["udp.port==5540,matter"],
+        // T.38 IFP over UDP 4000 (matches the STACK route) — decode-as only
+        "T38" => vec!["udp.port==4000,t38"],
+        // Thread: OpenThread sniffer format (channel byte + 802.15.4 frame)
+        "Thread" => vec!["udp.port==61631,openthread"],
+        // STT registers only as an "ip" heuristic (stt_ip); the IP dissector
+        // tries heuristics first only with this preference, otherwise the
+        // fixed proto=6 table hands the payload to TCP unconditionally.
+        // The o: prefix routes this through tshark's -o (preference) flag.
+        "STT" => vec!["o:ip.try_heuristic_first:TRUE"],
+        // TCAP registers on sccp.ssn via the tcap.ssn preference range, which
+        // defaults to empty — opt SSN 146 (national TCAP) in.
+        "TCAP" => vec!["o:tcap.ssn:146"],
+        // XCP-on-UDP has no fixed port: the XCP_Mapping_UDP_TCP UAT maps
+        // ports (uat: entries reach UATs by their filename)
+        "XCP" => vec![
+            "o:uat:XCP_Mapping_UDP_TCP:\"ANY\",\"\",\"UDP\",\"5555\",\"0\"",
+        ],
+        // WebSocket frames after the HTTP upgrade — decode-as the port
+        "WebSocket" => vec!["tcp.port==80,websocket"],
+        // CAN children ride the can.subdissector table (SocketCAN DLT 227)
+        "CAN_J1939" => vec!["can.subdissector,j1939"],
+        "CAN_OBD2" => vec!["can.subdissector,iso15765", "iso15765.subdissector,obd-ii"],
+        "CAN_TP" => vec!["can.subdissector,iso15765"],
+        "UDS" => vec!["can.subdissector,iso15765", "iso15765.subdissector,uds"],
+        // NFSv4: record-marking + ONC-RPC call (COMPOUND proc 1)
+        "NFSv4" => vec!["tcp.port==2049,rpc"],
         _ => vec![],
     }
 }
@@ -230,47 +445,92 @@ pub fn decode_as_hints(proto: &str) -> Vec<&'static str> {
 ///
 /// When adding entries, verify with: `tshark -r <pcap> -T pdml | grep 'proto name'`
 pub fn pdml_name_alias(proto: &str) -> Option<&'static str> {
-    match proto {
+    // Dialect-insensitive keys: the name table (e.g. "SRV6") and the alias
+    // arms (e.g. "SRv6") use different spellings of the same protocol, so
+    // match on the separator/case-normalized form. Keys in the arms below
+    // are normalized (uppercase, no separators).
+    match proto.to_uppercase().replace(['-', '_', ' '], "").as_str() {
         // Ethertype-based protocols where tshark layer name differs
         "AVTP" => Some("ieee1722"),
-        "EtherCAT" => Some("ecatf"),
+        "ETHERCAT" => Some("ecatf"),
         "PROFINET" => Some("pn_dcp"),
-        "FCoE" => Some("fcoe"),
-        "MACsec" => Some("macsec"),
+        "FCOE" => Some("fcoe"),
+        "MACSEC" => Some("macsec"),
         "WOL" => Some("wol"),
-        "GVRP" => Some("gvrp"),
+        // FC family: fcels/fcct/fcp all require the fc frame context, so
+        // their layers only appear in FC-rooted (DLT 224) captures
+        "FCELSFLOGI" | "FCELSLOGO" | "FCELSPRLI" | "FCELSADISC" | "FCELSRSCN"
+        | "FCELSSCR" | "FCELSLSACC" | "FCELSLSRJT" => Some("fcels"),
+        "FCCTHDR" | "FCNSGIDFT" | "FCNSGPNFTRSP" => Some("fcct"),
+        "FCPCMND" | "FCPTXRDY" | "FCPRSP" | "FCPRSPEXT" | "FCPSRR" => Some("fcp"),
+        // GRE_WCCPv2 = GRE with the WCCP redirection option — the layer is gre
+        "GREWCCPV2" => Some("gre"),
+        // GVRP moved into the MRP dissector (layer "mrp-mvrp") in modern tshark
+        "GVRP" => Some("mrp-mvrp"),
+        // tshark renamed mip6 → mipv6
+        "IPV6MOBILEIP" => Some("mipv6"),
+        "MPLSPWETH" => Some("mpls"),
+        // EAP methods (TLS/TTLS/PEAP/AKA/SIM) appear as fields under the eap
+        // proto layer, not as separate protos
+        "EAPTLS" | "EAPTTLS" | "EAPPEAP" | "EAPAKA" | "EAPSIM" => Some("eap"),
+        // Zigbee children: NWK/APS/ZCL/ZDP are separate PDML protos inside
+        // a valid 802.15.4 (FCS-correct) frame
+        "ZIGBEENWK" => Some("zbee_nwk"),
+        "ZIGBEEAPS" => Some("zbee_aps"),
+        "ZIGBEEZCL" => Some("zbee_zcl"),
+        "ZIGBEEZDP" => Some("zbee_zdp"),
+        // CNP rides RoCEv2 — the layer is infiniband
+        "CNP" => Some("infiniband"),
+        // S7COMM: tshark dissects port 102 as tpkt/cotp/s7comm natively
+        "S7COMM" => Some("s7comm"),
         "MSTP" => Some("stp"),
         // IP-proto based
-        "L2TPv3" => Some("l2tp"),
-        "IPv6_HopByHop" => Some("ipv6.hopopts"),
-        "IPv6_MobileIP" => Some("mip6"),
+        "L2TPV3" => Some("l2tp"),
+        "IPV6HOPBYHOP" => Some("ipv6.hopopts"),
+        "IPV6MOBILEIP" => Some("mip6"),
         "ERSPAN" => Some("erspan"),
         // Bluetooth sub-protocols
         "L2CAP" => Some("btl2cap"),
-        "BT_ATT" => Some("btatt"),
-        "BT_SMP" => Some("btsmp"),
-        "HCI_CMD" => Some("bthci_cmd"),
-        "HCI_SCO" => Some("bthci_sco"),
-        "HCI_Event" => Some("bthci_evt"),
-        "HCI_ISO" => Some("bthci_iso"),
+        "BTATT" => Some("btatt"),
+        "BTSMP" => Some("btsmp"),
+        "HCICMD" => Some("bthci_cmd"),
+        "HCISCO" => Some("bthci_sco"),
+        "HCIEVENT" => Some("bthci_evt"),
+        "HCIISO" => Some("bthci_iso"),
         "LMP" => Some("lmp"),
         // PPP sub-protocols
-        "PPP_LCP" => Some("lcp"),
-        "PPP_IPCP" => Some("ipcp"),
-        "PPP_IPv6CP" => Some("ipv6cp"),
-        "PPP_CCP" => Some("ccp"),
-        "PPP_CHAP" => Some("chap"),
+        "PPPLCP" => Some("lcp"),
+        "PPPIPCP" => Some("ipcp"),
+        "PPPIPV6CP" => Some("ipv6cp"),
+        "PPPCCP" => Some("ccp"),
+        "PPPCHAP" => Some("chap"),
         // CAN sub-protocols
-        "CAN_J1939" => Some("j1939"),
-        "CAN_OBD2" => Some("obd-ii"),
-        "CAN_TP" => Some("iso15765"),
+        "CANJ1939" => Some("j1939"),
+        "CANOBD2" => Some("obd-ii"),
+        "CANTP" => Some("iso15765"),
+        // Thread: the OpenThread sniffer dissector (channel + 802.15.4)
+        "THREAD" => Some("openthread"),
+        // PWE3: the PW Ethernet control word layer inside MPLS
+        "PWE3" => Some("pwethcw"),
+        // PFC rides MAC Control (ethertype 0x8808, opcode 0x0101)
+        "PFC" => Some("macc"),
+        // IEEE 802.11 management frames add the dotted wlan.mgt layer
+        "IEEE80211BEACON" => Some("wlan.mgt"),
+        // FINGER over TCP 79
+        "FINGER" => Some("finger"),
+        // NLAttr rides the netlink layer (DLT 253 netlink-route family)
+        "NLATTR" => Some("netlink"),
+        // iSER over RoCEv2: the transport layer is infiniband
+        "ISER" => Some("infiniband"),
+        // ATM RFC1483 (DLT 100) dissects as the llc layer
+        "ATM" => Some("llc"),
         // InfiniBand sub-protocols
-        "IB_LRH" | "IB_GRH" | "IB_BTH" | "IB_DETH" | "IB_RETH"
-        | "IB_AETH" | "IB_RDETH" | "IB_AtomicETH" | "IB_ImmDt"
-        | "IB_MAD" => Some("infiniband"),
+        "IBLRH" | "IBGRH" | "IBBTH" | "IBDETH" | "IBRETH"
+        | "IBAETH" | "IBRDETH" | "IBATOMICETH" | "IBIMMDT"
+        | "IBMAD" => Some("infiniband"),
         // sFlow / VXLAN_GBP use decode_as_hints (real hints), but also need alias
-        "VXLAN_GBP" => Some("vxlan"),
-        "sFlow" => Some("sflow"),
+        "VXLANGBP" => Some("vxlan"),
+        "SFLOW" => Some("sflow"),
         "SOCKS" => Some("socks"),
         "IRC" => Some("irc"),
         "TACACS" => Some("tacplus"),
@@ -281,74 +541,77 @@ pub fn pdml_name_alias(proto: &str) -> Option<&'static str> {
         "TWAMP" => Some("twamp.test"),
         "OWAMP" => Some("owamp.test"),
         // MPLS Echo: tshark dissector name
-        "MPLS_Echo" => Some("mpls-echo"),
+        "MPLSECHO" => Some("mpls-echo"),
         // More PDML name aliases for Bronze protocols
         "MRP" => Some("pn_mrp"),
         "RTMP" => Some("rtmpt"),
-        "EtherType_TSN" => Some("rtag"),
-        "PROFINET_DCP" => Some("pn_rt"),
+        "ETHERTYPETSN" => Some("rtag"),
+        "PROFINETDCP" => Some("pn_rt"),
         "MARKER" => Some("marker"),
         "POP3" => Some("pop"),
         "CFLOW" => Some("cflow"),
-        "SFLOW_V5" => Some("sflow"),
-        "MongoDB" => Some("mongo"),
-        "Cassandra" => Some("cql"),
-        "PostgreSQL" => Some("pgsql"),
-        "FCoE_Init" => Some("fcoe"),
-        "IEC_104" => Some("iec60870_104"),
-        "DoT" => Some("tls"),
-        "RADIUS_ACCT" => Some("radius"),
-        "RADIUS_COA" => Some("radius"),
-        "ESP_NULL" => Some("esp"),
-        "MPLS_TP" => Some("mpls"),
-        "L2TP_AVP" => Some("l2tp"),
-        "SNMPv3" => Some("snmp"),
-        "MGCP_NCS" => Some("mgcp"),
-        "LLDP_CDP" => Some("cdp"),
-        "PTP_V1" => Some("ptp"),
-        "LISP_Control" => Some("lisp"),
-        "GTP_U_V1" => Some("gtp"),
-        "GTP_V0" => Some("gtp"),
-        "GTP_Prime" => Some("gtp_prime"),
-        "NFSv4" => Some("nfs"),
+        "SFLOWV5" => Some("sflow"),
+        "MONGODB" => Some("mongo"),
+        "CASSANDRA" => Some("cql"),
+        "POSTGRESQL" => Some("pgsql"),
+        // FCoE_Init is the FIP Discovery protocol (ethertype 0x8914)
+        "FCOEINIT" => Some("fip"),
+        "IEC104" => Some("iec60870_104"),
+        "DOT" => Some("tls"),
+        "RADIUSACCT" => Some("radius"),
+        "RADIUSCOA" => Some("radius"),
+        "ESPNULL" => Some("esp"),
+        "MPLSTP" => Some("mpls"),
+        "L2TPAVP" => Some("l2tp"),
+        "SNMPV3" => Some("snmp"),
+        "MGCPNCS" => Some("mgcp"),
+        "LLDPCDP" => Some("cdp"),
+        "PTPV1" => Some("ptp"),
+        "LISPCONTROL" => Some("lisp"),
+        "GTPUV1" => Some("gtp"),
+        "GTPV0" => Some("gtp"),
+        // GTP' dissector filter name is gtpprime (no underscore)
+        "GTPPRIME" => Some("gtpprime"),
+        "NFSV4" => Some("nfs"),
         "CIFS" => Some("smb"),
         "DCBX" => Some("lldp"),
-        "GRE_WCCPv2" => Some("wccp"),
-        "QUIC_Initial" => Some("quic"),
-        "QUIC_Retry" => Some("quic"),
-        "DTLS_13" => Some("dtls"),
-        "VXLAN_GPB" => Some("vxlan"),
-        "SNMP_Trap" => Some("snmp"),
+        "GREWCCPV2" => Some("wccp"),
+        "QUICINITIAL" => Some("quic"),
+        "QUICRETRY" => Some("quic"),
+        "DTLS13" => Some("dtls"),
+        "VXLANGPB" => Some("vxlan"),
+        "SNMPTRAP" => Some("snmp"),
+        // H.323: Q.931 over TPKT (dissected by the q931_tcp heuristic)
         "H323" => Some("q931"),
-        "gRPC" => Some("grpc"),
-        "gNMI" => Some("grpc"),
-        "gNOI" => Some("grpc"),
+        "GRPC" => Some("grpc"),
+        "GNMI" => Some("grpc"),
+        "GNOI" => Some("grpc"),
         // RTP/RTCP sub-types share dissector names
-        "RTP_H264" | "RTP_H265" | "RTP_MPEG" | "RTP_OPUS" => Some("rtp"),
-        "RTCP_SR" | "RTCP_RR" => Some("rtcp"),
+        "RTPH264" | "RTPH265" | "RTPMPEG" | "RTPOPUS" => Some("rtp"),
+        "RTCPSR" | "RTCPRR" => Some("rtcp"),
         // Misc aliases
         "NTS" => Some("ntp"),
-        "gPTP" => Some("ptp"),
-        "DHCP_Option" => Some("dhcp"),
-        "DHCPv6_Option" => Some("dhcpv6"),
-        "Diameter_S6a" => Some("diameter"),
-        "SCTP_Chunk" | "SCTP_Init" | "SCTP_Data" | "SCTP_Sack" => Some("sctp"),
-        "SixInFour" | "SixToFour" => Some("ipv6"),
-        "LLDP_802_1AB" | "LLDP_MED" | "LLDP_EXT_DOT1" | "LLDP_EXT_DOT3"
+        "GPTP" => Some("ptp"),
+        "DHCPOPTION" => Some("dhcp"),
+        "DHCPV6OPTION" => Some("dhcpv6"),
+        "DIAMETERS6A" => Some("diameter"),
+        "SCTPCHUNK" | "SCTPINIT" | "SCTPDATA" | "SCTPSACK" => Some("sctp"),
+        "SIXINFOUR" | "SIXTOFOUR" => Some("ipv6"),
+        "LLDP8021AB" | "LLDPMED" | "LLDPEXTDOT1" | "LLDPEXTDOT3"
             => Some("lldp"),
-        "MPLS_PW_ETH" => Some("pw_eth_cw"),
-        "GRE_Cisco" => Some("gre"),
-        "EtherNet_IP" => Some("enip"),
-        "OAM_LBM" | "OAM_LTM" | "Y1731" => Some("cfm"),
-        "MSDP_SA" => Some("msdp"),
-        "TZSP_V2" => Some("tzsp"),
-        "WPA_EAPOL_Key" => Some("eapol"),
+        "MPLSPWETH" => Some("pw_eth_cw"),
+        "GRECISCO" => Some("gre"),
+        "ETHERNETIP" => Some("enip"),
+        "OAMLBM" | "OAMLTM" | "Y1731" => Some("cfm"),
+        "MSDPSA" => Some("msdp"),
+        "TZSPV2" => Some("tzsp"),
+        "WPAEAPOLKEY" => Some("eapol"),
         "GOOSE" => Some("goose"),
-        "IEC_GOOSE" => Some("goose"),
+        "IECGOOSE" => Some("goose"),
         // PPP PAP: tshark uses "pap"
-        "PPP_PAP" => Some("pap"),
+        "PPPPAP" => Some("pap"),
         // MLD Report: tshark shows as icmpv6
-        "MLD_Report_v1" => Some("icmpv6"),
+        "MLDREPORTV1" => Some("icmpv6"),
         // ── tshark PDML naming quirks ──
         //
         // These aliases exist because tshark's PDML `<proto name="...">` does
@@ -367,18 +630,18 @@ pub fn pdml_name_alias(proto: &str) -> Option<&'static str> {
         // type 4).  tshark puts all SRH fields (ipv6.routing.srh.*) inside the
         // `<proto name="ipv6.routing">` PDML element — there is no separate
         // `<proto name="ipv6.routing.srh">` layer.
-        "SRv6" => Some("ipv6.routing"),
+        "SRV6" => Some("ipv6.routing"),
         // AppleTalk: EtherType 0x809B triggers LLAP (LocalTalk bridging) which
         // in turn contains the DDP layer.  The PDML proto is "ddp".
-        "AppleTalk" => Some("ddp"),
+        "APPLETALK" => Some("ddp"),
         // NLAttr: part of the "netlink" PDML layer, not a separate proto.
-        "NLAttr" => Some("netlink"),
+        "NLATTR" => Some("netlink"),
         // Zigbee sub-layers (IEEE 802.15.4 → zbee_nwk → zbee_aps)
-        "Zigbee_NWK" => Some("zbee_nwk"),
-        "Zigbee_APS" => Some("zbee_aps"),
+        "ZIGBEENWK" => Some("zbee_nwk"),
+        "ZIGBEEAPS" => Some("zbee_aps"),
         // NVMe over Fabrics/TCP: the tshark dissector is "nvme-tcp", not "nvme"
         // (which is the NVMe command-set dissector used inside nvme-tcp/rdma).
-        "NVMe" => Some("nvme-tcp"),
+        "NVME" => Some("nvme-tcp"),
         _ => None,
     }
 }
@@ -434,6 +697,7 @@ fn extract_fields_recursive(node: &roxmltree::Node, fields: &mut Vec<PdmlField>)
                 .attribute("show")
                 .unwrap_or("")
                 .to_string(),
+            hide: field_node.attribute("hide") == Some("yes"),
         });
 
         // Descend into named TLV-header containers: a named field whose child
@@ -456,63 +720,56 @@ fn extract_fields_recursive(node: &roxmltree::Node, fields: &mut Vec<PdmlField>)
     }
 }
 
-/// Extract proto elements from a node, recursively finding nested protos
-/// (e.g., IPv6 extension headers nested inside `<proto name="ipv6">`).
-fn extract_protos_recursive(parent: &roxmltree::Node, protos: &mut Vec<PdmlProtocol>) {
-    for proto_node in parent.children().filter(|n| n.has_tag_name("proto")) {
-        let name = proto_node
-            .attribute("name")
-            .unwrap_or("")
-            .to_string();
-        let show_name = proto_node
-            .attribute("showname")
-            .unwrap_or("")
-            .to_string();
-        let pos: u32 = proto_node
-            .attribute("pos")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
-        let size: u32 = proto_node
-            .attribute("size")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
+/// Parse PDML XML and extract all protocol layers.
+///
+/// Kept for schema extraction (`to_protocol_def`): flattens each layer to its
+/// leaf fields (children of named fields are not visited). Value-preserving
+/// tree parsing is [`parse_pdml_tree`].
+pub fn parse_pdml(xml: &str) -> Result<Vec<Vec<PdmlProtocol>>> {
+    let tree = parse_pdml_tree(xml)?;
+    Ok(tree
+        .iter()
+        .map(|protos| {
+            let mut out = Vec::new();
+            flatten_protos(protos, &mut out);
+            out
+        })
+        .collect())
+}
 
+/// Flatten a proto tree into the leaf-field, document-order view used by the
+/// legacy [`PdmlProtocol`] type (parent before nested children).
+fn flatten_protos(protos: &[PdmlProtoNode], out: &mut Vec<PdmlProtocol>) {
+    for p in protos {
         let mut fields = Vec::new();
-        extract_fields_recursive(&proto_node, &mut fields);
-
-        protos.push(PdmlProtocol {
-            name,
-            show_name,
+        flatten_fields(&p.fields, &mut fields);
+        out.push(PdmlProtocol {
+            name: p.name.clone(),
+            show_name: p.show_name.clone(),
+            pos: p.pos,
+            size: p.size,
             fields,
-            pos,
-            size,
         });
-
-        // Recurse into nested protos (e.g., IPv6 extension headers)
-        extract_protos_recursive(&proto_node, protos);
+        flatten_protos(&p.children, out);
     }
 }
 
-/// Parse PDML XML and extract all protocol layers.
-pub fn parse_pdml(xml: &str) -> Result<Vec<Vec<PdmlProtocol>>> {
-    let doc = Document::parse(xml).context("parsing PDML XML")?;
-    let mut packets = Vec::new();
-
-    for packet_node in doc
-        .root()
-        .children()
-        .filter(|n| n.is_element())
-        .flat_map(|n| n.children())
-        .filter(|n| n.has_tag_name("packet"))
-    {
-        let mut protos = Vec::new();
-
-        extract_protos_recursive(&packet_node, &mut protos);
-
-        packets.push(protos);
+fn flatten_fields(fields: &[PdmlFieldNode], out: &mut Vec<PdmlField>) {
+    for f in fields {
+        if f.name.is_empty() || f.name == "_ws.expert" {
+            flatten_fields(&f.children, out);
+            continue;
+        }
+        out.push(PdmlField {
+            name: f.name.clone(),
+            show_name: f.show_name.clone(),
+            pos: f.pos,
+            size: f.size,
+            value: f.value.clone(),
+            show: f.show.clone(),
+            hide: f.hide,
+        });
     }
-
-    Ok(packets)
 }
 
 /// Extract a single protocol layer from PDML, identified by dissector name.
@@ -583,6 +840,268 @@ pub fn extract_field_as_proto(
     None
 }
 
+/// Map a tshark PDML dissector name (the `<proto name="...">` attribute) to
+/// the canonical protocol name.
+///
+/// Reverse of the `name_mapping` `tshark` slot plus [`pdml_name_alias`]. When
+/// several canonical protocols share a dissector (e.g. STP/RSTP/PVST/MSTP all
+/// dissect as "stp"), the first in table order wins — the layer's
+/// `dissector` field keeps the unambiguous name.
+pub fn dissector_to_canonical(dissector: &str) -> Option<&'static str> {
+    use std::sync::OnceLock;
+    static REVERSE: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    let map = REVERSE.get_or_init(|| {
+        let mut m = HashMap::new();
+        for pn in name_mapping::protocol_table() {
+            if let Some(t) = pn.tshark {
+                m.entry(t).or_insert(pn.canonical);
+            }
+            if let Some(alias) = pdml_name_alias(pn.canonical) {
+                m.entry(alias).or_insert(pn.canonical);
+            }
+        }
+        m
+    });
+    map.get(dissector).copied()
+}
+
+/// Build a PacketIR instance file from parsed PDML (tree) packets, the pcap
+/// the PDML was dissected from, and the pcap framing.
+///
+/// This is the P1 parser of the pcap round-trip plan (§3.3): tshark is the
+/// independent oracle. Layers keep their raw bytes, every field with a wire
+/// value becomes a `FieldValue` (merged sub-byte views keep the unmasked
+/// bytes as `raw` and tshark's masked extraction as `value`), and the bytes
+/// not covered by any layer end up in the packet `payload`.
+///
+/// `pcap` may be `None` for PDML-only sources (e.g. the pcap-corpus), in which
+/// case framing is synthesized from `geninfo`/`frame` metadata and `raw`/
+/// `payload` stay empty — the PDML values alone are the oracle.
+pub fn pdml_to_packet_ir(
+    packets: &[Vec<PdmlProtoNode>],
+    pcap: Option<&crate::pcapfile::PcapFile>,
+    source: &str,
+) -> crate::packet_ir::PacketFile {
+    let mappings = type_mapping::load_tshark_mappings(None)
+        .expect("embedded tshark mappings should always parse");
+
+    let mut file = match pcap {
+        Some(p) => crate::packet_ir::PacketFile::from_pcap(p, source),
+        None => synth_framing_from_pdml(packets, source),
+    };
+
+    for (i, protos) in packets.iter().enumerate() {
+        if i >= file.packets.len() {
+            break; // PDML truncated by `-c` — keep framing-only for the rest
+        }
+        let data = pcap.and_then(|p| p.packets.get(i)).map(|r| r.data.as_slice());
+        let data_len = data.map_or(usize::MAX, |d| d.len());
+
+        let mut layers = Vec::new();
+        collect_layers(protos, &mappings, data_len, data, &mut layers);
+
+        // Payload: the trailing bytes after the last layer (interior gaps are
+        // rare; "data" pseudo-layers usually cover them).
+        if let Some(d) = data {
+            let end = layers
+                .iter()
+                .map(|l| l.offset_bytes + l.len_bytes)
+                .max()
+                .unwrap_or(0)
+                .min(d.len());
+            file.packets[i].payload = crate::packet_ir::HexBytes(d[end..].to_vec());
+        }
+        file.packets[i].layers = layers;
+    }
+
+    file
+}
+
+/// Synthesize packet framing for PDML-only sources (no pcap bytes available).
+fn synth_framing_from_pdml(
+    packets: &[Vec<PdmlProtoNode>],
+    source: &str,
+) -> crate::packet_ir::PacketFile {
+    let link_type = packets
+        .iter()
+        .flatten()
+        .find(|p| p.name == "frame")
+        .and_then(|frame| {
+            frame
+                .fields
+                .iter()
+                .find(|f| f.name == "frame.encap_type")
+                .and_then(|f| f.show.parse::<u32>().ok())
+        })
+        .unwrap_or(0);
+
+    let instances = packets
+        .iter()
+        .map(|protos| {
+            // geninfo (falling back to frame) carries the frame length in `size`
+            let len = protos
+                .iter()
+                .find(|p| p.name == "geninfo" || p.name == "frame")
+                .map(|p| p.size)
+                .unwrap_or(0);
+            crate::packet_ir::PacketInstance {
+                ts_sec: 0,
+                ts_frac: 0,
+                precision: "us".to_string(),
+                incl_len: len,
+                orig_len: len,
+                interface: 0,
+                link_type,
+                layers: Vec::new(),
+                payload: crate::packet_ir::HexBytes(Vec::new()),
+            }
+        })
+        .collect();
+
+    crate::packet_ir::PacketFile {
+        source: source.to_string(),
+        format: "pdml".to_string(),
+        link_type,
+        packets: instances,
+    }
+}
+
+/// Walk the proto tree in document order, building one `LayerInstance` per
+/// protocol layer (nested protos included; `geninfo`/`frame` skipped).
+#[allow(clippy::too_many_arguments)]
+fn collect_layers(
+    protos: &[PdmlProtoNode],
+    mappings: &TsharkMappings,
+    data_len: usize,
+    data: Option<&[u8]>,
+    out: &mut Vec<crate::packet_ir::LayerInstance>,
+) {
+    use crate::packet_ir::{HexBytes, LayerInstance};
+
+    for proto in protos {
+        // Capture metadata pseudo-protocols: no wire layer of their own.
+        // `fake-field-wrapper` is tshark's wrapper for undissected payload.
+        if proto.name.is_empty()
+            || proto.name == "geninfo"
+            || proto.name == "frame"
+            || proto.name == "_ws.malformed"
+            || proto.name == "fake-field-wrapper"
+        {
+            continue;
+        }
+
+        let offset = proto.pos as usize;
+        let declared = proto.size as usize;
+        if data_len != usize::MAX && declared > 0 && offset >= data_len {
+            continue; // entirely outside the captured bytes
+        }
+        let len = if data_len != usize::MAX {
+            declared.min(data_len.saturating_sub(offset))
+        } else {
+            declared
+        };
+
+        let raw = match data {
+            Some(d) => {
+                let start = offset.min(d.len());
+                HexBytes(d[start..start + len].to_vec())
+            }
+            None => HexBytes(Vec::new()),
+        };
+
+        let mut fields = Vec::new();
+        collect_field_values(&proto.fields, proto.pos, proto.size, mappings, data_len, &mut fields);
+
+        out.push(LayerInstance {
+            protocol: dissector_to_canonical(&proto.name)
+                .unwrap_or(proto.name.as_str())
+                .to_string(),
+            dissector: Some(proto.name.clone()),
+            offset_bytes: offset,
+            len_bytes: len,
+            fields,
+            raw,
+        });
+
+        // Nested protos (e.g. IPv6 extension headers inside `<proto ipv6>`)
+        collect_layers(&proto.children, mappings, data_len, data, out);
+    }
+}
+
+/// Collect `FieldValue`s from a field subtree, document order (parent before
+/// children). Unnamed wrappers are descended into; blocked/zero-size/no-value
+/// fields and their subtrees are skipped.
+fn collect_field_values(
+    fields: &[PdmlFieldNode],
+    layer_pos: u32,
+    layer_size: u32,
+    mappings: &TsharkMappings,
+    data_len: usize,
+    out: &mut Vec<crate::packet_ir::FieldValue>,
+) {
+    use crate::packet_ir::{FieldValue, HexBytes};
+
+    for f in fields {
+        // Unnamed wrapper (TLV container) — descend
+        if f.name.is_empty() || f.name == "_ws.expert" {
+            collect_field_values(&f.children, layer_pos, layer_size, mappings, data_len, out);
+            continue;
+        }
+        // Payload/padding/analysis pseudo-fields: no header bytes
+        if mappings.is_blocked(&f.name) {
+            continue;
+        }
+        // Zero-size fields are metadata (frame.number, checksum.status, …);
+        // descend anyway — a zero-size wrapper may have sized children
+        if f.size == 0 {
+            collect_field_values(&f.children, layer_pos, layer_size, mappings, data_len, out);
+            continue;
+        }
+        // Field must lie inside the layer and inside the captured bytes
+        if f.pos < layer_pos || f.pos + f.size > layer_pos + layer_size {
+            continue;
+        }
+        if data_len != usize::MAX && (f.pos as usize) + (f.size as usize) > data_len {
+            continue;
+        }
+        // No wire view of its own (e.g. tls.record value="") — still
+        // descend: the children usually carry the real fields
+        if f.value.is_empty() && f.unmasked_value.is_empty() {
+            collect_field_values(&f.children, layer_pos, layer_size, mappings, data_len, out);
+            continue;
+        }
+
+        // For masked sub-byte fields the unmasked bytes are the wire view;
+        // tshark's masked extraction is kept separately in `value`.
+        let raw_hex = if f.unmasked_value.is_empty() {
+            f.value.as_str()
+        } else {
+            f.unmasked_value.as_str()
+        };
+        let raw = HexBytes::from_hex(raw_hex).unwrap_or_default();
+        let value = if f.unmasked_value.is_empty() || f.value == raw_hex {
+            None
+        } else {
+            Some(f.value.clone())
+        };
+
+        out.push(FieldValue {
+            name: f.name.clone(),
+            offset_bits: (f.pos - layer_pos) * 8,
+            size_bits: f.size * 8,
+            raw,
+            value,
+            show: if f.show.is_empty() {
+                None
+            } else {
+                Some(f.show.clone())
+            },
+        });
+
+        collect_field_values(&f.children, layer_pos, layer_size, mappings, data_len, out);
+    }
+}
+
 /// Infer field type from tshark field name patterns using loaded mappings.
 fn infer_field_type(name: &str, _show: &str, bits: u32, mappings: &TsharkMappings) -> FieldType {
     mappings.infer_field_type(name, bits)
@@ -612,6 +1131,16 @@ pub fn to_protocol_def_with(pdml: &PdmlProtocol, mappings: &TsharkMappings) -> P
     for pf in &pdml.fields {
         if pf.size == 0 {
             continue; // Skip zero-size fields (metadata)
+        }
+
+        // Skip UI-hidden fields: `hide="yes"` marks tshark-GENERATED
+        // fields (reassembly markers like fc.reassembled) that carry a
+        // byte span on the wire they don't own — including one shifts
+        // every later field's offset and inflates the field count
+        // (the 13-field FC def outranked the correct 12-field kernel def
+        // via the field-count tiebreak in build_rich_ir_candidates).
+        if pf.hide {
+            continue;
         }
 
         // Skip payload/padding/trailer fields that aren't part of the header
@@ -825,5 +1354,329 @@ mod tests {
 
         let eth = &all["eth"];
         assert_eq!(eth.min_header_bits, 112);
+    }
+
+    // ── Phase 2: tree parsing + pdml_to_packet_ir ──
+
+    const TREE_PDML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<pdml version="0" creator="wireshark/4.2.0">
+<packet>
+  <proto name="geninfo" pos="0" showname="General information" size="34">
+    <field name="num" pos="0" show="1" showname="Number" value="1" size="34"/>
+  </proto>
+  <proto name="frame" showname="Frame 1: 34 bytes" size="34" pos="0">
+    <field name="frame.encap_type" showname="Encapsulation type: Ethernet (1)" size="0" pos="0" show="1"/>
+    <field name="frame.len" showname="Frame Length: 34 bytes" size="0" pos="0" show="34"/>
+  </proto>
+  <proto name="eth" showname="Ethernet II" pos="0" size="14">
+    <field name="eth.dst" showname="Destination: 02:00:00:00:00:02" size="6" pos="0" show="02:00:00:00:00:02" value="020000000002">
+      <field name="eth.dst.oui" showname="Destination OUI: 02:00:00" hide="yes" size="3" pos="0" show="131072" value="020000"/>
+      <field name="eth.dst.lg" showname="LG bit: Locally administered" hide="yes" size="3" pos="0" show="True" value="1" unmaskedvalue="020000"/>
+    </field>
+    <field name="eth.type" showname="Type: IPv4 (0x0800)" size="2" pos="12" show="0x0800" value="0800"/>
+  </proto>
+  <proto name="ip" showname="Internet Protocol Version 4" pos="14" size="20">
+    <field name="ip.version" showname="Version: 4" size="1" pos="14" show="4" value="45"/>
+    <field name="ip.hdr_len" showname="Header Length: 20 bytes (5)" size="1" pos="14" show="20" value="45"/>
+    <field name="ip.len" showname="Total Length: 20" size="2" pos="16" show="20" value="0014"/>
+    <field name="ip.padding" showname="Padding" size="0" pos="34" show="00"/>
+  </proto>
+</packet>
+</pdml>"#;
+
+    /// eth (14B) + ip (20B) = 34 bytes
+    fn tree_pdml_packet_bytes() -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(&[0x02, 0x00, 0x00, 0x00, 0x00, 0x02]); // dst
+        b.extend_from_slice(&[0x02, 0x00, 0x00, 0x00, 0x00, 0x01]); // src
+        b.extend_from_slice(&[0x08, 0x00]); // type
+        b.extend_from_slice(&[0x45, 0x00]); // version/hdr_len + dscp
+        b.extend_from_slice(&[0x00, 0x14]); // total len
+        b.extend_from_slice(&[0x00, 0x01]); // id
+        b.extend_from_slice(&[0x00, 0x00]); // flags/frag
+        b.extend_from_slice(&[0x40, 0x06]); // ttl, proto
+        b.extend_from_slice(&[0x00, 0x00]); // checksum
+        b.extend_from_slice(&[0x0a, 0x00, 0x00, 0x01]); // src
+        b.extend_from_slice(&[0x0a, 0x00, 0x00, 0x02]); // dst
+        b
+    }
+
+    fn tree_test_pcap() -> crate::pcapfile::PcapFile {
+        use crate::pcapfile::{ByteOrder, FileFormat, PacketRecord, PcapFile, TimestampPrecision};
+        PcapFile {
+            format: FileFormat::Pcap,
+            byte_order: ByteOrder::Little,
+            precision: TimestampPrecision::Micro,
+            global_header: None,
+            link_types: vec![1],
+            tsresol: Vec::new(),
+            packets: vec![PacketRecord {
+                ts_sec: 1,
+                ts_frac: 2,
+                incl_len: 34,
+                orig_len: 34,
+                data: tree_pdml_packet_bytes(),
+                truncated: false,
+                interface: 0,
+                precision: TimestampPrecision::Micro,
+            }],
+            blocks: Vec::new(),
+            trailing: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn test_parse_pdml_tree_keeps_nesting() {
+        let packets = parse_pdml_tree(TREE_PDML).unwrap();
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].len(), 4); // geninfo, frame, eth, ip
+
+        let eth = packets[0].iter().find(|p| p.name == "eth").unwrap();
+        assert_eq!(eth.fields.len(), 2); // eth.dst + eth.type
+        // Children of the named field are kept in the tree (unlike parse_pdml)
+        assert_eq!(eth.fields[0].children.len(), 2);
+        assert_eq!(eth.fields[0].children[1].unmasked_value, "020000");
+        assert!(eth.fields[0].children[1].hide);
+    }
+
+    #[test]
+    fn test_parse_pdml_leaf_view_unchanged() {
+        // The legacy flatten used by schema extraction: children of named
+        // fields are NOT visited (eth.dst.oui/lg absent)
+        let legacy = parse_pdml(TREE_PDML).unwrap();
+        let eth = legacy[0].iter().find(|p| p.name == "eth").unwrap();
+        assert_eq!(eth.fields.len(), 2);
+        assert!(eth.fields.iter().all(|f| f.name != "eth.dst.oui"));
+        assert!(eth.fields.iter().all(|f| f.name != "eth.dst.lg"));
+    }
+
+    #[test]
+    fn test_dissector_to_canonical() {
+        assert_eq!(dissector_to_canonical("ip").unwrap(), "IPv4");
+        assert_eq!(dissector_to_canonical("eth").unwrap(), "Ethernet");
+        // pdml_name_alias direction (CARP → vrrp)
+        assert!(dissector_to_canonical("vrrp").is_some());
+        // Shared dissectors resolve to the first canonical in table order
+        assert!(dissector_to_canonical("stp").is_some());
+        assert!(dissector_to_canonical("no-such-dissector-xyz").is_none());
+    }
+
+    #[test]
+    fn test_pdml_name_alias_dialect_insensitive() {
+        // Exact spellings keep working
+        assert_eq!(pdml_name_alias("CARP").unwrap(), "vrrp");
+        assert_eq!(pdml_name_alias("NVMe").unwrap(), "nvme-tcp");
+        // Name-table spellings that diverge from the alias arms (SRV6 vs
+        // SRv6) resolve after normalization
+        assert_eq!(pdml_name_alias("SRV6").unwrap(), "ipv6.routing");
+        assert_eq!(pdml_name_alias("SRv6").unwrap(), "ipv6.routing");
+        assert_eq!(pdml_name_alias("IPv6_HopByHop").unwrap(), "ipv6.hopopts");
+        assert_eq!(pdml_name_alias("ipv6 hopbyhop").unwrap(), "ipv6.hopopts");
+        // Unknown protocols stay unknown
+        assert!(pdml_name_alias("no-such-protocol").is_none());
+    }
+
+    #[test]
+    fn test_pdml_to_packet_ir_layers_and_values() {
+        let packets = parse_pdml_tree(TREE_PDML).unwrap();
+        let pcap = tree_test_pcap();
+        let pir = pdml_to_packet_ir(&packets, Some(&pcap), "test.pcap");
+
+        assert_eq!(pir.packets.len(), 1);
+        let p = &pir.packets[0];
+        // geninfo/frame skipped: eth + ip only
+        assert_eq!(p.layers.len(), 2);
+
+        let eth = &p.layers[0];
+        assert_eq!(eth.protocol, "Ethernet");
+        assert_eq!(eth.dissector.as_deref(), Some("eth"));
+        assert_eq!(eth.offset_bytes, 0);
+        assert_eq!(eth.len_bytes, 14);
+        assert_eq!(eth.raw.0.len(), 14);
+
+        // eth.dst + eth.type + nested oui/lg (hide fields included)
+        let names: Vec<&str> = eth.fields.iter().map(|f| f.name.as_str()).collect();
+        assert!(names.contains(&"eth.dst"));
+        assert!(names.contains(&"eth.dst.oui"));
+        assert!(names.contains(&"eth.type"));
+
+        // Masked sub-field: raw = unmasked bytes, value = masked extraction
+        let lg = eth.fields.iter().find(|f| f.name == "eth.dst.lg").unwrap();
+        assert_eq!(lg.offset_bits, 0);
+        assert_eq!(lg.size_bits, 24); // merged byte range, not the 1-bit view
+        assert_eq!(lg.raw.0, vec![0x02, 0x00, 0x00]);
+        assert_eq!(lg.value.as_deref(), Some("1"));
+        assert_eq!(lg.show.as_deref(), Some("True"));
+
+        // Normal field: value attr equals raw, so no separate `value`
+        let etype = eth.fields.iter().find(|f| f.name == "eth.type").unwrap();
+        assert_eq!(etype.offset_bits, 12 * 8);
+        assert_eq!(etype.raw.0, vec![0x08, 0x00]);
+        assert!(etype.value.is_none());
+
+        let ip = &p.layers[1];
+        assert_eq!(ip.protocol, "IPv4");
+        assert_eq!(ip.dissector.as_deref(), Some("ip"));
+        assert_eq!(ip.offset_bytes, 14);
+        assert_eq!(ip.len_bytes, 20);
+        // Offsets are layer-relative
+        let ver = ip.fields.iter().find(|f| f.name == "ip.version").unwrap();
+        assert_eq!(ver.offset_bits, 0);
+        assert_eq!(ver.raw.0, vec![0x45]);
+        // Blocked (.padding) and zero-size fields skipped
+        assert!(ip.fields.iter().all(|f| f.name != "ip.padding"));
+
+        // eth + ip cover all 34 bytes → payload empty
+        assert_eq!(pir.payload_bytes(), 0);
+        assert_eq!(pir.layered_bytes(), 34);
+        assert!(pir.field_value_count() >= 6);
+    }
+
+    #[test]
+    fn test_pdml_to_packet_ir_trailing_payload() {
+        // Packet where the ip layer stops at 34 but the capture has 10 more
+        // undissected bytes (no `data` proto) → those become the payload
+        let pdml = r#"<?xml version="1.0" encoding="utf-8"?>
+<pdml version="0" creator="wireshark/4.2.0">
+<packet>
+  <proto name="eth" showname="Ethernet II" pos="0" size="14">
+    <field name="eth.type" showname="Type: IPv4" size="2" pos="12" show="0x0800" value="0800"/>
+  </proto>
+  <proto name="ip" showname="IPv4" pos="14" size="20">
+    <field name="ip.version" showname="Version: 4" size="1" pos="14" show="4" value="45"/>
+  </proto>
+</packet>
+</pdml>"#;
+        let packets = parse_pdml_tree(pdml).unwrap();
+        let mut pcap = tree_test_pcap();
+        let mut data = tree_pdml_packet_bytes();
+        data.extend_from_slice(&[0xaa; 10]);
+        pcap.packets[0].data = data;
+        pcap.packets[0].incl_len = 44;
+        pcap.packets[0].orig_len = 44;
+
+        let pir = pdml_to_packet_ir(&packets, Some(&pcap), "test.pcap");
+        let p = &pir.packets[0];
+        assert_eq!(p.layers.len(), 2);
+        assert_eq!(pir.layered_bytes(), 34);
+        assert_eq!(pir.payload_bytes(), 10);
+        assert_eq!(p.payload.0, vec![0xaa; 10]);
+    }
+
+    #[test]
+    fn test_pdml_to_packet_ir_data_layer() {
+        // A `data` pseudo-layer covers the undissected bytes → payload empty
+        let pdml = r#"<?xml version="1.0" encoding="utf-8"?>
+<pdml version="0" creator="wireshark/4.2.0">
+<packet>
+  <proto name="eth" showname="Ethernet II" pos="0" size="14">
+    <field name="eth.type" showname="Type: IPv4" size="2" pos="12" show="0x0800" value="0800"/>
+  </proto>
+  <proto name="data" showname="Data (10 bytes)" pos="14" size="10">
+    <field name="data.data" showname="Data: aaaaaaaa" size="10" pos="14" show="aa" value="aaaaaaaaaaaaaaaaaaaa"/>
+  </proto>
+</packet>
+</pdml>"#;
+        let packets = parse_pdml_tree(pdml).unwrap();
+        let mut pcap = tree_test_pcap();
+        let mut data = tree_pdml_packet_bytes();
+        data.truncate(14);
+        data.extend_from_slice(&[0xaa; 10]);
+        pcap.packets[0].data = data;
+        pcap.packets[0].incl_len = 24;
+        pcap.packets[0].orig_len = 24;
+
+        let pir = pdml_to_packet_ir(&packets, Some(&pcap), "test.pcap");
+        let p = &pir.packets[0];
+        assert_eq!(p.layers.len(), 2);
+        let dl = &p.layers[1];
+        assert_eq!(dl.protocol, "data");
+        assert_eq!(dl.offset_bytes, 14);
+        assert_eq!(dl.len_bytes, 10);
+        // data.data is blocklisted → raw bytes carry the coverage
+        assert!(dl.fields.is_empty());
+        assert_eq!(pir.payload_bytes(), 0);
+        assert_eq!(pir.layered_bytes(), 24);
+    }
+
+    #[test]
+    fn test_pdml_to_packet_ir_pdml_only() {
+        // Corpus-style PDML without a pcap: framing synthesized from
+        // geninfo/frame metadata, raw/payload empty, values still captured
+        let packets = parse_pdml_tree(TREE_PDML).unwrap();
+        let pir = pdml_to_packet_ir(&packets, None, "corpus.xml");
+
+        assert_eq!(pir.format, "pdml");
+        assert_eq!(pir.link_type, 1); // from frame.encap_type
+        assert_eq!(pir.packets.len(), 1);
+        let p = &pir.packets[0];
+        assert_eq!(p.incl_len, 34); // geninfo size
+        assert_eq!(p.layers.len(), 2);
+        assert!(p.layers[0].raw.0.is_empty()); // no bytes available
+        assert!(pir.field_value_count() >= 6);
+        assert_eq!(pir.payload_bytes(), 0);
+    }
+
+    #[test]
+    fn test_pdml_to_packet_ir_valueless_wrapper_keeps_children() {
+        // tls.record/tls.handshake carry value="" — the wrapper itself has
+        // no wire view, but its children are the real fields
+        let pdml = r#"<?xml version="1.0" encoding="utf-8"?>
+<pdml version="0" creator="wireshark/4.2.0">
+<packet>
+  <proto name="tls" showname="Transport Layer Security" size="6" pos="0">
+    <field name="tls.record" showname="TLSv1 Record Layer" size="6" pos="0" show="" value="">
+      <field name="tls.record.content_type" showname="Content Type: Handshake (22)" size="1" pos="0" show="22" value="16"/>
+      <field name="tls.record.version" showname="Version: TLS 1.0 (0x0301)" size="2" pos="1" show="0x0301" value="0301"/>
+      <field name="tls.record.length" showname="Length: 45" size="2" pos="3" show="45" value="002d"/>
+    </field>
+  </proto>
+</packet>
+</pdml>"#;
+        let packets = parse_pdml_tree(pdml).unwrap();
+        let pir = pdml_to_packet_ir(&packets, None, "test.xml");
+        let tls = &pir.packets[0].layers[0];
+        assert_eq!(tls.fields.len(), 3);
+        assert!(tls.fields.iter().any(|f| f.name == "tls.record.content_type"));
+        assert_eq!(pir.field_value_count(), 3);
+    }
+
+    #[test]
+    fn test_pdml_to_packet_ir_json() {
+        let packets = parse_pdml_tree(TREE_PDML).unwrap();
+        let pcap = tree_test_pcap();
+        let pir = pdml_to_packet_ir(&packets, Some(&pcap), "test.pcap");
+        let json = serde_json::to_string_pretty(&pir).unwrap();
+        let back: crate::packet_ir::PacketFile = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, pir);
+        // Optional oracle fields serialize leanly
+        assert!(json.contains("\"dissector\": \"ip\""));
+        assert!(json.contains("\"value\": \"1\"")); // masked extraction
+        assert!(json.contains("\"show\": \"4\""));
+    }
+
+    #[test]
+    fn lua_script_args_loads_sorted_lua_files_only() {
+        let dir = std::env::temp_dir().join("proto-audit-lua-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("b_second.lua"), "").unwrap();
+        std::fs::write(dir.join("a_first.lua"), "").unwrap();
+        std::fs::write(dir.join("not_lua.txt"), "").unwrap();
+
+        std::env::set_var("PROTO_AUDIT_LUA_DIR", &dir);
+        let args = lua_script_args();
+        std::env::remove_var("PROTO_AUDIT_LUA_DIR");
+
+        assert_eq!(args.len(), 2);
+        assert!(args[0].starts_with("lua_script:"));
+        assert!(args[0].ends_with("a_first.lua"));
+        assert!(args[1].ends_with("b_second.lua"));
+        // Unset or missing directory yields no arguments
+        assert!(lua_script_args().is_empty());
+        std::env::set_var("PROTO_AUDIT_LUA_DIR", dir.join("missing"));
+        assert!(lua_script_args().is_empty());
+        std::env::remove_var("PROTO_AUDIT_LUA_DIR");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

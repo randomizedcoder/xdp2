@@ -15,7 +15,7 @@ pub(crate) struct Cli {
 }
 
 /// Common source path options shared by compare, audit, and extract.
-#[derive(clap::Args, Clone)]
+#[derive(clap::Args, Clone, Default)]
 pub(crate) struct SourcePaths {
     /// Path to XDP2 proto_defs directory
     #[arg(long, env = "PROTO_AUDIT_PROTO_DEFS_DIR")]
@@ -663,5 +663,171 @@ pub(crate) enum Commands {
         /// Output as JSON
         #[arg(long)]
         json: bool,
+    },
+
+    /// Per-protocol PCAP coverage manifest (pcap round-trip plan, Phase 0)
+    #[command(name = "pcap-coverage")]
+    PcapCoverage {
+        /// Write the full manifest JSON to this path
+        #[arg(long)]
+        output: Option<PathBuf>,
+
+        /// Write the text report to this path
+        #[arg(long)]
+        report: Option<PathBuf>,
+
+        /// Fail if routable protocols have no pcap source at all (CI gate)
+        #[arg(long)]
+        fail_on_missing: bool,
+
+        /// Tolerate up to N routable protocols without pcaps (baseline mode)
+        #[arg(long)]
+        max_missing: Option<usize>,
+
+        #[command(flatten)]
+        paths: SourcePaths,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Generated-vs-corpus framing comparison (validation approach #5)
+    #[command(name = "framing")]
+    Framing {
+        /// Compare only this protocol (default: all curated)
+        #[arg(long)]
+        proto: Option<String>,
+
+        /// Curated tier filter (curated/discovered/all)
+        #[arg(long, default_value = "curated")]
+        tier: String,
+
+        /// Maximum corpus captures to dissect per protocol
+        #[arg(long, default_value = "40")]
+        max_labels: usize,
+
+        /// Parallel workers (each builds the generated pcap + runs tshark)
+        #[arg(long, default_value = "8")]
+        jobs: usize,
+
+        /// Write the full report JSON to this path
+        #[arg(long)]
+        output: Option<PathBuf>,
+
+        #[command(flatten)]
+        paths: SourcePaths,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// PCAP → PacketIR → PCAP round trip with byte-exact comparison
+    /// (pcap round-trip plan Phase 1+)
+    Roundtrip {
+        /// Pipeline stage: parse (framing identity) or serialize (Phase 4:
+        /// value-driven P2 parse → preserve-mode serialize → byte-exact
+        /// comparison with per-record tier + first-diff report)
+        #[arg(long, default_value = "parse")]
+        stage: String,
+
+        /// Round trip one protocol's template, or `all` for every curated
+        /// protocol with a template (Phase 4 acceptance). Wins over
+        /// --scan-templates/--corpus-sample/--pcap
+        #[arg(long)]
+        proto: Option<String>,
+
+        /// Phase 5.3: regenerate preamble-only exported_pdu stub templates
+        /// with def-driven payload fixtures into --output (default
+        /// pcap_templates/). Never touches files a def can already parse
+        #[arg(long)]
+        synthesize_fixtures: bool,
+
+        /// Output directory for --synthesize-fixtures
+        #[arg(long, default_value = "pcap_templates")]
+        output: PathBuf,
+
+        /// Report what --synthesize-fixtures would do without writing
+        #[arg(long)]
+        dry_run: bool,
+
+        /// Tier filter for --proto all (curated|gold|silver|discovered)
+        #[arg(long, default_value = "curated")]
+        tier: String,
+
+        /// Minimum ByteExact share (%) for --proto all to pass
+        #[arg(long, default_value = "80.0")]
+        gate: f64,
+
+        /// Ratchet floor: minimum ByteExact protocol count (the checked-in
+        /// roundtrip_baseline; pass 0 to skip)
+        #[arg(long, default_value = "0")]
+        min_byte_exact: usize,
+
+        /// Write the per-protocol results to the roundtrip cache
+        /// (PROTO_AUDIT_ROUNDTRIP_CACHE, default roundtrip_cache.json)
+        #[arg(long)]
+        update_cache: bool,
+
+        /// Phase 6.2 regression gate: fail when any protocol measures worse
+        /// than the checked-in roundtrip cache (the baseline is read BEFORE
+        /// --update-cache can overwrite it); improvements are reported on
+        /// stderr
+        #[arg(long)]
+        no_regressions: bool,
+
+        /// Write the re-serialized PCAP to this path
+        #[arg(long)]
+        write: Option<PathBuf>,
+
+        /// Scan all pcap templates with tshark and report per-protocol
+        /// field-value coverage (Phase 2 acceptance)
+        #[arg(long)]
+        scan_templates: bool,
+
+        /// Build PacketIR from N corpus PDML files (Phase 2 acceptance)
+        #[arg(long)]
+        corpus_sample: Option<usize>,
+
+        /// Write the scan report to this path (a .json sibling is written too)
+        #[arg(long)]
+        report: Option<PathBuf>,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+
+        #[clap(flatten)]
+        paths: SourcePaths,
+    },
+
+    /// Cross-check the tshark oracle (P1) against the native IR parser (P2)
+    /// on a capture, or measure the Phase 3 acceptance gate over every
+    /// Gold-tier protocol's template (--gold-scan)
+    Crosscheck {
+        /// Restrict the report to one protocol's layer
+        #[arg(long)]
+        protocol: Option<String>,
+
+        /// Phase 3 acceptance: scan every Gold-tier protocol's template and
+        /// measure target-layer field-value agreement
+        #[arg(long)]
+        gold_scan: bool,
+
+        /// Minimum aggregate P2 coverage for --gold-scan to pass (percent)
+        #[arg(long, default_value = "95.0")]
+        gate: f64,
+
+        /// Write the report to this path (a .json sibling is written too)
+        #[arg(long)]
+        report: Option<PathBuf>,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+
+        #[clap(flatten)]
+        paths: SourcePaths,
     },
 }

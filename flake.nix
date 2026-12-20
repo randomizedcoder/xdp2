@@ -111,6 +111,12 @@
 
         # Proto-audit: multi-source protocol definition audit tool
         protoAuditSources = import ./nix/proto-audit-sources.nix { inherit pkgs; };
+        # PCAP gap-gate baseline (routable protocols tolerated without any
+        # pcap source). Update downward as gaps close.
+        # ByteExact ratchet floor for the round-trip gate (roundtrip_baseline)
+        roundtripBaselineMin =
+          lib.toInt (lib.fileContents ./samples/proto_audit/roundtrip_baseline);
+        pcapCoverageMaxMissing = lib.toInt (lib.fileContents ./samples/proto_audit/pcap_coverage_baseline);
         proto-audit-bin = import ./nix/proto-audit.nix {
           inherit pkgs protoAuditSources;
         };
@@ -134,7 +140,10 @@
             export PROTO_AUDIT_SCAPY_HELPER="''${PROTO_AUDIT_SCAPY_HELPER:-${proto-audit-bin}/share/proto-audit/scapy_dump.py}"
             export PROTO_AUDIT_PYTHON="''${PROTO_AUDIT_PYTHON:-${protoAuditSources.scapyPython}/bin/python3}"
             export PROTO_AUDIT_TSHARK_BIN="''${PROTO_AUDIT_TSHARK_BIN:-${protoAuditSources.tshark}/bin/tshark}"
+            export PROTO_AUDIT_LUA_DIR="''${PROTO_AUDIT_LUA_DIR:-${proto-audit-bin}/share/proto-audit/lua}"
             export PROTO_AUDIT_PCAP="''${PROTO_AUDIT_PCAP:-${test-pcap}/combo.pcap}"
+            export PROTO_AUDIT_VALIDATION_CACHE="''${PROTO_AUDIT_VALIDATION_CACHE:-${./samples/proto_audit/validation_cache.json}}"
+            export PROTO_AUDIT_ROUNDTRIP_CACHE="''${PROTO_AUDIT_ROUNDTRIP_CACHE:-${./samples/proto_audit/roundtrip_cache.json}}"
             export PROTO_AUDIT_ETHERPARSE_SRC="''${PROTO_AUDIT_ETHERPARSE_SRC:-${protoAuditSources.etherparseSrc}}"
             export PROTO_AUDIT_LIBPCAP_SRC="''${PROTO_AUDIT_LIBPCAP_SRC:-${protoAuditSources.libpcapSrc}}"
             export PROTO_AUDIT_TSHARK_REGISTRY="''${PROTO_AUDIT_TSHARK_REGISTRY:-${protoAuditSources.tsharkRegistry}/tshark_registry.json}"
@@ -439,6 +448,34 @@
         series3-traffic-ab = import ./nix/series3-traffic-ab.nix {
           inherit pkgs;
         };
+        # iperf2 latency A/B (jitter + one-way delay). iperf2 reports
+        # per-packet latency iperf3 does not — the track where a small
+        # latency win from the cheaper dissector is made visible.
+        #   nix run .#series3-latency-ab -- GEN DUT DUT_V4 DUT_V6 [N]
+        series3-latency-ab = import ./nix/series3-latency-ab.nix {
+          inherit pkgs;
+        };
+        # "Freed CPU -> more simultaneous streams": sweep iperf3 -P and
+        # record aggregate throughput + receiver softirq CPU at each
+        # stream count, A/B on the gate. The cloud cost-per-vCPU story.
+        #   nix run .#series3-stream-scaling-ab -- GEN DUT DUT_V4
+        series3-stream-scaling-ab = import ./nix/series3-stream-scaling-ab.nix {
+          inherit pkgs;
+        };
+        # T2 direct evidence: flow_dissector cycle share in the LIVE RX
+        # softirq (perf record system-wide during a UDP blast), gate
+        # off vs on — the on-real-traffic analogue of the ns/pkt bench.
+        #   nix run .#series3-perf-annotate-live -- GEN DUT DUT_V4
+        series3-perf-annotate-live = import ./nix/series3-perf-annotate-live.nix {
+          inherit pkgs;
+        };
+        # T6: dual-link CPU-bound aggregate throughput. Both back-to-back
+        # ports driven at once so the receiver saturates and the fast
+        # path's freed CPU shows up as higher aggregate Gbps.
+        #   nix run .#series3-dual-link-ab -- GEN DUT DUT_A_V4 DUT_B_V4
+        series3-dual-link-ab = import ./nix/series3-dual-link-ab.nix {
+          inherit pkgs;
+        };
         series3-microbench = import ./nix/series3-microbench.nix {
           inherit pkgs;
         };
@@ -609,6 +646,19 @@
           proto-audit scan --proto-defs-dir ${./src/include/xdp2/proto_defs} --json \
             > $out/xdp2-scan.json
 
+          # PCAP round-trip summary + PCAP coverage manifest (pcap
+          # round-trip plan, Phase 6 — informational; the gates live in
+          # the proto-audit-pcap-roundtrip / proto-audit-pcap-coverage
+          # derivations). The wrapped binary supplies the source env vars.
+          ${proto-audit}/bin/proto-audit roundtrip --proto all --tier curated \
+            --gate 0 --min-byte-exact 0 \
+            --report $out/roundtrip.txt \
+            --json > $out/roundtrip.json 2>$out/roundtrip.log || true
+          ${proto-audit}/bin/proto-audit pcap-coverage \
+            --output $out/pcap_manifest.json \
+            --report $out/pcap-coverage.txt \
+            2>$out/pcap-coverage.log || true
+
           echo "Proto-audit report generated at: $out"
           ls -la $out/
         '';
@@ -672,6 +722,16 @@
         } ''
           mkdir -p $out
 
+          # PCAP round-trip plan, inc 7: without the templates env the
+          # all-path SYNTHESIZES pcaps (zero-value headers, e.g. NVMe/TCP
+          # hlen=0) and tshark cannot dissect them — the interactive
+          # `validate --proto NAME` is template-first, so the batch gate
+          # measured a different thing than local runs. Align them.
+          export PROTO_AUDIT_PCAP_TEMPLATES=${protoAuditSources.pcapTemplates}
+          # Lua dissectors for protocols stock Wireshark cannot decode
+          # (scsi.srp for the exported_pdu UpperPDU templates, etc.)
+          export PROTO_AUDIT_LUA_DIR=${proto-audit-bin}/share/proto-audit/lua
+
           # Run validate-all: validates each protocol's IR→PCAP→tshark round-trip
           proto-audit validate --proto all --tier curated --json \
             ${protoAuditFlags} \
@@ -683,6 +743,82 @@
 
           echo "Validation results in $out/"
           echo "Use as baseline: nix build .#proto-audit-validate-all"
+        '';
+
+        # PCAP coverage manifest + gap gate (pcap round-trip plan, Phase 0 —
+        # docs/pcap-roundtrip-plan.md). Records which curated protocols have
+        # pcaps across templates / corpus / OMI / xtcp2, and fails when more
+        # routable protocols than the baseline lack any pcap source.
+        proto-audit-pcap-coverage = pkgs.runCommand "proto-audit-pcap-coverage" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+            protoAuditSources.tshark
+          ];
+        } ''
+          mkdir -p $out
+
+          # Env vars (templates dir, corpus PDML, OMI pcaps, xtcp2 pcaps) come
+          # pre-set from the proto-audit wrapper.
+          set +e
+          proto-audit pcap-coverage \
+            --output $out/pcap_manifest.json \
+            --report $out/pcap-coverage.txt \
+            --fail-on-missing \
+            --max-missing ${toString pcapCoverageMaxMissing} \
+            2>$out/pcap-coverage.log
+          status=$?
+          set -e
+          cat $out/pcap-coverage.log >&2
+
+          if [ $status -ne 0 ]; then
+            echo "pcap coverage gap gate FAILED - see the gap list above" >&2
+            exit $status
+          fi
+
+          echo "PCAP coverage manifest + report written to $out"
+          ls -la $out/
+        '';
+
+        # PCAP round-trip gate (pcap round-trip plan, Phase 6 —
+        # docs/pcap-roundtrip-plan.md): re-run the full byte-exact scan in
+        # a store sandbox and fail on (a) a ByteExact count below the
+        # checked-in roundtrip_baseline ratchet, (b) a ByteExact share under
+        # 80%, or (c) any per-protocol tier regression vs the checked-in
+        # roundtrip_cache.json (--no-regressions). Improvements print in the
+        # build log — land them by committing the refreshed cache + baseline
+        # (roundtrip --update-cache locally).
+        proto-audit-pcap-roundtrip = pkgs.runCommand "proto-audit-pcap-roundtrip" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+            protoAuditSources.tshark
+          ];
+        } ''
+          mkdir -p $out
+
+          # Env vars (templates dir incl. the committed pcap_templates/, OMI
+          # pcaps, xtcp2 pcaps, and the baseline roundtrip_cache.json itself)
+          # come pre-set from the proto-audit wrapper.
+          set +e
+          proto-audit roundtrip --proto all --tier curated \
+            --gate 80 \
+            --min-byte-exact ${toString roundtripBaselineMin} \
+            --no-regressions \
+            --report $out/roundtrip.txt \
+            --json > $out/roundtrip.json 2>$out/roundtrip.log
+          status=$?
+          set -e
+          cat $out/roundtrip.log >&2
+          grep -A3 -E "^Summary|^ByteExact|^Gate" $out/roundtrip.txt >&2 || true
+
+          if [ $status -ne 0 ]; then
+            echo "round-trip regression gate FAILED (see the log above)" >&2
+            exit $status
+          fi
+
+          echo "Round-trip gate passed; report in $out"
+          ls -la $out/
         '';
 
         # Import development shell module
@@ -809,7 +945,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip;
 
           # ===================================================================
           # XDP2 Rust Reimplementation
@@ -1353,6 +1489,20 @@
           # (microbench) and
           # perf-results/2026-06-09-series3-cross-uarch/ (traffic A/B).
           inherit series3-traffic-ab;
+          # Willem-revalidation tracks (2026-08): real eth+IP+TCP/UDP
+          # evidence — latency, freed-CPU stream scaling, and live
+          # dissector cycle share. Usage:
+          #   SYSCTL_PATH=net.flow_dissector.eth_ip \
+          #     nix run .#series3-latency-ab -- hp2 hp5 10.10.0.5 fd10:10:0::5 5
+          #   nix run .#series3-stream-scaling-ab -- hp2 hp5 10.10.0.5
+          #   nix run .#series3-perf-annotate-live -- hp2 hp5 10.10.0.5
+          inherit series3-latency-ab;
+          inherit series3-stream-scaling-ab;
+          inherit series3-perf-annotate-live;
+          # T6 dual-link CPU-bound aggregate throughput. Usage:
+          #   SYSCTL_PATH=net.flow_dissector.eth_ip \
+          #     nix run .#series3-dual-link-ab -- hp2 hp5 10.10.0.5 10.10.1.5
+          inherit series3-dual-link-ab;
           inherit series3-microbench;
           inherit series3-pcap-microbench;
           inherit series3-soak;

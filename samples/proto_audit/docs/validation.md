@@ -16,10 +16,10 @@ implemented, and what each proves.
 | 2 | Synthetic round-trip | IR → PCAP → tshark → IR | Generated wire bytes parse back to same IR (bit-level correctness) | **Implemented** |
 | 3 | Corpus PDML extraction | corpus PCAP → tshark → IR | tshark's dissection of real traffic produces fields matching our IR | **Implemented** |
 | 4 | Corpus cross-source parse | corpus PCAP → {tshark, scapy} → compare values | Multiple parsers agree on real traffic (strongest agreement signal) | **Implemented** |
-| 5 | Generated vs corpus PCAP | IR → PCAP vs corpus PCAP | Our generated packets are structurally valid (same framing as real traffic) | Not implemented |
-| 6 | Corpus round-trip | corpus PCAP → IR → PCAP → compare | Real traffic survives IR round-trip (lossless representation) | Not implemented |
-| 7 | Per-source PCAP parse | corpus PCAP → source parser → verify | Each extractor correctly parses real packets (extractor fidelity) | Not implemented |
-| 8 | Generated PCAP multi-parse | IR → PCAP → {tshark, scapy, ...} → IR | Generated packets are valid across multiple dissectors | Not implemented |
+| 5 | Generated vs corpus PCAP | IR → PCAP vs corpus PCAP | Our generated packets are structurally valid (same framing as real traffic) | **Implemented** |
+| 6 | Corpus round-trip | corpus PCAP → IR → PCAP → compare | Real traffic survives IR round-trip (lossless representation) | **Implemented** |
+| 7 | Per-source PCAP parse | corpus PCAP → source parser → verify | Each extractor correctly parses real packets (extractor fidelity) | **Implemented** (tshark + native P2) |
+| 8 | Generated PCAP multi-parse | IR → PCAP → {tshark, scapy, ...} → IR | Generated packets are valid across multiple dissectors | **Implemented** (tshark + native P2 pair) |
 
 ### Approach Details
 
@@ -63,9 +63,17 @@ encoding we produce is parsed identically by an independent implementation.
 **Validation tier:** Gold (round-trip validated).
 
 **Coverage:** 205 of 206 curated protocols are routable (have PCAP generation
-paths). 85 currently pass Gold validation. Split-aware comparison tolerates
-tshark's byte-aligned PDML merging sub-byte fields. The remaining fail due to
-tshark dissection issues (NO_DISSECT) or field comparison tolerance (FAIL).
+paths). All 460 currently pass Gold validation (validate-all baseline;
+0 errors) — the last two, HTTP3 and OPC_DA, were closed by our own Lua
+dissectors loaded into every tshark invocation (`PROTO_AUDIT_LUA_DIR`,
+see [Protocol Dissectors](dissectors.md) and `specs/INDEX.md`): 39
+protocols across 16 families had no stock Wireshark 4.6 dissector for
+their wire format, and all of them now validate through the Lua layer
+(the SRP (10), SSP/SAS/ATA (8), port-table trio GUE/NATS/NETCONF (3),
+Falcon (9), DSA/EDSA (2), the application family Phonet, AIS, ACME,
+EST, RMON (5), and the namespaced HTTP3 + port-less OPC_DA pair).
+Split-aware comparison tolerates tshark's byte-aligned PDML merging
+sub-byte fields.
 
 See sections below for protocol stack construction, field defaults, and
 limitations.
@@ -141,9 +149,103 @@ Targets: `etherparse` (pure Rust, no runtime), `c` (pure text, no runtime),
 
 Batch mode: `crossgen --proto all` runs across all curated protocols.
 
-#### 6–8. Not Yet Implemented
+#### 6. Corpus Round-Trip (Implemented)
 
-See sections below for implementation sketches.
+**Command:** `proto-audit roundtrip --proto all --tier curated`
+(CI gate: `nix build .#proto-audit-pcap-roundtrip`)
+
+Real captures (hand templates, OMI market data, xtcp2 netlink captures) are
+parsed by the native IR-driven parser (P2), re-serialized in preserve mode,
+and compared byte-for-byte against the original file. Verdicts per protocol:
+**ByteExact** (all records identical), FieldExact (all field values +
+payload identical, undescribed framing bytes differ), Passthrough (byte
+copy that never produced the target's own layer), Fail.
+
+```
+pcap ──→ P2 parse ──→ PacketIR layers ──→ preserve-serialize ──→ pcap'
+                                                                │
+                          byte-exact compare  ←─────────────────┘
+```
+
+**What it proves:** the IR representation is lossless for real traffic —
+403 protocols measured, 338 ByteExact locally / 345 under the Nix gate
+(the store's generated templates add protocol coverage), gated at 80%
+plus a per-protocol no-regression check vs the checked-in
+`roundtrip_cache.json` and a count ratchet (`roundtrip_baseline`).
+
+#### 7. Per-Source PCAP Parse (Implemented: tshark + native P2)
+
+**Command:** `proto-audit crosscheck --pcap FILE` (single capture,
+`--protocol` filter) or `--gold-scan` (every Gold protocol's template)
+
+Real captures are dissected by tshark (P1 oracle, PDML) and by the native
+IR parser (P2); field values are joined on byte ranges and disagreements
+reported. Scapy extraction over pcaps remains future work.
+
+#### 8. Generated PCAP Multi-Parse (Implemented: tshark + native P2)
+
+**Command:** `proto-audit validate --proto NAME` (generates, re-dissects
+with tshark) plus `roundtrip --proto NAME` (re-parses with the native P2
+parser and compares bytes)
+
+Generated packets must survive both tshark's dissector and the native P2
+parse→serialize path. Multi-source beyond the tshark+P2 pair (Scapy,
+Kaitai) is future work.
+
+#### 5. Generated vs Corpus PCAP (Implemented)
+
+**Command:** `proto-audit framing [--proto NAME] [--tier curated] [--jobs N] [--output report.json]`
+
+For every curated protocol with both a generated pcap (the same
+template-first path `validate` uses) and corpus captures containing its
+tshark layer, the `framing` command dissects both sides and compares the
+**layer chain** — the encapsulation framing from the root to the target
+layer. Value agreement is deliberately out of scope (approaches #1–#4
+cover it): this approach measures structural validity, i.e. does our
+generated packet ride the same encapsulation as real traffic.
+
+Layer names are normalized before comparison: `geninfo`, `_ws.*`
+pseudo-protocols and tshark's synthetic `fake-field-wrapper` are dropped,
+and tshark names map to canonical where the name table knows them
+(`eth` == `Ethernet`, `ip` == `IPv4`). The best pair across all generated
+records × all corpus captures classifies the protocol:
+
+| Tier | Meaning |
+|------|---------|
+| `exact` | the generated chain equals a corpus chain |
+| `corpus_outer` | the generated chain is the tail of a corpus chain (real traffic adds outer encapsulation) |
+| `generated_outer` | a corpus chain is the tail of the generated chain |
+| `partial` | shared suffix of >= 2 layers (divergent middles) |
+| `diff` | only the target layer itself agrees |
+| `no_layer` | tshark did not dissect the target in our generated pcap |
+| `no_corpus_layer` | the target never appears in the sampled corpus packets |
+
+The compared layer is the first candidate actually present in the
+generated PDML, in `validate`'s own resolution order (name-table entry,
+decode-as tail, PDML alias) — so RTP_OPUS compares its rtp chain (the
+opus payload layer needs SDP negotiation), GRE_WCCPv2 its gre chain,
+DoT its tls chain and MPLS_PW_ETH its mpls chain.
+
+Current baseline (corpus PDML 308 dissectors; 460 candidates, 246 with
+corpus captures): **196 exact (79.7%), 18 partial, 26 diff, 0 no_layer,
+6 no_corpus_layer**. The 26 diffs are three honest structural classes: 12
+InfiniBand-family protocols whose only corpus capture uses the ERF link
+type (our RoCEv2/ethernet framing is the standard deployment), 7
+UpperPDU-only protocols (BLE_LL, H225, OCSP, RANAP, Radiotap, SMTP, WoL)
+whose generated frames use the exported-pdu encapsulation while the
+corpus captured the full real stack (SMTP, OCSP and Radiotap previously
+belonged here; their templates are real encapsulations now — SMTP
+eth/ip/tcp 25, OCSP HTTP-wrapped on 80, Radiotap DLT 127), and 10
+protocols whose only corpus
+capture uses a different (equally valid) framing (VRRP_IPv6's capture is
+IPv4-framed, ESP's is AH-tunneled, BACnet's is Arcnet, DoH's is plain
+UDP DNS, ATM's is Ethernet-LLC). The 18 partials share the target + >=1
+real parent (FC family over the corpus's fabric framing, TCAP/ISUP
+telephony stacks, SixLoWPAN/Zigbee-NWK radio stacks). The 6
+no_corpus_layers are layers the summary lists but whose 5-packet samples
+never contain (gRPC family, NTLMSSP, S7COMM, SDP). This is a report,
+not a gate: framing differences are expected wherever a template wraps a
+protocol in a convenient encapsulation.
 
 ---
 
@@ -156,8 +258,10 @@ See sections below for implementation sketches.
 | Corpus PDML (tshark) | 305 dissectors from 624 PCAPs | Silver | Real traffic, single parser |
 | Corpus cross-source | tshark + Scapy value comparison | Silver+ | Real traffic, two parsers |
 | Cross-generator round-trip | C, etherparse, Scapy, PCAP | Gold | Generator fidelity verified |
-| Generated vs corpus | — | — | Not yet implemented |
-| Corpus round-trip | — | — | Not yet implemented |
+| Corpus round-trip | 403 protocols with pcaps | Gold (ByteExact) | 338/403 ByteExact locally, 345 under the Nix gate; ratcheted + regression-gated |
+| Per-source PCAP parse | tshark + native P2 | Silver+ | Byte-range-joined value agreement on real captures |
+| Generated PCAP multi-parse | tshark + native P2 | Silver | Generated bytes survive both dissectors |
+| Generated vs corpus | 246 with corpus captures | 193 exact (78.5%) | Structural validity: framing matches real traffic |
 
 ---
 

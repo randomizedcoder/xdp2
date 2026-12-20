@@ -1039,13 +1039,12 @@ pub(crate) fn tshark_from_pcap_bytes(
 
 /// Find a PCAP file for a given protocol from templates or corpus.
 pub(crate) fn find_pcap_for_protocol(proto: &str) -> Option<PathBuf> {
-    let lower = proto.to_lowercase();
-    // Candidate file-name spellings: exact lowercase, and with dots/dashes stripped.
-    let filenames = [
-        format!("{}.pcap", lower),
-        format!("{}.pcap", lower.replace('.', "").replace('-', "_")),
-        format!("{}.pcap", lower.replace('-', "_")),
-    ];
+    // Candidate file names: systematic variants from the shared alias table
+    // (same resolution as load_pcap_template — pcap round-trip plan Phase 0.3)
+    let filenames: Vec<String> = generator::template_filename_candidates(proto)
+        .into_iter()
+        .map(|base| format!("{}.pcap", base))
+        .collect();
 
     // Candidate directories, in priority order.
     let mut dirs: Vec<PathBuf> = Vec::new();

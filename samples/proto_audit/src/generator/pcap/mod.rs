@@ -13,5 +13,40 @@ mod tests;
 
 // Public API (what external callers already use)
 pub use embedded::embedded_proto;
-pub use routing::{is_root, load_pcap_template, stack_route_for, PcapTemplate};
+pub use routing::{is_root, load_pcap_template, stack_route_for, template_filename_candidates, upper_pdu_dissectors, PcapTemplate};
 pub use serialize::{generate_pcap, generate_pcap_with_discovery, hex_dump, ipv4_checksum, pack_field, serialize_header, PcapOutput};
+pub(crate) use routing::upper_pdu_preamble;
+
+#[cfg(test)]
+pub(crate) mod test_util {
+    /// Serialize tests that modify PROTO_AUDIT_PCAP_TEMPLATES: env::set_var
+    /// is process-global, so concurrent tests race without this. Both the
+    /// generator tests and roundtrip_tests::pcap_generate_* use this guard —
+    /// two separate mutexes would not serialize them.
+    pub(crate) static ENV_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Temporarily redirect PROTO_AUDIT_PCAP_TEMPLATES to a non-existent
+    /// directory so generate_pcap uses synthetic stack construction instead
+    /// of template lookup. Restores the previous value on drop (an unrestored
+    /// set_var leaks the fake value into whichever test runs next).
+    pub(crate) struct NoTemplatesGuard {
+        prev: Option<String>,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+    impl NoTemplatesGuard {
+        pub(crate) fn new() -> Self {
+            let lock = ENV_MUTEX.lock().unwrap();
+            let prev = std::env::var("PROTO_AUDIT_PCAP_TEMPLATES").ok();
+            std::env::set_var("PROTO_AUDIT_PCAP_TEMPLATES", "/nonexistent_pcap_templates");
+            Self { prev, _lock: lock }
+        }
+    }
+    impl Drop for NoTemplatesGuard {
+        fn drop(&mut self) {
+            match &self.prev {
+                Some(v) => std::env::set_var("PROTO_AUDIT_PCAP_TEMPLATES", v),
+                None => std::env::remove_var("PROTO_AUDIT_PCAP_TEMPLATES"),
+            }
+        }
+    }
+}

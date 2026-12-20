@@ -105,7 +105,11 @@ fn roundtrip_kernel_tcp() {
     let fields = kernel::to_field_defs_with(&ks, &mappings);
 
     // source, dest, seq, ack_seq, doff, res1, cwr..fin (8 flags), window, check, urg_ptr
-    assert!(fields.len() >= 13, "TCP should have ≥13 fields, got {}", fields.len());
+    assert!(
+        fields.len() >= 13,
+        "TCP should have ≥13 fields, got {}",
+        fields.len()
+    );
     assert_field(&fields, "source", 0, 16, FieldType::Uint, Endian::Big);
     assert_field(&fields, "dest", 16, 16, FieldType::Uint, Endian::Big);
     assert_field(&fields, "seq", 32, 32, FieldType::Uint, Endian::Big);
@@ -206,8 +210,22 @@ fn roundtrip_scapy_ipv4() {
     assert_field(&proto.fields, "len", 16, 16, FieldType::Uint, Endian::Big);
     assert_field(&proto.fields, "flags", 48, 3, FieldType::Flags, Endian::Na);
     assert_field(&proto.fields, "proto", 72, 8, FieldType::Enum, Endian::Na);
-    assert_field(&proto.fields, "src", 96, 32, FieldType::Ipv4Addr, Endian::Big);
-    assert_field(&proto.fields, "dst", 128, 32, FieldType::Ipv4Addr, Endian::Big);
+    assert_field(
+        &proto.fields,
+        "src",
+        96,
+        32,
+        FieldType::Ipv4Addr,
+        Endian::Big,
+    );
+    assert_field(
+        &proto.fields,
+        "dst",
+        128,
+        32,
+        FieldType::Ipv4Addr,
+        Endian::Big,
+    );
 
     // Reverse: ByteEnumField → Enum, SourceIPField → Ipv4Addr
     assert!(mappings
@@ -231,11 +249,46 @@ fn roundtrip_scapy_tcp() {
     assert_field(&proto.fields, "seq", 32, 32, FieldType::Uint, Endian::Big);
     assert_field(&proto.fields, "ack", 64, 32, FieldType::Uint, Endian::Big);
     assert_field(&proto.fields, "dataofs", 96, 4, FieldType::Uint, Endian::Na);
-    assert_field(&proto.fields, "reserved", 100, 3, FieldType::Pad, Endian::Na);
-    assert_field(&proto.fields, "flags", 103, 9, FieldType::Flags, Endian::Big);
-    assert_field(&proto.fields, "window", 112, 16, FieldType::Uint, Endian::Big);
-    assert_field(&proto.fields, "chksum", 128, 16, FieldType::Uint, Endian::Big);
-    assert_field(&proto.fields, "urgptr", 144, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &proto.fields,
+        "reserved",
+        100,
+        3,
+        FieldType::Pad,
+        Endian::Na,
+    );
+    assert_field(
+        &proto.fields,
+        "flags",
+        103,
+        9,
+        FieldType::Flags,
+        Endian::Big,
+    );
+    assert_field(
+        &proto.fields,
+        "window",
+        112,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
+    assert_field(
+        &proto.fields,
+        "chksum",
+        128,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
+    assert_field(
+        &proto.fields,
+        "urgptr",
+        144,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
 }
 
 #[test]
@@ -249,7 +302,14 @@ fn roundtrip_scapy_udp() {
     assert_field(&proto.fields, "sport", 0, 16, FieldType::Uint, Endian::Big);
     assert_field(&proto.fields, "dport", 16, 16, FieldType::Uint, Endian::Big);
     assert_field(&proto.fields, "len", 32, 16, FieldType::Uint, Endian::Big);
-    assert_field(&proto.fields, "chksum", 48, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &proto.fields,
+        "chksum",
+        48,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
 }
 
 #[test]
@@ -261,7 +321,14 @@ fn roundtrip_scapy_ethernet() {
     assert_eq!(proto.fields.len(), 3);
     assert_eq!(proto.min_header_bits, 112);
     assert_field(&proto.fields, "dst", 0, 48, FieldType::MacAddr, Endian::Big);
-    assert_field(&proto.fields, "src", 48, 48, FieldType::MacAddr, Endian::Big);
+    assert_field(
+        &proto.fields,
+        "src",
+        48,
+        48,
+        FieldType::MacAddr,
+        Endian::Big,
+    );
     assert_field(&proto.fields, "type", 96, 16, FieldType::Enum, Endian::Big);
 
     assert!(mappings
@@ -282,7 +349,14 @@ fn roundtrip_tshark_ipv4() {
     let proto = tshark::to_protocol_def_with(&ip, &mappings);
 
     assert_eq!(proto.min_header_bits, 160);
-    assert_field(&proto.fields, "ip.proto", 72, 8, FieldType::Enum, Endian::Na);
+    assert_field(
+        &proto.fields,
+        "ip.proto",
+        72,
+        8,
+        FieldType::Enum,
+        Endian::Na,
+    );
     assert_field(
         &proto.fields,
         "ip.src",
@@ -299,7 +373,14 @@ fn roundtrip_tshark_ipv4() {
         FieldType::Ipv4Addr,
         Endian::Big,
     );
-    assert_field(&proto.fields, "ip.flags", 48, 8, FieldType::Flags, Endian::Na);
+    assert_field(
+        &proto.fields,
+        "ip.flags",
+        48,
+        8,
+        FieldType::Flags,
+        Endian::Na,
+    );
 
     // Reverse: tshark rules can produce these types at these bit widths
     assert!(mappings.matches_for(&FieldType::Enum, 8));
@@ -315,9 +396,30 @@ fn roundtrip_tshark_ethernet() {
     let proto = tshark::to_protocol_def_with(&eth, &mappings);
 
     assert_eq!(proto.min_header_bits, 112);
-    assert_field(&proto.fields, "eth.dst", 0, 48, FieldType::MacAddr, Endian::Big);
-    assert_field(&proto.fields, "eth.src", 48, 48, FieldType::MacAddr, Endian::Big);
-    assert_field(&proto.fields, "eth.type", 96, 16, FieldType::Enum, Endian::Big);
+    assert_field(
+        &proto.fields,
+        "eth.dst",
+        0,
+        48,
+        FieldType::MacAddr,
+        Endian::Big,
+    );
+    assert_field(
+        &proto.fields,
+        "eth.src",
+        48,
+        48,
+        FieldType::MacAddr,
+        Endian::Big,
+    );
+    assert_field(
+        &proto.fields,
+        "eth.type",
+        96,
+        16,
+        FieldType::Enum,
+        Endian::Big,
+    );
 
     assert!(mappings.matches_for(&FieldType::MacAddr, 48));
     assert!(mappings.matches_for(&FieldType::Enum, 16));
@@ -333,9 +435,30 @@ fn roundtrip_tshark_udp() {
     assert_eq!(proto.min_header_bits, 64);
     // payload and checksum.status should be filtered out
     assert_eq!(proto.fields.len(), 4);
-    assert_field(&proto.fields, "udp.srcport", 0, 16, FieldType::Uint, Endian::Big);
-    assert_field(&proto.fields, "udp.dstport", 16, 16, FieldType::Uint, Endian::Big);
-    assert_field(&proto.fields, "udp.length", 32, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &proto.fields,
+        "udp.srcport",
+        0,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
+    assert_field(
+        &proto.fields,
+        "udp.dstport",
+        16,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
+    assert_field(
+        &proto.fields,
+        "udp.length",
+        32,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
     assert_field(
         &proto.fields,
         "udp.checksum",
@@ -360,7 +483,14 @@ fn roundtrip_etherparse_ethernet() {
 
     assert_eq!(fields.len(), 3);
     assert_field(&fields, "source", 0, 48, FieldType::MacAddr, Endian::Big);
-    assert_field(&fields, "destination", 48, 48, FieldType::MacAddr, Endian::Big);
+    assert_field(
+        &fields,
+        "destination",
+        48,
+        48,
+        FieldType::MacAddr,
+        Endian::Big,
+    );
     assert_field(&fields, "ether_type", 96, 16, FieldType::Enum, Endian::Big);
 
     // Total: 112 bits = 14 bytes
@@ -378,7 +508,14 @@ fn roundtrip_etherparse_udp() {
 
     assert_eq!(fields.len(), 4);
     assert_field(&fields, "source_port", 0, 16, FieldType::Uint, Endian::Big);
-    assert_field(&fields, "destination_port", 16, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &fields,
+        "destination_port",
+        16,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
     assert_field(&fields, "length", 32, 16, FieldType::Uint, Endian::Big);
     assert_field(&fields, "checksum", 48, 16, FieldType::Uint, Endian::Big);
 
@@ -403,16 +540,51 @@ fn roundtrip_etherparse_ipv4() {
     assert_field(&fields, "dscp", 8, 6, FieldType::Uint, Endian::Na);
     assert_field(&fields, "ecn", 14, 2, FieldType::Uint, Endian::Na);
     assert_field(&fields, "total_len", 16, 16, FieldType::Uint, Endian::Big);
-    assert_field(&fields, "identification", 32, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &fields,
+        "identification",
+        32,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
     // After identification: +1 reserved bit gap
     assert_field(&fields, "dont_fragment", 49, 1, FieldType::Uint, Endian::Na);
-    assert_field(&fields, "more_fragments", 50, 1, FieldType::Uint, Endian::Na);
-    assert_field(&fields, "fragment_offset", 51, 13, FieldType::Uint, Endian::Big);
+    assert_field(
+        &fields,
+        "more_fragments",
+        50,
+        1,
+        FieldType::Uint,
+        Endian::Na,
+    );
+    assert_field(
+        &fields,
+        "fragment_offset",
+        51,
+        13,
+        FieldType::Uint,
+        Endian::Big,
+    );
     assert_field(&fields, "time_to_live", 64, 8, FieldType::Uint, Endian::Na);
     assert_field(&fields, "protocol", 72, 8, FieldType::Enum, Endian::Na);
-    assert_field(&fields, "header_checksum", 80, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &fields,
+        "header_checksum",
+        80,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
     assert_field(&fields, "source", 96, 32, FieldType::Ipv4Addr, Endian::Big);
-    assert_field(&fields, "destination", 128, 32, FieldType::Ipv4Addr, Endian::Big);
+    assert_field(
+        &fields,
+        "destination",
+        128,
+        32,
+        FieldType::Ipv4Addr,
+        Endian::Big,
+    );
 }
 
 #[test]
@@ -429,9 +601,30 @@ fn roundtrip_etherparse_tcp() {
     assert_eq!(fields.len(), 16);
 
     assert_field(&fields, "source_port", 0, 16, FieldType::Uint, Endian::Big);
-    assert_field(&fields, "destination_port", 16, 16, FieldType::Uint, Endian::Big);
-    assert_field(&fields, "sequence_number", 32, 32, FieldType::Uint, Endian::Big);
-    assert_field(&fields, "acknowledgment_number", 64, 32, FieldType::Uint, Endian::Big);
+    assert_field(
+        &fields,
+        "destination_port",
+        16,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
+    assert_field(
+        &fields,
+        "sequence_number",
+        32,
+        32,
+        FieldType::Uint,
+        Endian::Big,
+    );
+    assert_field(
+        &fields,
+        "acknowledgment_number",
+        64,
+        32,
+        FieldType::Uint,
+        Endian::Big,
+    );
 
     // TCP flags at explicit wire positions
     assert_field(&fields, "ns", 103, 1, FieldType::Flags, Endian::Na);
@@ -439,9 +632,23 @@ fn roundtrip_etherparse_tcp() {
     assert_field(&fields, "ece", 105, 1, FieldType::Flags, Endian::Na);
     assert_field(&fields, "fin", 111, 1, FieldType::Flags, Endian::Na);
 
-    assert_field(&fields, "window_size", 112, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &fields,
+        "window_size",
+        112,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
     assert_field(&fields, "checksum", 128, 16, FieldType::Uint, Endian::Big);
-    assert_field(&fields, "urgent_pointer", 144, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &fields,
+        "urgent_pointer",
+        144,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
 
     let total = fields.last().map(|f| f.offset_bits + f.size_bits).unwrap();
     assert_eq!(total, 160);
@@ -462,11 +669,25 @@ fn roundtrip_etherparse_ipv6() {
     // Starts at offset 4 (version:4 implicit)
     assert_field(&fields, "traffic_class", 4, 8, FieldType::Uint, Endian::Na);
     assert_field(&fields, "flow_label", 12, 20, FieldType::Uint, Endian::Big);
-    assert_field(&fields, "payload_length", 32, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &fields,
+        "payload_length",
+        32,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
     assert_field(&fields, "next_header", 48, 8, FieldType::Enum, Endian::Na);
     assert_field(&fields, "hop_limit", 56, 8, FieldType::Uint, Endian::Na);
     assert_field(&fields, "source", 64, 128, FieldType::Ipv6Addr, Endian::Big);
-    assert_field(&fields, "destination", 192, 128, FieldType::Ipv6Addr, Endian::Big);
+    assert_field(
+        &fields,
+        "destination",
+        192,
+        128,
+        FieldType::Ipv6Addr,
+        Endian::Big,
+    );
 
     let total = fields.last().map(|f| f.offset_bits + f.size_bits).unwrap();
     assert_eq!(total, 320); // 40 bytes
@@ -483,7 +704,14 @@ fn roundtrip_libpcap_ipv4_gencode() {
 
     assert_eq!(def.fields.len(), 4);
     assert_field(&def.fields, "protocol", 72, 8, FieldType::Enum, Endian::Na);
-    assert_field(&def.fields, "frag_off", 48, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &def.fields,
+        "frag_off",
+        48,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
     assert_field(
         &def.fields,
         "src_addr",
@@ -516,7 +744,14 @@ fn roundtrip_libpcap_udp_gencode() {
 
     assert_eq!(def.fields.len(), 2);
     assert_field(&def.fields, "src_port", 0, 16, FieldType::Uint, Endian::Big);
-    assert_field(&def.fields, "dst_port", 16, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &def.fields,
+        "dst_port",
+        16,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
 
     let total = def
         .fields
@@ -535,7 +770,14 @@ fn roundtrip_libpcap_tcp_gencode() {
 
     assert_eq!(def.fields.len(), 2);
     assert_field(&def.fields, "src_port", 0, 16, FieldType::Uint, Endian::Big);
-    assert_field(&def.fields, "dst_port", 16, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &def.fields,
+        "dst_port",
+        16,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
 }
 
 #[test]
@@ -546,7 +788,14 @@ fn roundtrip_libpcap_ipv6_gencode() {
         .unwrap();
 
     assert_eq!(def.fields.len(), 3);
-    assert_field(&def.fields, "next_header", 48, 8, FieldType::Enum, Endian::Na);
+    assert_field(
+        &def.fields,
+        "next_header",
+        48,
+        8,
+        FieldType::Enum,
+        Endian::Na,
+    );
     assert_field(
         &def.fields,
         "src_addr",
@@ -653,13 +902,34 @@ fn roundtrip_etherparse_overlay_gre() {
     let fields = etherparse::to_field_defs_with(&es, &mappings);
 
     assert_eq!(fields.len(), 7);
-    assert_field(&fields, "checksum_present", 0, 1, FieldType::Uint, Endian::Na);
+    assert_field(
+        &fields,
+        "checksum_present",
+        0,
+        1,
+        FieldType::Uint,
+        Endian::Na,
+    );
     assert_field(&fields, "reserved0", 1, 1, FieldType::Flags, Endian::Na);
     assert_field(&fields, "key_present", 2, 1, FieldType::Uint, Endian::Na);
-    assert_field(&fields, "sequence_present", 3, 1, FieldType::Uint, Endian::Na);
+    assert_field(
+        &fields,
+        "sequence_present",
+        3,
+        1,
+        FieldType::Uint,
+        Endian::Na,
+    );
     assert_field(&fields, "reserved1", 4, 9, FieldType::Flags, Endian::Big);
     assert_field(&fields, "version", 13, 3, FieldType::Uint, Endian::Na);
-    assert_field(&fields, "protocol_type", 16, 16, FieldType::Enum, Endian::Big);
+    assert_field(
+        &fields,
+        "protocol_type",
+        16,
+        16,
+        FieldType::Enum,
+        Endian::Big,
+    );
     let total = fields.last().map(|f| f.offset_bits + f.size_bits).unwrap();
     assert_eq!(total, 32); // 4 bytes
 }
@@ -674,8 +944,22 @@ fn roundtrip_etherparse_overlay_sctp() {
 
     assert_eq!(fields.len(), 4);
     assert_field(&fields, "source_port", 0, 16, FieldType::Uint, Endian::Big);
-    assert_field(&fields, "destination_port", 16, 16, FieldType::Uint, Endian::Big);
-    assert_field(&fields, "verification_tag", 32, 32, FieldType::Uint, Endian::Big);
+    assert_field(
+        &fields,
+        "destination_port",
+        16,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
+    assert_field(
+        &fields,
+        "verification_tag",
+        32,
+        32,
+        FieldType::Uint,
+        Endian::Big,
+    );
     assert_field(&fields, "checksum", 64, 32, FieldType::Uint, Endian::Big);
     let total = fields.last().map(|f| f.offset_bits + f.size_bits).unwrap();
     assert_eq!(total, 96); // 12 bytes
@@ -740,9 +1024,23 @@ fn roundtrip_etherparse_overlay_vxlan() {
     let fields = etherparse::to_field_defs_with(&es, &mappings);
 
     assert_eq!(fields.len(), 6);
-    assert_field(&fields, "reserved_flags0", 0, 4, FieldType::Flags, Endian::Na);
+    assert_field(
+        &fields,
+        "reserved_flags0",
+        0,
+        4,
+        FieldType::Flags,
+        Endian::Na,
+    );
     assert_field(&fields, "vni_valid", 4, 1, FieldType::Uint, Endian::Na);
-    assert_field(&fields, "reserved_flags1", 5, 3, FieldType::Flags, Endian::Na);
+    assert_field(
+        &fields,
+        "reserved_flags1",
+        5,
+        3,
+        FieldType::Flags,
+        Endian::Na,
+    );
     assert_field(&fields, "reserved1", 8, 24, FieldType::Flags, Endian::Big);
     assert_field(&fields, "vni", 32, 24, FieldType::Uint, Endian::Big);
     assert_field(&fields, "reserved2", 56, 8, FieldType::Flags, Endian::Na);
@@ -761,13 +1059,41 @@ fn roundtrip_libpcap_overlay_gre() {
     let fields = libpcap::struct_to_field_defs(&ls, &mappings);
 
     assert_eq!(fields.len(), 7);
-    assert_field(&fields, "gre_checksum_present", 0, 1, FieldType::Uint, Endian::Na);
+    assert_field(
+        &fields,
+        "gre_checksum_present",
+        0,
+        1,
+        FieldType::Uint,
+        Endian::Na,
+    );
     assert_field(&fields, "gre_reserved0", 1, 1, FieldType::Uint, Endian::Na);
-    assert_field(&fields, "gre_key_present", 2, 1, FieldType::Uint, Endian::Na);
-    assert_field(&fields, "gre_sequence_present", 3, 1, FieldType::Uint, Endian::Na);
+    assert_field(
+        &fields,
+        "gre_key_present",
+        2,
+        1,
+        FieldType::Uint,
+        Endian::Na,
+    );
+    assert_field(
+        &fields,
+        "gre_sequence_present",
+        3,
+        1,
+        FieldType::Uint,
+        Endian::Na,
+    );
     assert_field(&fields, "gre_reserved1", 4, 9, FieldType::Uint, Endian::Na);
     assert_field(&fields, "gre_version", 13, 3, FieldType::Uint, Endian::Na);
-    assert_field(&fields, "gre_protocol_type", 16, 16, FieldType::Enum, Endian::Big);
+    assert_field(
+        &fields,
+        "gre_protocol_type",
+        16,
+        16,
+        FieldType::Enum,
+        Endian::Big,
+    );
     let total = fields.last().map(|f| f.offset_bits + f.size_bits).unwrap();
     assert_eq!(total, 32); // 4 bytes
 }
@@ -798,8 +1124,22 @@ fn roundtrip_libpcap_overlay_dns() {
     assert_eq!(fields.len(), 6);
     assert_field(&fields, "dns_id", 0, 16, FieldType::Uint, Endian::Big);
     assert_field(&fields, "dns_flags", 16, 16, FieldType::Flags, Endian::Big);
-    assert_field(&fields, "dns_qd_count", 32, 16, FieldType::Uint, Endian::Big);
-    assert_field(&fields, "dns_ar_count", 80, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &fields,
+        "dns_qd_count",
+        32,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
+    assert_field(
+        &fields,
+        "dns_ar_count",
+        80,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
     let total = fields.last().map(|f| f.offset_bits + f.size_bits).unwrap();
     assert_eq!(total, 96); // 12 bytes
 }
@@ -808,25 +1148,32 @@ fn roundtrip_libpcap_overlay_dns() {
 // These test the generator directly without tshark (no #[ignore]).
 
 use crate::generator::pcap;
-use std::collections::BTreeMap;
 use crate::ir::ProtocolDef;
+use std::collections::BTreeMap;
 
 #[test]
 fn pcap_generate_ipv4_valid_checksum() {
+    // Synthetic stack: never consult pcap_templates (deterministic under
+    // parallel test runs — a real ipv4.pcap template changes the bytes)
+    let _guard = crate::generator::pcap::test_util::NoTemplatesGuard::new();
     let protos = BTreeMap::new();
     let target = ProtocolDef::new("IPv4", 160);
     let output = pcap::generate_pcap(&target, &protos).unwrap();
 
     // IPv4 header starts at byte 14 (after Ethernet)
     let ipv4_hdr = &output.packet_bytes[14..34];
-    assert_eq!(pcap::ipv4_checksum(ipv4_hdr), 0, "IPv4 checksum should verify to 0");
+    assert_eq!(
+        pcap::ipv4_checksum(ipv4_hdr),
+        0,
+        "IPv4 checksum should verify to 0"
+    );
 }
 
 #[test]
 fn pcap_generate_tcp_stack_correct() {
     // Point to non-existent dir so test exercises synthetic stack construction
-    let _prev = std::env::var("PROTO_AUDIT_PCAP_TEMPLATES").ok();
-    std::env::set_var("PROTO_AUDIT_PCAP_TEMPLATES", "/nonexistent_pcap_templates");
+    // (guard restores the value — a leaked set_var races every other test)
+    let _guard = crate::generator::pcap::test_util::NoTemplatesGuard::new();
     let mut protos = BTreeMap::new();
     protos.insert(
         "TCP".to_string(),
@@ -858,6 +1205,7 @@ fn pcap_generate_tcp_stack_correct() {
 
 #[test]
 fn pcap_generate_udp_stack_correct() {
+    let _guard = crate::generator::pcap::test_util::NoTemplatesGuard::new();
     let mut protos = BTreeMap::new();
     protos.insert(
         "UDP".to_string(),
@@ -879,6 +1227,7 @@ fn pcap_generate_udp_stack_correct() {
 
 #[test]
 fn pcap_file_starts_with_magic() {
+    let _guard = crate::generator::pcap::test_util::NoTemplatesGuard::new();
     let protos = BTreeMap::new();
     let target = ProtocolDef::new("IPv4", 160);
     let output = pcap::generate_pcap(&target, &protos).unwrap();
@@ -903,7 +1252,10 @@ fn pcap_roundtrip_ipv4_tshark() {
     let xml = tshark::run_tshark(&tmp, "tshark", 1).unwrap();
     let packets = tshark::parse_pdml(&xml).unwrap();
     let ip = tshark::extract_protocol_from_pdml(&packets, "ip");
-    assert!(ip.is_some(), "tshark should find IP protocol in generated PCAP");
+    assert!(
+        ip.is_some(),
+        "tshark should find IP protocol in generated PCAP"
+    );
 
     let _ = std::fs::remove_file(&tmp);
 }
@@ -936,7 +1288,10 @@ fn pcap_roundtrip_tcp_tshark() {
     let xml = tshark::run_tshark(&tmp, "tshark", 1).unwrap();
     let packets = tshark::parse_pdml(&xml).unwrap();
     let tcp = tshark::extract_protocol_from_pdml(&packets, "tcp");
-    assert!(tcp.is_some(), "tshark should find TCP protocol in generated PCAP");
+    assert!(
+        tcp.is_some(),
+        "tshark should find TCP protocol in generated PCAP"
+    );
 
     let _ = std::fs::remove_file(&tmp);
 }
@@ -958,9 +1313,23 @@ fn roundtrip_omi_soupbin_packet_header() {
 
     assert_eq!(def.fields.len(), 2);
     assert_eq!(def.min_header_bits, 24);
-    assert_field(&def.fields, "PacketLength", 0, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &def.fields,
+        "PacketLength",
+        0,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
     // char PacketType → Enum via field_type_overrides
-    assert_field(&def.fields, "PacketType", 16, 8, FieldType::Enum, Endian::Na);
+    assert_field(
+        &def.fields,
+        "PacketType",
+        16,
+        8,
+        FieldType::Enum,
+        Endian::Na,
+    );
 }
 
 #[test]
@@ -980,19 +1349,54 @@ fn roundtrip_omi_itch_non_cross_trade() {
     // 16+16+8+64+8+32+64+32+64 = 304 bits = 38 bytes
     assert_eq!(def.min_header_bits, 304);
 
-    assert_field(&def.fields, "StockLocate", 0, 16, FieldType::Uint, Endian::Big);
-    assert_field(&def.fields, "TrackingNumber", 16, 16, FieldType::Uint, Endian::Big);
+    assert_field(
+        &def.fields,
+        "StockLocate",
+        0,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
+    assert_field(
+        &def.fields,
+        "TrackingNumber",
+        16,
+        16,
+        FieldType::Uint,
+        Endian::Big,
+    );
     // OMI's char Timestamp is 1 byte — a known wire/struct divergence
     // (wire format uses 6 bytes). Preserved as a cross-source finding.
     assert_field(&def.fields, "Timestamp", 32, 8, FieldType::Uint, Endian::Na);
-    assert_field(&def.fields, "OrderReferenceNumber", 40, 64, FieldType::Uint, Endian::Big);
+    assert_field(
+        &def.fields,
+        "OrderReferenceNumber",
+        40,
+        64,
+        FieldType::Uint,
+        Endian::Big,
+    );
     // BuySellIndicator → Enum via field_type_overrides
-    assert_field(&def.fields, "BuySellIndicator", 104, 8, FieldType::Enum, Endian::Na);
+    assert_field(
+        &def.fields,
+        "BuySellIndicator",
+        104,
+        8,
+        FieldType::Enum,
+        Endian::Na,
+    );
     assert_field(&def.fields, "Shares", 112, 32, FieldType::Uint, Endian::Big);
     // char[8] → 64 bits, Na endian (ASCII symbol override)
     assert_field(&def.fields, "Stock", 144, 64, FieldType::Uint, Endian::Na);
     assert_field(&def.fields, "Price", 208, 32, FieldType::Uint, Endian::Big);
-    assert_field(&def.fields, "MatchNumber", 240, 64, FieldType::Uint, Endian::Big);
+    assert_field(
+        &def.fields,
+        "MatchNumber",
+        240,
+        64,
+        FieldType::Uint,
+        Endian::Big,
+    );
 }
 
 #[test]
@@ -1011,10 +1415,38 @@ fn roundtrip_omi_sbe_message_header() {
     assert_eq!(def.fields.len(), 4);
     assert_eq!(def.min_header_bits, 64);
     // CME SBE is little-endian by spec
-    assert_field(&def.fields, "BlockLength", 0, 16, FieldType::Uint, Endian::Little);
-    assert_field(&def.fields, "TemplateId", 16, 16, FieldType::Uint, Endian::Little);
-    assert_field(&def.fields, "SchemaId", 32, 16, FieldType::Uint, Endian::Little);
-    assert_field(&def.fields, "Version", 48, 16, FieldType::Uint, Endian::Little);
+    assert_field(
+        &def.fields,
+        "BlockLength",
+        0,
+        16,
+        FieldType::Uint,
+        Endian::Little,
+    );
+    assert_field(
+        &def.fields,
+        "TemplateId",
+        16,
+        16,
+        FieldType::Uint,
+        Endian::Little,
+    );
+    assert_field(
+        &def.fields,
+        "SchemaId",
+        32,
+        16,
+        FieldType::Uint,
+        Endian::Little,
+    );
+    assert_field(
+        &def.fields,
+        "Version",
+        48,
+        16,
+        FieldType::Uint,
+        Endian::Little,
+    );
 }
 
 #[test]
@@ -1070,4 +1502,496 @@ fn roundtrip_omi_eobi_v3_triangle_entries() {
         assert_eq!(p.omi_tshark_field, Some(field_name));
         assert_eq!(p.min_header_bytes, expected_bytes);
     }
+}
+
+/// SourcePaths filled from the PROTO_AUDIT_* environment (the way clap
+/// fills them for the binary); tests that need real defs skip when the
+/// sources are absent.
+fn env_paths() -> Option<crate::SourcePaths> {
+    let var = |k: &str| std::env::var(k).ok().map(std::path::PathBuf::from);
+    let paths = crate::SourcePaths {
+        proto_defs_dir: var("PROTO_AUDIT_PROTO_DEFS_DIR"),
+        kernel_src: var("PROTO_AUDIT_KERNEL_SRC"),
+        dpdk_src: var("PROTO_AUDIT_DPDK_SRC"),
+        ndpi_src: var("PROTO_AUDIT_NDPI_SRC"),
+        pppd_src: var("PROTO_AUDIT_PPPD_SRC"),
+        rdma_src: var("PROTO_AUDIT_RDMA_SRC"),
+        scapy_helper: var("PROTO_AUDIT_SCAPY_HELPER"),
+        python: std::env::var("PROTO_AUDIT_PYTHON").unwrap_or_else(|_| "python3".into()),
+        tshark_bin: std::env::var("PROTO_AUDIT_TSHARK_BIN").unwrap_or_else(|_| "tshark".into()),
+        pcap: var("PROTO_AUDIT_PCAP"),
+        etherparse_src: var("PROTO_AUDIT_ETHERPARSE_SRC"),
+        libpcap_src: var("PROTO_AUDIT_LIBPCAP_SRC"),
+        kaitai_dir: var("PROTO_AUDIT_KAITAI_DIR"),
+        suricata_dir: var("PROTO_AUDIT_SURICATA_DIR"),
+        omi_cstructs_dir: var("PROTO_AUDIT_OMI_CSTRUCTS_DIR"),
+        omi_lua_dir: var("PROTO_AUDIT_OMI_LUA_DIR"),
+        omi_pcaps_dir: var("PROTO_AUDIT_OMI_PCAPS_DIR"),
+        xtcp2_src: var("PROTO_AUDIT_XTCP2_SRC"),
+        xtcp2_pcaps: var("PROTO_AUDIT_XTCP2_PCAPS"),
+        xdp2_headers_dir: var("PROTO_AUDIT_XDP2_HEADERS_DIR"),
+    };
+    (paths.kernel_src.is_some() || paths.proto_defs_dir.is_some()).then_some(paths)
+}
+
+/// An iSCSI record whose BHS is the whole payload: the opcode dispatch
+/// must overlay the specific PDU def on the BHS bytes (the record carries
+/// one 48-byte blob that is both the generic header and the Login Request
+/// PDU — Wireshark dissects the BHS as the specific PDU's subtree).
+#[test]
+fn iscsi_login_req_overlays_bhs() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let data = std::fs::read("pcap_templates/iscsi_login_req.pcap").unwrap();
+    let f = crate::pcapfile::read_pcap(&data).unwrap();
+    let layers = crate::packet_parser::parse_packet(&f.packets[0].data, f.link_types[0], &ctx);
+    let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+    assert_eq!(names, vec!["Ethernet", "IPv4", "TCP", "iSCSI_Login_Req"]);
+    let pdu = layers.last().unwrap();
+    assert_eq!(pdu.len_bytes, 48);
+    assert!(
+        pdu.fields.len() >= 12,
+        "specific PDU def: {:?}",
+        pdu.fields
+            .iter()
+            .map(|f| f.name.clone())
+            .collect::<Vec<_>>()
+    );
+}
+
+/// An SCTP record (common header + one chunk): the chunk is an `_always`
+/// child whose dispatch field lives in the chunk itself, so it is followed
+/// only under the decode-as target (the scan names SCTP_Data).
+#[test]
+fn sctp_chunk_follows_under_target() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let data = std::fs::read("pcap_templates/sctp_data.pcap").unwrap();
+    let f = crate::pcapfile::read_pcap(&data).unwrap();
+    let rec = &f.packets[0];
+    let layers =
+        crate::packet_parser::parse_packet_as(&rec.data, f.link_types[0], &ctx, Some("SCTP_Data"));
+    let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+    assert_eq!(names, vec!["Ethernet", "IPv4", "SCTP", "SCTP_Data"]);
+    // without the target the payload stays verbatim (no phantom layers)
+    let plain = crate::packet_parser::parse_packet(&rec.data, f.link_types[0], &ctx);
+    assert_eq!(
+        plain.len(),
+        3,
+        "generic parse stops at the SCTP common header"
+    );
+}
+
+#[test]
+fn nvme_tcp_pdu_overlays_common_header() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    // The NVMe/TCP common header (type/flags/hlen/pdo/plen) IS the first 8
+    // bytes of every specific PDU: the parent template carries an unrouted
+    // TERM type (0x2), each child overlays the common header at the same
+    // offset and replaces it (Wireshark dissects the PDU as the specific
+    // subtype's subtree, not common-header + subtype).
+    let cases = [
+        ("pcap_templates/nvme_tcp.pcap", "NVMe_TCP", 8usize, 5usize),
+        (
+            "pcap_templates/nvme_tcp_icreq.pcap",
+            "NVMe_TCP_ICReq",
+            16,
+            9,
+        ),
+        (
+            "pcap_templates/nvme_tcp_icresp.pcap",
+            "NVMe_TCP_ICResp",
+            16,
+            9,
+        ),
+        ("pcap_templates/nvme_tcp_r2t.pcap", "NVMe_TCP_R2T", 24, 9),
+        ("pcap_templates/nvme_tcp_rsp.pcap", "NVMe_TCP_Rsp", 24, 10),
+        ("pcap_templates/nvme_tcp_data.pcap", "NVMe_TCP_Data", 24, 9),
+    ];
+    for (file, target, pdu_len, field_count) in cases {
+        let data = std::fs::read(file).unwrap();
+        let f = crate::pcapfile::read_pcap(&data).unwrap();
+        let layers = crate::packet_parser::parse_packet_as(
+            &f.packets[0].data,
+            f.link_types[0],
+            &ctx,
+            Some(target),
+        );
+        let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["Ethernet", "IPv4", "TCP", target],
+            "{file}: PDU layer must overlay the common header"
+        );
+        let pdu = layers.last().unwrap();
+        assert_eq!(pdu.len_bytes, pdu_len, "{file}: PDU length");
+        assert_eq!(pdu.fields.len(), field_count, "{file}: field count");
+    }
+}
+
+/// Falcon switch-header chains: [UDP → version-OV → ptype-OV → message]
+/// where each layer overlays the previous one's bytes. The walk must
+/// follow the whole chain (not stop at the first overlay) and end with
+/// the deepest message layer alone — both switch headers are replaced.
+#[test]
+fn falcon_switch_header_chain_overlays() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let _guard = crate::generator::pcap::test_util::NoTemplatesGuard::new();
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let protos = BTreeMap::new();
+    for (name, want_len, want_fields) in [
+        ("Falcon-Pull-Request", 32usize, 14usize),
+        ("Falcon-Pull-Data", 24, 11),
+        ("Falcon-Push-Data", 28, 13),
+        ("Falcon-Resync", 32, 16),
+        ("Falcon-Base-ACK", 32, 20),
+        ("Falcon-Ext-ACK", 72, 23),
+        // 26 fields = 9 base + 17 tail (falcon_nack_pkt BE branch:
+        // the RUE word is rsvd8:1 + rue_info:23 — NO oo_wind_notify,
+        // unlike Base-ACK's 21+2). The first non-vacuous run of this
+        // test showed the 28 here was a miscount that no real parse
+        // could ever satisfy.
+        ("Falcon-NACK", 40, 26),
+    ] {
+        let target = crate::generator::pcap::embedded_proto(name).unwrap();
+        let output = pcap::generate_pcap(&target, &protos).unwrap();
+        let layers = crate::packet_parser::parse_packet_as(
+            &output.packet_bytes,
+            output.link_type,
+            &ctx,
+            Some(name),
+        );
+        let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+        assert_eq!(names, vec!["Ethernet", "IPv4", "UDP", name], "{name}");
+        let msg = layers.last().unwrap();
+        assert_eq!(msg.len_bytes, want_len, "{name}: message length");
+        assert!(
+            msg.fields.len() >= want_fields,
+            "{name}: fields {:?}",
+            msg.fields.iter().map(|f| f.name.clone()).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn overlay_def_match_semantics() {
+    // The embedded defs are always available (no source paths needed).
+    let nvme_tcp = crate::generator::pcap::embedded_proto("NVMe_TCP").unwrap();
+    let icreq = crate::generator::pcap::embedded_proto("NVMe_TCP_ICReq").unwrap();
+    let ethernet = crate::generator::pcap::embedded_proto("Ethernet").unwrap();
+    let vlan = crate::generator::pcap::embedded_proto("VLAN").unwrap();
+
+    // The ICReq PDU restates `type` at the common header's offset 0: an
+    // overlay, despite the ICReq def's 16-byte minimum vs the header's 8
+    // (min coverage is deliberately not a gate — see overlay_def_match).
+    assert!(crate::packet_parser::overlay_def_match(
+        &nvme_tcp, &icreq, "type"
+    ));
+    // A VLAN tag cannot overlay the Ethernet header it hangs from: its
+    // ether_type field sits 16 bits in, not at Ethernet's offset 96 (double-
+    // tagged QinQ frames must serialize both tags sequentially).
+    assert!(!crate::packet_parser::overlay_def_match(
+        &ethernet,
+        &vlan,
+        "ether_type"
+    ));
+    // IPv4 carries no ether_type field: plain encapsulation is never an overlay.
+    let ipv4 = crate::generator::pcap::embedded_proto("IPv4").unwrap();
+    assert!(!crate::packet_parser::overlay_def_match(
+        &ethernet,
+        &ipv4,
+        "ether_type"
+    ));
+}
+
+/// IEEE 802.3: an Ethernet ethertype value below 1500 is a LENGTH — the
+/// payload is LLC (DSAP/SSAP/control), and BPDU-bearing templates ride the
+/// dsap route. The whole chain must tile: LLC's 3-byte header (the tshark
+/// def's 8-byte minimum carries the SNAP subtree; header_length caps the
+/// layer by the control byte), then STP's 35 bytes.
+#[test]
+fn stp_llc_chain_parses() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let data = std::fs::read("pcap_templates/stp.pcap").unwrap();
+    let f = crate::pcapfile::read_pcap(&data).unwrap();
+    let layers = crate::packet_parser::parse_packet_as(
+        &f.packets[0].data,
+        f.link_types[0],
+        &ctx,
+        Some("STP"),
+    );
+    let names: Vec<(String, usize, usize)> = layers
+        .iter()
+        .map(|l| (l.protocol.clone(), l.offset_bytes, l.len_bytes))
+        .collect();
+    // [Ethernet 0+14, LLC 14+3, STP 17+35] — the record is exactly 52 bytes
+    assert_eq!(
+        names,
+        vec![
+            ("Ethernet".into(), 0, 14),
+            ("LLC".into(), 14, 3),
+            ("STP".into(), 17, 35),
+        ]
+    );
+    // Field count varies with the source mix (12 under the bare-minimum
+    // env, 14+ once scapy/xdp2-header defs are present) — the invariant is
+    // that STP's own header is described, not an exact count.
+    assert!(
+        layers[2].fields.len() >= 12,
+        "STP should describe its header, got {} fields",
+        layers[2].fields.len()
+    );
+}
+
+/// CDP rides 802.3 → LLC (dsap 0xAA) → SNAP (Cisco OUI, PID 0x2000) → CDP:
+/// a four-layer chain where every hop dispatches on a different field.
+#[test]
+fn cdp_snaps_through_llc() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let data = std::fs::read("pcap_templates/cdp.pcap").unwrap();
+    let f = crate::pcapfile::read_pcap(&data).unwrap();
+    let layers = crate::packet_parser::parse_packet_as(
+        &f.packets[0].data,
+        f.link_types[0],
+        &ctx,
+        Some("CDP"),
+    );
+    let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+    assert_eq!(names, vec!["Ethernet", "LLC", "SNAP", "CDP"]);
+    assert_eq!(layers[1].offset_bytes, 14);
+    assert_eq!(layers[1].len_bytes, 3);
+    assert_eq!(layers[2].offset_bytes, 17);
+    assert_eq!(layers[2].len_bytes, 5);
+}
+
+/// ICMPv6 subtypes re-describe the ICMPv6 common header (the kernel def
+/// buries type inside the opaque mld_hdr; the hand-flattened embedded defs
+/// restate it at offset 0): MLD overlays the ICMPv6 layer, it does not
+/// follow it.
+#[test]
+fn icmpv6_subtypes_overlay_common_header() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    for (template, target, layer_len, nfields) in [
+        ("mld", "MLD", 24, 6),
+        ("mldv2_query", "MLDv2_Query", 26, 9),
+        ("mldv2_report", "MLDv2_Report", 8, 5),
+        ("ipv6_nd", "IPv6_ND", 24, 5),
+    ] {
+        let data = std::fs::read(format!("pcap_templates/{}.pcap", template)).unwrap();
+        let f = crate::pcapfile::read_pcap(&data).unwrap();
+        let layers = crate::packet_parser::parse_packet_as(
+            &f.packets[0].data,
+            f.link_types[0],
+            &ctx,
+            Some(target),
+        );
+        let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["Ethernet", "IPv6", target],
+            "{}: subtype replaces the generic ICMPv6 layer",
+            template
+        );
+        assert_eq!(layers[2].offset_bytes, 54, "{}", template);
+        assert_eq!(layers[2].len_bytes, layer_len, "{}", template);
+        assert_eq!(layers[2].fields.len(), nfields, "{}", template);
+    }
+}
+
+/// Decode-as preference: when the target protocol's own route fires on the
+/// parsed field value, it must not be shadowed by an earlier generic route
+/// that shares the value — GVRP and MVRP both route ether_type 0x88F5.
+#[test]
+fn decode_as_prefers_target_route() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let data = std::fs::read("pcap_templates/gvrp.pcap").unwrap();
+    let f = crate::pcapfile::read_pcap(&data).unwrap();
+    let generic = crate::packet_parser::parse_packet(&f.packets[0].data, f.link_types[0], &ctx);
+    assert_eq!(
+        generic.iter().map(|l| l.protocol.as_str()).collect::<Vec<_>>(),
+        vec!["Ethernet", "MVRP"],
+        "generic parse keeps the first-matching route"
+    );
+    let hinted = crate::packet_parser::parse_packet_as(
+        &f.packets[0].data,
+        f.link_types[0],
+        &ctx,
+        Some("GVRP"),
+    );
+    assert_eq!(
+        hinted.iter().map(|l| l.protocol.as_str()).collect::<Vec<_>>(),
+        vec!["Ethernet", "GVRP"],
+        "the decode-as target claims its own route"
+    );
+}
+
+/// Route children may use a dialect spelling ("ISIS" vs the canonical
+/// "IS-IS"): an extraction miss under the route spelling must not poison
+/// the route-key cache for the canonical spelling (and the retry must
+/// find the etherparse def either way).
+#[test]
+fn def_candidates_survive_dialect_spellings() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    // The route spelling first — it must not poison the cache entry.
+    let via_route = ctx.def_candidates("ISIS");
+    assert!(
+        via_route.iter().any(|d| !d.fields.is_empty()),
+        "ISIS route spelling must resolve to the IS-IS def"
+    );
+    let via_canonical = ctx.def_candidates("IS-IS");
+    assert_eq!(
+        via_route.len(),
+        via_canonical.len(),
+        "dialect spellings share one cache entry"
+    );
+    assert!(via_canonical.iter().any(|d| d.fields.len() == 8));
+}
+
+/// A def whose every field carries a foreign dissector prefix is another
+/// protocol's tree (tshark's SNAP def repeats the LLC subtree): such
+/// hybrids are demoted in the ranking and never qualify as overlays.
+#[test]
+fn foreign_tree_defs_demoted() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let snap = ctx.def_candidates("SNAP");
+    assert!(
+        snap.first().is_some_and(|d| d.fields.len() == 2 && d.min_header_bits == 40),
+        "the 5-byte own-named SNAP def ranks first, not the 8-byte LLC hybrid"
+    );
+    assert!(crate::commands::all_fields_foreign(&snap[snap.len() - 1]));
+}
+
+/// ── Phase 6.2: regression gate helpers ──
+/// Pure comparisons against the checked-in roundtrip cache — no env, no
+/// pcap sources (the derivation-level behavior is exercised by the
+/// `proto-audit-pcap-roundtrip` nix build; these tests pin the ranking
+/// and the report semantics).
+
+use crate::commands::{regression_report, tier_rank, RoundtripCacheEntry};
+
+fn cache_entry(tier: &str) -> RoundtripCacheEntry {
+    RoundtripCacheEntry {
+        tier: tier.to_string(),
+        target_layer: true,
+        template: "t.pcap".to_string(),
+        records: 1,
+        byte_exact: 1,
+        field_exact: 0,
+        fail: 0,
+        field_values: 4,
+        timestamp: String::new(),
+    }
+}
+
+#[test]
+fn tier_rank_orders_severity() {
+    assert!(tier_rank("byte_exact") > tier_rank("field_exact"));
+    assert!(tier_rank("field_exact") > tier_rank("passthrough"));
+    assert!(tier_rank("passthrough") > tier_rank("fail"));
+    assert_eq!(tier_rank("fail"), tier_rank("anything-unknown"));
+}
+
+#[test]
+fn regression_report_detects_and_ranks_changes() {
+    let mut baseline = BTreeMap::new();
+    baseline.insert("A".to_string(), cache_entry("byte_exact"));
+    baseline.insert("B".to_string(), cache_entry("byte_exact"));
+    baseline.insert("C".to_string(), cache_entry("passthrough"));
+    baseline.insert("D".to_string(), cache_entry("passthrough"));
+    // E: baseline byte_exact but no pcap any more
+    baseline.insert("E".to_string(), cache_entry("byte_exact"));
+
+    use crate::commands::RoundtripTier as T;
+    let measured = vec![
+        ("A".to_string(), T::ByteExact),  // unchanged
+        ("B".to_string(), T::Passthrough), // regression
+        ("C".to_string(), T::ByteExact),   // improvement
+        ("D".to_string(), T::Passthrough), // unchanged
+        ("NEW".to_string(), T::Fail),      // not in baseline: never a regression
+    ];
+
+    let (regressions, improvements) = regression_report(&baseline, &measured);
+    // B regressed; E lost its pcap source (unmeasured counts as a regression)
+    let regs: Vec<_> = regressions.iter().map(|(n, w, m)| (*n, *w, *m)).collect();
+    assert!(regs.contains(&("B", "byte_exact", "passthrough")));
+    assert!(regs.contains(&("E", "byte_exact", "unmeasured")));
+    assert_eq!(regs.len(), 2, "{:?}", regs);
+    assert_eq!(
+        improvements,
+        vec![("C", "passthrough", "byte_exact")],
+        "{:?}",
+        improvements
+    );
+}
+
+#[test]
+fn committed_roundtrip_cache_parses_and_is_self_consistent() {
+    // The checked-in baseline cache is what the nix gate reads via
+    // PROTO_AUDIT_ROUNDTRIP_CACHE; it must deserialize into the entry
+    // shape, and measuring exactly its tiers must produce an empty
+    // regression report (the ratchet/gate semantics).
+    let raw = std::fs::read_to_string("roundtrip_cache.json")
+        .expect("roundtrip_cache.json sits next to Cargo.toml");
+    let cache: BTreeMap<String, RoundtripCacheEntry> =
+        serde_json::from_str(&raw).expect("cache deserializes");
+    assert!(cache.len() > 300, "expected the full baseline, got {}", cache.len());
+    assert!(
+        cache.values().filter(|e| e.tier == "byte_exact").count() >= 338,
+        "baseline must carry the current ratchet floor"
+    );
+
+    use crate::commands::RoundtripTier as T;
+    let measured: Vec<(String, T)> = cache
+        .iter()
+        .map(|(n, e)| {
+            (
+                n.clone(),
+                match e.tier.as_str() {
+                    "byte_exact" => T::ByteExact,
+                    "field_exact" => T::FieldExact,
+                    "passthrough" => T::Passthrough,
+                    _ => T::Fail,
+                },
+            )
+        })
+        .collect();
+    let (regressions, improvements) = regression_report(&cache, &measured);
+    assert!(regressions.is_empty() && improvements.is_empty());
 }

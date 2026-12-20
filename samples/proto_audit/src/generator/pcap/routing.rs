@@ -8,49 +8,132 @@ use super::embedded::embedded_proto;
 
 /// Link-layer root protocols and their PCAP Data Link Types (DLTs).
 pub(super) const LINK_ROOTS: &[(&str, u32)] = &[
-    ("Ethernet",       1),    // DLT_EN10MB
-    ("Ethernet_802_3", 1),    // DLT_EN10MB (802.3 length framing)
-    ("HCI",            187),  // DLT_BLUETOOTH_HCI_H4
+    ("Ethernet", 1),       // DLT_EN10MB
+    ("Ethernet_802_3", 1), // DLT_EN10MB (802.3 length framing)
+    ("HCI_H4", 187),       // DLT_BLUETOOTH_HCI_H4 (1-byte H4 type envelope;
+                          // distinct from the "HCI" protocol, whose def is
+                          // the 3-byte kernel hci_command_hdr opcode+plen)
+    ("HCI_PHDR", 201),     // DLT_BLUETOOTH_HCI_H4_WITH_PHDR (4-byte direction phdr)
     // IB_LRH routed via UpperPDU (tshark doesn't support DLT_INFINIBAND=247)
-    ("CAN",            227),  // DLT_CAN_SOCKETCAN
-    ("CAN_FD",         227),  // DLT_CAN_SOCKETCAN
-    ("CAN_XL",         227),  // DLT_CAN_SOCKETCAN
-    ("IEEE802.11",     105),  // DLT_IEEE802_11
-    ("IEEE802154",     195),  // DLT_IEEE802_15_4
-    ("Netlink",        253),  // DLT_NETLINK
-    ("SLL",            113),  // DLT_LINUX_SLL
-    ("SLL2",           276),  // DLT_LINUX_SLL2
-    ("PPP",            9),    // DLT_PPP
-    // ATM routed via UpperPDU (tshark doesn't support DLT_ATM_RFC1483=11 from PCAP)
-    ("FC",             224),  // DLT_FC_2
-    ("ERF",            197),  // DLT_ERF
-    ("MPEG_TS",        243),  // DLT_MPEG_2_TS
-    ("UpperPDU",       252),  // DLT_WIRESHARK_UPPER_PDU
+    ("CAN", 227),        // DLT_CAN_SOCKETCAN
+    ("CAN_FD", 227),     // DLT_CAN_SOCKETCAN
+    ("CAN_XL", 227),     // DLT_CAN_SOCKETCAN
+    ("IEEE802.11", 105), // DLT_IEEE802_11
+    ("IEEE802154", 195), // DLT_IEEE802_15_4
+    ("Netlink", 253),    // DLT_NETLINK
+    ("SLL", 113),        // DLT_LINUX_SLL
+    ("SLL2", 276),       // DLT_LINUX_SLL2
+    ("PPP", 9),          // DLT_PPP
+    ("PPI", 192),       // DLT_PPI (pcap-file link-layer wrapper)
+    ("ATM", 100),      // DLT_ATM_RFC1483 (LLC/SNAP over AAL5)
+    ("FC", 224),       // DLT_FC_2
+    ("ERF", 197),      // DLT_ERF
+    ("Radiotap", 127), // DLT_IEEE802_11_RADIOTAP
+    ("MPEG_TS", 243),  // DLT_MPEG_2_TS
+    ("UpperPDU", 252), // DLT_WIRESHARK_UPPER_PDU
+    ("MTP3", 141),    // DLT_MTP3 (SS7 message transfer part 3)
+    ("SCCP", 142),    // DLT_SCCP (SS7 signalling connection control part)
 ];
+
+/// Separator-insensitive lookup key for protocol names.
+///
+/// The canonical name table and the route tables use different separator
+/// conventions for the same protocol (canonical "VXLAN-GPE" vs route key
+/// "VXLAN_GPE", "IS-IS" vs "ISIS", "Modbus TCP" vs "MODBUS_TCP"). All
+/// route/root/UpperPDU lookups go through this key so both dialects resolve
+/// to the same entry. No two current entries collide under this normalization
+/// (verified across STACK_ROUTES, UPPER_PDU_DISSECTORS, LINK_ROOTS, and the
+/// 567 canonical names).
+pub fn route_key(name: &str) -> String {
+    name.to_lowercase().replace(['-', '_', ' ', '.'], "")
+}
 
 /// Check if a protocol is a link-layer root (i.e., it can be the first layer in a PCAP).
 pub fn is_root(name: &str) -> bool {
-    LINK_ROOTS.iter().any(|(root, _)| *root == name)
+    let key = route_key(name);
+    LINK_ROOTS.iter().any(|(root, _)| route_key(root) == key)
+}
+
+/// First link-layer root protocol registered for a PCAP Data Link Type
+/// (DLT 1 → "Ethernet", which shadows Ethernet_802_3 in declaration order).
+/// Returns None for link types with no registered root protocol.
+pub fn root_for_link_type(dlt: u32) -> Option<&'static str> {
+    LINK_ROOTS
+        .iter()
+        .find(|(_, d)| *d == dlt)
+        .map(|(root, _)| *root)
+}
+
+/// The stack routing table: (child, parent, parent_dispatch_field,
+/// dispatch_value). P2 (`packet_parser`) walks packets by these routes; the
+/// generator builds stacks with them.
+pub fn stack_routes() -> &'static [(&'static str, &'static str, &'static str, u64)] {
+    STACK_ROUTES
+}
+
+/// Wireshark Upper PDU dissector table (canonical → exported_pdu dissector
+/// name), used by P2 to resolve the inner protocol of DLT_WIRESHARK_UPPER_PDU
+/// captures.
+pub fn upper_pdu_dissectors() -> &'static [(&'static str, &'static str)] {
+    UPPER_PDU_DISSECTORS
+}
+
+/// Canonical protocol whose exported_pdu dissector name matches (first
+/// declaration wins for dissectors shared by a protocol family).
+pub fn canonical_for_upper_pdu(dissector: &str) -> Option<&'static str> {
+    UPPER_PDU_DISSECTORS
+        .iter()
+        .find(|(_, d)| *d == dissector)
+        .map(|(canonical, _)| *canonical)
 }
 
 /// Get the PCAP Data Link Type for a root protocol.
 fn dlt_for_root(name: &str) -> u32 {
+    let key = route_key(name);
     LINK_ROOTS
         .iter()
-        .find(|(r, _)| *r == name)
+        .find(|(r, _)| route_key(r) == key)
         .map(|(_, d)| *d)
         .unwrap_or(1)
 }
 
 /// Look up a STACK_ROUTES entry for a child protocol.
 pub fn stack_route_for(child: &str) -> Option<(&'static str, &'static str, &'static str, u64)> {
+    let key = route_key(child);
     STACK_ROUTES
         .iter()
-        .find(|(c, _, _, _)| *c == child)
+        .find(|(c, _, _, _)| route_key(c) == key)
         .copied()
 }
 
 /// Wireshark Upper PDU dissector names for protocols routed via DLT_WIRESHARK_UPPER_PDU.
+/// Field defaults for UpperPDU synthesis: the kernel structs these IR defs
+/// are extracted from carry no default values, so the synthesized payload
+/// would start with a zero opcode — dissecting as the zero-value message
+/// variant (every SRP protocol validated as a Login Request). These
+/// defaults make the payload carry the protocol's own opcode so the Lua
+/// dissectors under `lua/` (specs/INDEX.md) dissect the right message.
+pub(super) const UPPER_PDU_FIELD_DEFAULTS: &[(&str, &str, u64)] = &[
+    // SRP opcodes — enum srp_opcode, include/scsi/srp.h
+    ("SRP_Login_Req", "opcode", 0x00),
+    ("SRP_TSK_Mgmt", "opcode", 0x01),
+    ("SRP_Cmd", "opcode", 0x02),
+    ("SRP_I_Logout", "opcode", 0x03),
+    ("SRP_T_Logout", "opcode", 0x80),
+    ("SRP_Cred_Req", "opcode", 0x81),
+    ("SRP_Login_Rsp", "opcode", 0xc0),
+    ("SRP_Rsp", "opcode", 0xc1),
+    ("SRP_Login_Rej", "opcode", 0xc2),
+    ("SRP_Cred_Rsp", "opcode", 0x42),
+    // SAS/SSP + ATA FIS — frame/type bytes per T10 SAS-3 / T13 Serial ATA
+    // (struct ssp_frame_hdr / sas_identify_frame / host_to_dev_fis /
+    // dev_to_host_fis, include/scsi/sas.h; lua/sas_ssp.lua, lua/ata_fis.lua)
+    ("SSP_Frame_Hdr", "frame_type", 0x06), // SSP COMMAND
+    ("SAS_Identify", "frame_type_dev_type", 0x10), // frame_type=1 (IDENTIFY)
+    ("ATA_H2D_FIS", "fis_type", 0x27),
+    ("ATA_D2H_FIS", "fis_type", 0x34),
+];
+
 pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("BT_RFCOMM", "btrfcomm"),
     ("BT_BNEP", "btbnep"),
@@ -63,7 +146,8 @@ pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("Phonet", "phonet"),
     ("MCTP", "mctp"),
     ("X25", "x.25"),
-    // DSA (Marvell DSA tag): no tshark dissector exists
+    // DSA (Marvell 4-byte tag, name-registered in lua/dsa_edsa.lua)
+    ("DSA", "dsa"),
     ("AMQP", "amqp"),
     ("NFS", "rpc"),
     ("STT", "stt"),
@@ -72,8 +156,28 @@ pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("WOL", "wol"),
     ("SMTP", "smtp"),
     ("IB_LRH", "infiniband"),
+    // IB transport-header children: the infiniband dissector always adds its
+    // tree (starts at LRH), so a bare child header still dissects — and the
+    // pdml alias table already maps every IB* child to the "infiniband" layer
+    ("IB_BTH", "infiniband"),
+    ("IB_GRH", "infiniband"),
+    ("IB_DETH", "infiniband"),
+    ("IB_RETH", "infiniband"),
+    ("IB_AETH", "infiniband"),
+    ("IB_RDETH", "infiniband"),
+    ("IB_AtomicETH", "infiniband"),
+    ("IB_ImmDt", "infiniband"),
+    ("IB_MAD", "infiniband"),
     ("ATM", "atm"),
     ("FDDI", "fddi"),
+    // Storage families (plan Phase 5): exported_pdu stub templates. Generic
+    // dissectors cover whole families — first declaration wins for the auto
+    // stack walk; the roundtrip scan uses the template's own protocol
+    // instead (decode-as semantics)
+    ("L2CAP", "btl2cap"),
+    ("BT ATT", "btatt"),
+    ("BT SMP", "btsmp"),
+    ("BLE_LL", "btle"),
     // Phase 5b
     ("SCCP", "sccp"),
     ("ISUP", "isup"),
@@ -86,7 +190,11 @@ pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("H245", "h245"),
     ("SDP", "sdp"),
     ("WebSocket", "websocket"),
-    ("HTTP3", "http3"),
+    // http3.frames, not http3: a Lua Proto("http3") cannot coexist with
+    // the stock dissector (same-name collision), so the namespaced
+    // frames dissector owns the exported_pdu name (name table .tshark()
+    // slot matches).
+    ("HTTP3", "http3.frames"),
     ("UDS", "uds"),
     ("XCP", "xcp"),
     ("LoRaWAN", "lorawan"),
@@ -145,25 +253,25 @@ pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("FCP_RSP", "fcp"),
     ("FCP_RSP_EXT", "fcp"),
     ("FCP_SRR", "fcp"),
-    ("FC_ELS_FLOGI", "fc.els"),
-    ("FC_ELS_LOGO", "fc.els"),
-    ("FC_ELS_PRLI", "fc.els"),
-    ("FC_ELS_ADISC", "fc.els"),
-    ("FC_ELS_RSCN", "fc.els"),
-    ("FC_ELS_SCR", "fc.els"),
-    ("FC_ELS_LS_ACC", "fc.els"),
-    ("FC_ELS_LS_RJT", "fc.els"),
-    ("FC_CT_HDR", "fc.ct"),
-    ("FC_NS_GID_FT", "fc.ct"),
-    ("FC_NS_GPN_FT_Rsp", "fc.ct"),
-    ("SSP_Frame_Hdr", "sas"),
-    ("SSP_Command_IU", "sas"),
-    ("SSP_Response_IU", "sas"),
-    ("SSP_XFER_RDY", "sas"),
-    ("SSP_TMF_IU", "sas"),
-    ("ATA_H2D_FIS", "ata"),
-    ("ATA_D2H_FIS", "ata"),
-    ("SAS_Identify", "sas"),
+    ("FC_ELS_FLOGI", "fcels"),
+    ("FC_ELS_LOGO", "fcels"),
+    ("FC_ELS_PRLI", "fcels"),
+    ("FC_ELS_ADISC", "fcels"),
+    ("FC_ELS_RSCN", "fcels"),
+    ("FC_ELS_SCR", "fcels"),
+    ("FC_ELS_LS_ACC", "fcels"),
+    ("FC_ELS_LS_RJT", "fcels"),
+    ("FC_CT_HDR", "fcct"),
+    ("FC_NS_GID_FT", "fcct"),
+    ("FC_NS_GPN_FT_Rsp", "fcct"),
+    ("SSP_Frame_Hdr", "ssp.frame_hdr"),
+    ("SSP_Command_IU", "ssp.command_iu"),
+    ("SSP_Response_IU", "ssp.response_iu"),
+    ("SSP_XFER_RDY", "ssp.xfer_rdy_iu"),
+    ("SSP_TMF_IU", "ssp.tmf_iu"),
+    ("ATA_H2D_FIS", "ata.h2d_fis"),
+    ("ATA_D2H_FIS", "ata.d2h_fis"),
+    ("SAS_Identify", "sas.identify"),
 ];
 
 /// One layer in the protocol stack being constructed.
@@ -202,6 +310,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("PROFINET", "Ethernet", "ether_type", 0x8892),
     ("FCoE", "Ethernet", "ether_type", 0x8906),
     ("FIP", "Ethernet", "ether_type", 0x8914),
+    ("IB_GRH", "Ethernet", "ether_type", 0x8915), // RoCEv2: GRH follows directly
     ("Slow_Protocols", "Ethernet", "ether_type", 0x8809),
     ("LACP", "Ethernet", "ether_type", 0x8809),
     ("MAC_Control", "Ethernet", "ether_type", 0x8808),
@@ -241,6 +350,8 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("EIGRP", "IPv4", "protocol", 88),
     // ── L3: IPv6 (next_header dispatch) ──
     ("ICMPv6", "IPv6", "next_header", 58),
+    ("UDP", "IPv6", "next_header", 17),
+    ("TCP", "IPv6", "next_header", 6),
     ("IPv6_EH", "IPv6", "next_header", 0),
     ("IPv6_DestOpts", "IPv6", "next_header", 60),
     ("IPv6_Routing", "IPv6", "next_header", 43),
@@ -285,6 +396,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("SRT", "UDP", "dst_port", 1935),
     // ── L4: TCP port dispatch (stack: Eth → IPv4 → TCP → target) ──
     ("HTTP", "TCP", "dst_port", 80),
+    ("SMTP", "TCP", "dst_port", 25),
     ("TLS", "TCP", "dst_port", 443),
     ("BGP", "TCP", "dst_port", 179),
     ("SSH", "TCP", "dst_port", 22),
@@ -303,6 +415,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("MODBUS_TCP", "TCP", "dst_port", 502),
     ("DNP3", "TCP", "dst_port", 20000),
     ("ENIP", "TCP", "dst_port", 44818),
+    ("ENIP", "UDP", "dst_port", 44818),
     ("OPC_UA", "TCP", "dst_port", 4840),
     ("RTSP", "TCP", "dst_port", 554),
     ("Skinny", "TCP", "dst_port", 2000),
@@ -327,18 +440,21 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("MPLS_OAM", "UDP", "dst_port", 3503),
     ("Teredo", "UDP", "dst_port", 3544),
     ("NetFlow_v9", "UDP", "dst_port", 2055),
-    ("TPLINK_SMARTHOME", "UpperPDU", "_always", 0),
+    ("TPLINK_SMARTHOME", "UDP", "dst_port", 9999),
     ("ONC_RPC", "UDP", "dst_port", 111),
     // ── Additional TCP routes ──
     ("HTTP2", "TCP", "dst_port", 443),
     ("IEC_MMS", "TCP", "dst_port", 102),
     ("SMB2", "TCP", "dst_port", 445),
+    ("AMQP", "TCP", "dst_port", 5672),
     ("STT", "UpperPDU", "_always", 0),
     ("ZeroMQ", "TCP", "dst_port", 5555),
     ("LDP", "TCP", "dst_port", 646),
     ("iSCSI", "TCP", "dst_port", 3260),
     ("NFS", "UpperPDU", "_always", 0),
-    ("NVMe", "TCP", "dst_port", 4420),
+    // NOTE: NVMe/TCP port 4420 is owned by NVMe_TCP below (the common PDU
+    // header dissector); a bare "NVMe" route here shadowed it and made every
+    // port-4420 record parse as the NVMe command layer instead.
     // ── Sub-protocol dispatch (IGMP, ICMPv6, etc.) ──
     ("IGMPv3_Query", "IGMP", "type", 0x11),
     ("IGMPv3_Report", "IGMP", "type", 0x22),
@@ -349,20 +465,39 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("SCTP_Chunk", "SCTP", "_always", 0),
     ("EAP", "EAPOL", "_always", 0),
     ("CIP", "UpperPDU", "_always", 0),
-    // ── Bluetooth (DLT=187, root=HCI) ──
-    ("HCI_CMD", "HCI", "type", 0x01),
-    ("HCI_ACL", "HCI", "type", 0x02),
-    ("HCI_SCO", "HCI", "type", 0x03),
-    ("HCI_Event", "HCI", "type", 0x04),
-    ("HCI_ISO", "HCI", "type", 0x05),
+    // ── Bluetooth (DLT=187, root=HCI_H4; the 1-byte H4 type envelope
+    // carries the whole family — command/event/ACL/SCO/ISO) ──
+    ("HCI_H4", "HCI_PHDR", "_always", 0),
+    ("HCI", "HCI_H4", "type", 0x01),
+    ("HCI_CMD", "HCI_H4", "type", 0x01),
+    ("HCI_ACL", "HCI_H4", "type", 0x02),
+    ("HCI_SCO", "HCI_H4", "type", 0x03),
+    ("HCI_Event", "HCI_H4", "type", 0x04),
+    ("HCI_ISO", "HCI_H4", "type", 0x05),
     ("L2CAP", "HCI_ACL", "_always", 0),
     ("BT_ATT", "L2CAP", "cid", 0x0004),
     ("BT_SMP", "L2CAP", "cid", 0x0006),
+    // L2CAP connectionless data channel (CID 0x0002): the payload starts
+    // with a 2-byte PSM, which tshark's btl2cap dissector uses to dispatch
+    // (btrfcomm/btsdp/btavdtp all require the btl2cap_data_t context, so
+    // exported_pdu UpperPDU frames can never reach them)
+    ("L2CAP_CL", "L2CAP", "cid", 0x0002),
+    ("BT_RFCOMM", "L2CAP_CL", "psm", 0x0003),
+    ("BT_SDP", "L2CAP_CL", "psm", 0x0001),
+    ("BT_AVDTP", "L2CAP_CL", "psm", 0x0019),
     // ── InfiniBand (via UpperPDU, tshark doesn't support DLT_INFINIBAND) ──
     ("IB_LRH", "UpperPDU", "_always", 0),
     ("IB_GRH", "IB_LRH", "lnh", 0x03),
     ("IB_BTH", "IB_LRH", "lnh", 0x02),
     ("IB_DETH", "IB_BTH", "opcode", 100),
+    ("IB_MAD", "IB_DETH", "_always", 0),
+    // NVMe/RDMA CM private data rides a CM MAD (class 7) with attr 0x0010/13/12
+    ("NVMe_RDMA_CM_Req", "IB_MAD", "attr_id", 0x0010),
+    ("NVMe_RDMA_CM_Rep", "IB_MAD", "attr_id", 0x0013),
+    ("NVMe_RDMA_CM_Rej", "IB_MAD", "attr_id", 0x0012),
+    // RoCEv2: BTH follows the GRH (next header 0x1B) — listed after the
+    // LRH route so the synthesizer keeps the UpperPDU root
+    ("IB_BTH", "IB_GRH", "next_header", 0x1B),
     ("IB_RETH", "IB_BTH", "opcode", 10),
     ("IB_AETH", "IB_BTH", "opcode", 17),
     ("IB_RDETH", "IB_BTH", "opcode", 40),
@@ -381,17 +516,18 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("ISIS", "LLC", "dsap", 0xFE),
     ("CDP", "SNAP", "protocol_id", 0x2000),
     // ── UpperPDU fallback (DLT=252) ──
-    ("BT_RFCOMM", "UpperPDU", "_always", 0),
     ("BT_BNEP", "UpperPDU", "_always", 0),
-    ("BT_SDP", "UpperPDU", "_always", 0),
-    ("BT_AVDTP", "UpperPDU", "_always", 0),
-    ("SCSI", "UpperPDU", "_always", 0),
-    ("iSER", "UpperPDU", "_always", 0),
+    // STT: the outer IP proto is 6 and the 20-byte fake-TCP header carries
+    // dport 7471; tshark's stt_ip heuristic requires ip.try_heuristic_first
+    ("STT", "TCP", "dport", 7471),
+    ("SCSI", "FCP_CMND", "_always", 0),
+    ("iSER", "UDP", "dst_port", 4791),
+    ("OCSP", "TCP", "dst_port", 80),
     ("NTLMSSP", "UpperPDU", "_always", 0),
     ("OCSP", "UpperPDU", "_always", 0),
     ("Phonet", "UpperPDU", "_always", 0),
-    ("MCTP", "UpperPDU", "_always", 0),
-    ("X25", "UpperPDU", "_always", 0),
+    ("MCTP", "SLL", "protocol", 0x00FA),
+    ("X25", "LLC", "dsap", 0x7E),
     ("DSA", "UpperPDU", "_always", 0),
     ("ATM", "UpperPDU", "_always", 0),
     // ── Phase 5: Additional protocols ──
@@ -415,15 +551,17 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("MSDP", "TCP", "dst_port", 639),
     ("FDDI", "UpperPDU", "_always", 0),
     // ── Phase 5b: Telecom / Signaling (SS7/SIGTRAN) ──
+    // MTP3 (DLT 141) hands to ISUP on service indicator 5; SCCP (DLT 142)
+    // carries TCAP in UDT data (2020 message format: type+class+3 pointers)
     ("SCCP", "UpperPDU", "_always", 0),
     ("M3UA", "SCTP", "dst_port", 2905),
     ("M2PA", "SCTP", "dst_port", 3565),
     ("SUA", "SCTP", "dst_port", 14001),
-    ("ISUP", "UpperPDU", "_always", 0),
-    ("TCAP", "UpperPDU", "_always", 0),
+    ("ISUP", "MTP3", "si", 0x05),
+    ("TCAP", "SCCP", "_always", 0),
     // ── Phase 5b: Mobile Core ──
     ("GTP_Prime", "UDP", "dst_port", 3386),
-    ("BSSGP", "UpperPDU", "_always", 0),
+    ("BSSGP", "UDP", "dst_port", 23000),
     ("NAS_EPS", "UpperPDU", "_always", 0),
     ("NAS_5GS", "UpperPDU", "_always", 0),
     ("S1AP", "SCTP", "dst_port", 36412),
@@ -433,19 +571,19 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("MEGACO", "UDP", "dst_port", 2944),
     ("H323", "TCP", "dst_port", 1720),
     ("H225", "UpperPDU", "_always", 0),
-    ("H245", "UpperPDU", "_always", 0),
+    ("H245", "TCP", "dst_port", 1503),
     ("T38", "UDP", "dst_port", 4000),
     ("SDP", "UpperPDU", "_always", 0),
     ("RTMP", "TCP", "dst_port", 1935),
     // ── Phase 5b: Modern Web ──
     ("gRPC", "TCP", "dst_port", 50051),
-    ("WebSocket", "UpperPDU", "_always", 0),
+    ("WebSocket", "TCP", "dst_port", 80),
     ("HTTP3", "UpperPDU", "_always", 0),
     // ── Phase 5b: Automotive / Industrial ──
     ("SOME_IP", "UDP", "dst_port", 30490),
     ("DoIP", "TCP", "dst_port", 13400),
-    ("UDS", "UpperPDU", "_always", 0),
-    ("XCP", "UpperPDU", "_always", 0),
+    ("UDS", "CAN", "can_id", 0x7E0),
+    ("XCP", "UDP", "dst_port", 5555),
     ("S7COMM", "TCP", "dst_port", 102),
     ("IEC_104", "TCP", "dst_port", 2404),
     ("PROFINET_DCP", "Ethernet", "ether_type", 0x8892),
@@ -481,7 +619,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("ASTERIX", "UDP", "dst_port", 8600),
     // ── Phase 5b: TSN / Automotive Ethernet ──
     ("MRP", "Ethernet", "ether_type", 0x88E3),
-    ("CAN_TP", "UpperPDU", "_always", 0),
+    ("CAN_TP", "CAN", "can_id", 0x7E0),
     // ── Phase 5b: Security / Auth ──
     ("ACME", "UpperPDU", "_always", 0),
     ("EST", "UpperPDU", "_always", 0),
@@ -503,36 +641,37 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("PIMv6", "IPv6", "next_header", 103),
     ("VXLAN_GPB", "UDP", "dst_port", 4789),
     ("DNS_TCP", "TCP", "dst_port", 53),
-    ("DoH", "UpperPDU", "_always", 0),
+    ("DoH", "TCP", "dst_port", 80),
     ("DoT", "TCP", "dst_port", 853),
-    ("FCP", "UpperPDU", "_always", 0),
+    // FCP (SCSI via FC) rides its parent FC frame — see the FC-family routes below
     ("FCOE_FIP", "Ethernet", "ether_type", 0x8914),
-    ("RDMA_CM", "UpperPDU", "_always", 0),
+    ("RDMA_CM", "TCP", "dst_port", 9874),
     ("Y1731", "Ethernet", "ether_type", 0x8902),
     ("G8032", "UpperPDU", "_always", 0),
     ("ELMI", "UpperPDU", "_always", 0),
     ("MGCP_NCS", "UDP", "dst_port", 2727),
     ("SCTP_Init", "SCTP", "_always", 0),
     ("GOOSE", "Ethernet", "ether_type", 0x88B8),
-    ("R_GOOSE", "UpperPDU", "_always", 0),
+    ("CLTP", "UDP", "dst_port", 102),
+    ("R_GOOSE", "CLTP", "_always", 0),
     ("OPC_DA", "UpperPDU", "_always", 0),
     ("EtherNet_IP", "TCP", "dst_port", 44818),
     ("GTP_V0", "UDP", "dst_port", 3386),
     ("LISP_Control", "UDP", "dst_port", 4342),
     ("MPLS_TP", "Ethernet", "ether_type", 0x8847),
-    ("PWE3", "UpperPDU", "_always", 0),
+    ("PWE3", "MPLS", "_always", 0),
     ("LLDP_EXT_DOT1", "Ethernet", "ether_type", 0x88CC),
     ("LLDP_EXT_DOT3", "Ethernet", "ether_type", 0x88CC),
     ("SFLOW_V5", "UDP", "dst_port", 6343),
-    ("IEEE802_11_Beacon", "UpperPDU", "_always", 0),
-    ("IEEE802_11_Data", "UpperPDU", "_always", 0),
+    ("IEEE802_11_Beacon", "IEEE802.11", "frame_control", 0x0080),
+    ("IEEE802_11_Data", "IEEE802.11", "frame_control", 0x0008),
     ("WPA_EAPOL_Key", "EAPOL", "_always", 0),
-    ("Thread", "UpperPDU", "_always", 0),
-    ("Matter", "UpperPDU", "_always", 0),
+    ("Thread", "UDP", "dst_port", 61631),
+    ("Matter", "UDP", "dst_port", 5540),
     ("Zigbee_ZCL", "Zigbee_APS", "_always", 0),
     ("Zigbee_ZDP", "Zigbee_APS", "_always", 0),
     ("BLE_LL", "UpperPDU", "_always", 0),
-    ("OCSP_Response", "UpperPDU", "_always", 0),
+    ("OCSP_Response", "TCP", "dst_port", 80),
     ("DTLS_13", "UDP", "dst_port", 4433),
     ("EtherType_TSN", "Ethernet", "ether_type", 0xF1C1),
     ("LLDP_CDP", "SNAP", "protocol_id", 0x2000),
@@ -593,7 +732,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("RTP_OPUS", "UDP", "dst_port", 5004),
     ("RTCP_SR", "UDP", "dst_port", 5005),
     ("RTCP_RR", "UDP", "dst_port", 5005),
-    ("NFSv4", "UpperPDU", "_always", 0),
+    ("NFSv4", "TCP", "dst_port", 2049),
     ("CIFS", "TCP", "dst_port", 445),
     ("RADIUS_COA", "UDP", "dst_port", 3799),
     ("SNMPv3", "UDP", "dst_port", 161),
@@ -602,8 +741,8 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("MMRP", "Ethernet", "ether_type", 0x88F6),
     ("DCBX", "Ethernet", "ether_type", 0x88CC),
     ("FCoE_Init", "Ethernet", "ether_type", 0x8906),
-    ("CAN_J1939", "UpperPDU", "_always", 0),
-    ("CAN_OBD2", "UpperPDU", "_always", 0),
+    ("CAN_J1939", "CAN", "can_id", 0x0CF00400),
+    ("CAN_OBD2", "CAN", "can_id", 0x7DF),
     ("TZSP_V2", "UDP", "dst_port", 37008),
     ("ERSPAN_V3", "GRE", "protocol_type", 0x22EB),
     ("VXLAN_GBP", "UDP", "dst_port", 4789),
@@ -620,9 +759,24 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     // ── Falcon Transport Protocol (UDP port 7777) ──
     ("Falcon-Version-OV", "UDP", "dst_port", 7777),
     ("Falcon-Packet-Type-OV", "Falcon-Version-OV", "version", 1),
-    ("Falcon-Pull-Request", "Falcon-Packet-Type-OV", "packet_type", 0),
-    ("Falcon-Pull-Data", "Falcon-Packet-Type-OV", "packet_type", 3),
-    ("Falcon-Push-Data", "Falcon-Packet-Type-OV", "packet_type", 5),
+    (
+        "Falcon-Pull-Request",
+        "Falcon-Packet-Type-OV",
+        "packet_type",
+        0,
+    ),
+    (
+        "Falcon-Pull-Data",
+        "Falcon-Packet-Type-OV",
+        "packet_type",
+        3,
+    ),
+    (
+        "Falcon-Push-Data",
+        "Falcon-Packet-Type-OV",
+        "packet_type",
+        5,
+    ),
     ("Falcon-Resync", "Falcon-Packet-Type-OV", "packet_type", 6),
     ("Falcon-NACK", "Falcon-Packet-Type-OV", "packet_type", 8),
     ("Falcon-Base-ACK", "Falcon-Packet-Type-OV", "packet_type", 9),
@@ -639,7 +793,7 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("NVMe_RDMA_CM_Rep", "RDMA_CM", "_always", 0),
     ("NVMe_RDMA_CM_Rej", "RDMA_CM", "_always", 0),
     // ── PFC (MAC Control sub-type, via UpperPDU for tshark) ──
-    ("PFC", "UpperPDU", "_always", 0),
+    ("PFC", "Ethernet", "ether_type", 0x8808),
     // ── RoCEv2 (UDP port 4791 → BTH) ──
     ("RoCEv2", "UDP", "dst_port", 4791),
     ("CNP", "RoCEv2", "opcode", 0x81),
@@ -653,7 +807,10 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("iSCSI_R2T", "iSCSI", "opcode", 0x31),
     ("iSCSI_NOP_Out", "iSCSI", "opcode", 0x00),
     ("iSCSI_NOP_In", "iSCSI", "opcode", 0x20),
-    ("iSCSI_Login_Req", "iSCSI", "opcode", 0x03),
+    // RFC 3720: Login Requests are always immediate commands (I-bit=1),
+    // so a valid wire byte is 0x43 — tshark's iscsi sanity gate enforces
+    // the same (top two bits must be 0x40 for LOGIN_COMMAND).
+    ("iSCSI_Login_Req", "iSCSI", "opcode", 0x43),
     ("iSCSI_Login_Rsp", "iSCSI", "opcode", 0x23),
     ("iSCSI_Text", "iSCSI", "opcode", 0x04),
     ("iSCSI_Text_Rsp", "iSCSI", "opcode", 0x24),
@@ -661,7 +818,31 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("iSCSI_Logout_Rsp", "iSCSI", "opcode", 0x26),
     ("iSCSI_Async", "iSCSI", "opcode", 0x32),
     ("iSCSI_Reject", "iSCSI", "opcode", 0x3f),
-    // ── SRP (SCSI RDMA Protocol, via UpperPDU) ──
+    // ── FC family (FC-rooted frames, DLT 224; the UpperPDU route is dead —
+    // fcels/fcct/fcp all bail without an fc_hdr context) ──
+    // FCP IUs: type=0x08, PDU kind in r_ctl (CMND=6, XFER_RDY=5, RSP=7,
+    // SRR=0x32 link-data). The generator dispatches on fh_type.
+    ("FCP_CMND", "FC", "fh_type", 0x08),
+    ("FCP_TXRDY", "FC", "fh_type", 0x08),
+    ("FCP_RSP", "FC", "fh_type", 0x08),
+    ("FCP_RSP_EXT", "FC", "fh_type", 0x08),
+    ("FCP_SRR", "FC", "fh_type", 0x08),
+    // ELS: type=0x01 (all ELS children share it; the target-hinted dispatch
+    // picks the right child, and the PDU opcode byte is in each payload)
+    ("FC_ELS_FLOGI", "FC", "fh_type", 0x01),
+    ("FC_ELS_LOGO", "FC", "fh_type", 0x01),
+    ("FC_ELS_PRLI", "FC", "fh_type", 0x01),
+    ("FC_ELS_ADISC", "FC", "fh_type", 0x01),
+    ("FC_ELS_RSCN", "FC", "fh_type", 0x01),
+    ("FC_ELS_SCR", "FC", "fh_type", 0x01),
+    ("FC_ELS_LS_ACC", "FC", "fh_type", 0x01),
+    ("FC_ELS_LS_RJT", "FC", "fh_type", 0x01),
+    // FC-CT / Name Service: type=0x20
+    ("FC_CT_HDR", "FC", "fh_type", 0x20),
+    ("FC_NS_GID_FT", "FC", "fh_type", 0x20),
+    ("FC_NS_GPN_FT_Rsp", "FC", "fh_type", 0x20),
+    // FCP root itself rides FC type=0x08
+    ("FCP", "FC", "fh_type", 0x08),
     ("SRP_Login_Req", "UpperPDU", "_always", 0),
     ("SRP_Login_Rsp", "UpperPDU", "_always", 0),
     ("SRP_Login_Rej", "UpperPDU", "_always", 0),
@@ -672,25 +853,6 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("SRP_T_Logout", "UpperPDU", "_always", 0),
     ("SRP_Cred_Req", "UpperPDU", "_always", 0),
     ("SRP_Cred_Rsp", "UpperPDU", "_always", 0),
-    // ── FC FCP IUs (via UpperPDU / FC type=0x08) ──
-    ("FCP_CMND", "UpperPDU", "_always", 0),
-    ("FCP_TXRDY", "UpperPDU", "_always", 0),
-    ("FCP_RSP", "UpperPDU", "_always", 0),
-    ("FCP_RSP_EXT", "UpperPDU", "_always", 0),
-    ("FCP_SRR", "UpperPDU", "_always", 0),
-    // ── FC ELS (via UpperPDU / FC type=0x01) ──
-    ("FC_ELS_FLOGI", "UpperPDU", "_always", 0),
-    ("FC_ELS_LOGO", "UpperPDU", "_always", 0),
-    ("FC_ELS_PRLI", "UpperPDU", "_always", 0),
-    ("FC_ELS_ADISC", "UpperPDU", "_always", 0),
-    ("FC_ELS_RSCN", "UpperPDU", "_always", 0),
-    ("FC_ELS_SCR", "UpperPDU", "_always", 0),
-    ("FC_ELS_LS_ACC", "UpperPDU", "_always", 0),
-    ("FC_ELS_LS_RJT", "UpperPDU", "_always", 0),
-    // ── FC GS/NS (via UpperPDU / FC type=0x20) ──
-    ("FC_CT_HDR", "UpperPDU", "_always", 0),
-    ("FC_NS_GID_FT", "UpperPDU", "_always", 0),
-    ("FC_NS_GPN_FT_Rsp", "UpperPDU", "_always", 0),
     // ── SAS SSP/SMP (point-to-point, via UpperPDU) ──
     ("SSP_Frame_Hdr", "UpperPDU", "_always", 0),
     ("SSP_Command_IU", "UpperPDU", "_always", 0),
@@ -708,18 +870,15 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
 const PCAP_UNSUPPORTED: &[&str] = &[];
 
 /// Build the Wireshark Upper PDU TLV preamble for a given dissector name.
-pub(super) fn upper_pdu_preamble(dissector: &str) -> Vec<u8> {
+pub(crate) fn upper_pdu_preamble(dissector: &str) -> Vec<u8> {
     let mut buf = Vec::new();
-    // Tag 0x000C = EXP_PDU_TAG_DISSECTOR_NAME (triggers dissection)
+    // Tag 0x000C = EXP_PDU_TAG_DISSECTOR_NAME (triggers dissection).
+    // The value is NOT padded: Wireshark's exported_pdu reader hands the
+    // inner dissector everything after this TLV (verified empirically —
+    // a padded name leaks pad bytes into the inner protocol's payload)
     buf.extend_from_slice(&0x000Cu16.to_be_bytes());
-    let name_len = dissector.len();
-    buf.extend_from_slice(&(name_len as u16).to_be_bytes());
+    buf.extend_from_slice(&(dissector.len() as u16).to_be_bytes());
     buf.extend_from_slice(dissector.as_bytes());
-    // Wireshark EXP_PDU TLV values must be padded to 4-byte boundary
-    let padded_len = (name_len + 3) & !3;
-    for _ in name_len..padded_len {
-        buf.push(0);
-    }
     // End marker
     buf.extend_from_slice(&[0, 0, 0, 0]);
     buf
@@ -752,16 +911,20 @@ pub(super) fn build_protocol_stack(
 
     for _ in 0..10 {
         // max depth guard
-        // Try curated routes first
+        // Try curated routes first (separator-insensitive: canonical
+        // "VXLAN-GPE" must match route key "VXLAN_GPE")
+        let current_key = route_key(&current);
         if let Some(route) = STACK_ROUTES
             .iter()
-            .find(|(child, _, _, _)| *child == current.as_str())
+            .find(|(child, _, _, _)| route_key(child) == current_key)
         {
             chain.push((route.0.to_string(), route.2.to_string(), route.3));
             current = route.1.to_string();
         }
         // Fallback: try discovered routes from tshark registry (uses pre-built map)
-        else if let Some(disc_route) = try_discovery_route(&current, discovery_state, discovered_protos) {
+        else if let Some(disc_route) =
+            try_discovery_route(&current, discovery_state, discovered_protos)
+        {
             chain.push((
                 current.clone(),
                 disc_route.dispatch_field.clone(),
@@ -825,11 +988,26 @@ pub(super) fn build_protocol_stack(
         });
     }
 
+    // UpperPDU-rooted stacks: inject the target's field defaults (e.g. the
+    // SRP opcode — the kernel structs these defs come from carry none, so
+    // every synthesized payload would otherwise dissect as the zero-value
+    // message variant). See UPPER_PDU_FIELD_DEFAULTS.
+    if root_name == "UpperPDU" {
+        if let Some(layer) = layers.last_mut() {
+            let target_key = route_key(&layer.proto_name);
+            for (proto, field, value) in UPPER_PDU_FIELD_DEFAULTS {
+                if route_key(proto) == target_key {
+                    layer.overrides.entry(field.to_string()).or_insert(*value);
+                }
+            }
+        }
+    }
+
     Ok(StackResult { layers, link_type })
 }
 
 /// Resolve a protocol definition: prefer embedded (PCAP-correct field names),
-/// fall back to extracted IR. Embedded protos use dispatch field names that
+/// fall back to extracted IR. Embedded protos use dispatch field dispatch names that
 /// match STACK_ROUTES (e.g., "ether_type", "protocol"), while extracted protos
 /// use source-specific names (e.g., kernel's "h_proto", "ip_proto").
 fn resolve_proto(name: &str, all_protos: &BTreeMap<String, ProtocolDef>) -> ProtocolDef {
@@ -880,16 +1058,67 @@ fn try_pcap_template(target: &str) -> Option<StackResult> {
     })
 }
 
+/// Explicit canonical → template-file aliases for protocols whose systematic
+/// filename variants don't match the checked-in template files.
+/// Keys are lowercase canonical names.
+const TEMPLATE_FILE_ALIASES: &[(&str, &str)] = &[
+    // "TP-Link-SmartHome" → tplink_smarthome.pcap (neither dash-to-underscore
+    // nor strip-separators produces this name)
+    ("tp-link-smarthome", "tplink_smarthome"),
+];
+
+/// Systematic PCAP template filename candidates for a canonical protocol name
+/// (without extension), in lookup priority order.
+///
+/// Shared by `load_pcap_template`, `find_pcap_for_protocol`, and the
+/// `pcap-coverage` manifest so all three resolve the same files
+/// (pcap round-trip plan Phase 0.3).
+///
+/// Variants, by example:
+/// - `"IPv4"` → `ipv4`
+/// - `"CAN FD"` → `can_fd`          (separators → underscore)
+/// - `"IS-IS"` → `isis`            (dashes stripped)
+/// - `"IEEE 802.11"` → `ieee802.11` (spaces stripped)
+/// - `"Slow Protocols"` → `slow_protocols`
+/// - `"UDP-Lite"` → `udplite`
+pub fn template_filename_candidates(canonical: &str) -> Vec<String> {
+    let l = canonical.to_lowercase();
+    let mut out = vec![l.clone()];
+    let push = |out: &mut Vec<String>, v: String| {
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    };
+
+    // Legacy variants (pre-existing template conventions)
+    push(&mut out, l.replace('.', "").replace('-', "_"));
+    push(&mut out, l.replace('-', "_"));
+    // All separators → underscore: "CAN FD" → can_fd, "IPv6 EH" → ipv6_eh
+    push(&mut out, l.replace(['-', ' ', '.'], "_"));
+    // Dashes stripped: "IS-IS" → isis, "UDP-Lite" → udplite
+    push(&mut out, l.replace('-', ""));
+    // Spaces stripped: "IEEE 802.11" → ieee802.11
+    push(&mut out, l.replace(' ', ""));
+    // All separators stripped: "MAC Control" → maccontrol
+    push(&mut out, l.replace(['-', ' ', '.'], ""));
+
+    // Explicit aliases (checked last — systematic names win)
+    for (k, v) in TEMPLATE_FILE_ALIASES {
+        if *k == l {
+            push(&mut out, v.to_string());
+        }
+    }
+    out
+}
+
 /// Load a PCAP template file for a given protocol name.
 ///
 /// Looks for `$PROTO_AUDIT_PCAP_TEMPLATES/<proto>.pcap`.
 pub fn load_pcap_template(target: &str) -> Option<PcapTemplate> {
-    let lower = target.to_lowercase();
-    let filenames = [
-        format!("{}.pcap", lower),
-        format!("{}.pcap", lower.replace('.', "").replace('-', "_")),
-        format!("{}.pcap", lower.replace('-', "_")),
-    ];
+    let filenames: Vec<String> = template_filename_candidates(target)
+        .into_iter()
+        .map(|base| format!("{}.pcap", base))
+        .collect();
 
     // Candidate directories in priority order.
     // When PROTO_AUDIT_PCAP_TEMPLATES is set, use ONLY that directory
@@ -899,7 +1128,9 @@ pub fn load_pcap_template(target: &str) -> Option<PcapTemplate> {
         dirs.push(std::path::PathBuf::from(d));
     } else {
         dirs.push(std::path::PathBuf::from("pcap_templates"));
-        dirs.push(std::path::PathBuf::from("samples/proto_audit/pcap_templates"));
+        dirs.push(std::path::PathBuf::from(
+            "samples/proto_audit/pcap_templates",
+        ));
         if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
             dirs.push(std::path::PathBuf::from(&manifest).join("pcap_templates"));
         }
@@ -918,26 +1149,18 @@ pub fn load_pcap_template(target: &str) -> Option<PcapTemplate> {
     let template_path = template_path?;
 
     let data = std::fs::read(&template_path).ok()?;
-    if data.len() < 24 + 16 {
-        return None; // Too short for global header + record header
-    }
-
-    // Parse global header (24 bytes, little-endian)
-    let link_type = u32::from_le_bytes([data[20], data[21], data[22], data[23]]);
-
-    // Parse first record header (16 bytes at offset 24)
-    let incl_len = u32::from_le_bytes([data[32], data[33], data[34], data[35]]) as usize;
-
-    // Extract packet bytes
-    let pkt_start = 40; // 24 (global) + 16 (record)
-    if pkt_start + incl_len > data.len() {
+    // Parse via the shared pcapfile module (pcap round-trip plan Phase 1.5).
+    // Any container the module supports works; the template just needs at
+    // least one well-formed, untruncated record.
+    let file = crate::pcapfile::read_pcap(&data).ok()?;
+    let first = file.packets.first()?;
+    if first.truncated {
         return None;
     }
-    let packet_bytes = data[pkt_start..pkt_start + incl_len].to_vec();
 
     Some(PcapTemplate {
         pcap_bytes: data,
-        packet_bytes,
-        link_type,
+        packet_bytes: first.data.clone(),
+        link_type: file.link_type(),
     })
 }

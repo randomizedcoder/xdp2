@@ -1505,7 +1505,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .etherparse("LWAPPHeader", "src/proto_audit/lwapp.rs")
             .libpcap("lwapp_header", "pcap/proto_audit/lwapp.h"),
         PN::new("TP-Link-SmartHome", 4)
-            .xdp2("xdp2_parse_tplink_smarthome").tshark("tplink_smarthome").variable()
+            .xdp2("xdp2_parse_tplink_smarthome").tshark("tplink-smarthome").variable()
             .etherparse("TPLINK_SMARTHOMEHeader", "src/proto_audit/tplink_smarthome.rs")
             .libpcap("tplink_smarthome_header", "pcap/proto_audit/tplink_smarthome.h"),
         // ── Phase 5: Additional curated protocols ──
@@ -1653,7 +1653,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .etherparse("TCAPHeader", "src/proto_audit/tcap.rs")
             .libpcap("tcap_header", "pcap/proto_audit/tcap.h"),
         PN::new("GTP_Prime", 6)
-            .xdp2("xdp2_parse_gtp_prime").tshark("gtp_prime").variable()
+            .xdp2("xdp2_parse_gtp_prime").tshark("gtpprime").variable()
             .etherparse("GTPPrimeHeader", "src/proto_audit/gtp_prime.rs")
             .libpcap("gtp_prime_header", "pcap/proto_audit/gtp_prime.h"),
         PN::new("BSSGP", 3)
@@ -1723,7 +1723,10 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .etherparse("WebSocketHeader", "src/proto_audit/websocket.rs")
             .libpcap("websocket_header", "pcap/proto_audit/websocket.h"),
         PN::new("HTTP3", 1)
-            .xdp2("xdp2_parse_http3").tshark("http3").variable()
+            // "http3.frames": a Lua Proto("http3") cannot coexist with the
+            // stock HTTP/3 dissector (same-name collision), so the
+            // namespaced frames dissector owns the tshark layer name
+            .xdp2("xdp2_parse_http3").tshark("http3.frames").variable()
             .rfcs(&[9114])
             .etherparse("HTTP3Header", "src/proto_audit/http3.rs")
             .libpcap("http3_header", "pcap/proto_audit/http3.h"),
@@ -2053,7 +2056,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .etherparse("MPLSTPHeader", "src/proto_audit/mpls_tp.rs")
             .libpcap("mpls_tp_header", "pcap/proto_audit/mpls_tp.h"),
         PN::new("PWE3", 4)
-            .xdp2("xdp2_parse_pwe3").tshark("pw_eth_cw").variable()
+            .xdp2("xdp2_parse_pwe3").tshark("pwethcw").variable()
             .rfcs(&[3985, 4385])
             .etherparse("PWE3Header", "src/proto_audit/pwe3.rs")
             .libpcap("pwe3_header", "pcap/proto_audit/pwe3.h"),
@@ -2091,7 +2094,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .libpcap("wpa_eapol_key_header", "pcap/proto_audit/wpa_eapol_key.h"),
         // ── IoT ──
         PN::new("Thread", 1)
-            .xdp2("xdp2_parse_thread").tshark("thread").variable()
+            .xdp2("xdp2_parse_thread").tshark("openthread").variable()
             .etherparse("ThreadHeader", "src/proto_audit/thread.rs")
             .libpcap("thread_header", "pcap/proto_audit/thread.h"),
         PN::new("Matter", 1)
@@ -2170,7 +2173,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .rfcs(&[7001]),
         // ── MPLS variants ──
         PN::new("MPLS_PW_ETH", 4)
-            .xdp2("xdp2_parse_mpls_pw_eth").tshark("pw_eth_cw").variable()
+            .xdp2("xdp2_parse_mpls_pw_eth").tshark("pwethcw").variable()
             .rfcs(&[4448]),
         // ── More tunnels ──
         PN::new("GTP_U_V1", 8)
@@ -2346,7 +2349,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .xdp2("xdp2_parse_dcbx").tshark("lldp").variable()
             .ieee(&["802.1Qaz-2011"]),
         PN::new("FCoE_Init", 36)
-            .xdp2("xdp2_parse_fcoe_init").tshark("fcoe").variable(),
+            .xdp2("xdp2_parse_fcoe_init").tshark("fip").variable(),
         // ── CAN variants ──
         PN::new("CAN_J1939", 8)
             .xdp2("xdp2_parse_can_j1939").tshark("j1939").variable(),
@@ -2649,35 +2652,47 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .xdp2("uet_ses_parse_std_message_som_base_hdr_ov")
             .xdp2_hdr("uet_ses_request_std_hdr", "uet/ses.h"),
         // ── Falcon Transport Protocol (OCP-NET) ──
+        // .tshark() names the Lua Protos in lua/falcon.lua (stock
+        // Wireshark 4.6 has no Falcon dissector); the dispatcher registers
+        // on udp.port 7777 and adds per-message layers.
         PN::new("Falcon-Version-OV", 1)
             .xdp2("falcon_parse_version")
-            .xdp2_hdr("falcon_version_switch_header", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_version_switch_header", "falcon/falcon.h")
+            .tshark("falcon.version"),
         PN::new("Falcon-Packet-Type-OV", 8)
             .xdp2("falcon_parse_packet_type")
-            .xdp2_hdr("falcon_packet_type_switch_header", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_packet_type_switch_header", "falcon/falcon.h")
+            .tshark("falcon.packet_type"),
         PN::new("Falcon-Base-Hdr", 24)
             .xdp2_hdr("falcon_base_hdr", "falcon/falcon.h"),
         PN::new("Falcon-Pull-Request", 32)
             .xdp2("falcon_parse_pull_request")
-            .xdp2_hdr("falcon_pull_req_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_pull_req_pkt", "falcon/falcon.h")
+            .tshark("falcon.pull_request"),
         PN::new("Falcon-Pull-Data", 24)
             .xdp2("falcon_parse_pull_data")
-            .xdp2_hdr("falcon_pull_data_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_pull_data_pkt", "falcon/falcon.h")
+            .tshark("falcon.pull_data"),
         PN::new("Falcon-Push-Data", 28)
             .xdp2("falcon_parse_push_data")
-            .xdp2_hdr("falcon_push_data_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_push_data_pkt", "falcon/falcon.h")
+            .tshark("falcon.push_data"),
         PN::new("Falcon-Resync", 32)
             .xdp2("falcon_parse_resync")
-            .xdp2_hdr("falcon_resync_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_resync_pkt", "falcon/falcon.h")
+            .tshark("falcon.resync"),
         PN::new("Falcon-Base-ACK", 32)
             .xdp2("falcon_parse_back")
-            .xdp2_hdr("falcon_base_ack_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_base_ack_pkt", "falcon/falcon.h")
+            .tshark("falcon.base_ack"),
         PN::new("Falcon-Ext-ACK", 72)
             .xdp2("falcon_parse_eack")
-            .xdp2_hdr("falcon_ext_ack_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_ext_ack_pkt", "falcon/falcon.h")
+            .tshark("falcon.ext_ack"),
         PN::new("Falcon-NACK", 40)
             .xdp2("falcon_parse_nack")
-            .xdp2_hdr("falcon_nack_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_nack_pkt", "falcon/falcon.h")
+            .tshark("falcon.nack"),
         // ── NVMe/TCP (NVMe over Fabrics TCP transport) ──
         PN::new("NVMe_TCP", 8)
             .kernel("nvme_tcp_hdr", "linux/nvme-tcp.h")
@@ -2701,17 +2716,20 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
         // ── NVMe/RDMA CM private data (NVMe over RoCEv2 connection setup) ──
         PN::new("NVMe_RDMA_CM_Req", 32)
             .kernel("nvme_rdma_cm_req", "linux/nvme-rdma.h")
-            .xdp2_hdr("xdp2_nvme_rdma_cm_req", "xdp2/proto_defs/storage/proto_nvme_rdma.h"),
+            .xdp2_hdr("xdp2_nvme_rdma_cm_req", "xdp2/proto_defs/storage/proto_nvme_rdma.h")
+            .tshark("nvme-rdma"),
         PN::new("NVMe_RDMA_CM_Rep", 32)
             .kernel("nvme_rdma_cm_rep", "linux/nvme-rdma.h")
-            .xdp2_hdr("xdp2_nvme_rdma_cm_rep", "xdp2/proto_defs/storage/proto_nvme_rdma.h"),
+            .xdp2_hdr("xdp2_nvme_rdma_cm_rep", "xdp2/proto_defs/storage/proto_nvme_rdma.h")
+            .tshark("nvme-rdma"),
         PN::new("NVMe_RDMA_CM_Rej", 4)
             .kernel("nvme_rdma_cm_rej", "linux/nvme-rdma.h")
-            .xdp2_hdr("xdp2_nvme_rdma_cm_rej", "xdp2/proto_defs/storage/proto_nvme_rdma.h"),
+            .xdp2_hdr("xdp2_nvme_rdma_cm_rej", "xdp2/proto_defs/storage/proto_nvme_rdma.h")
+            .tshark("nvme-rdma"),
         // ── PFC (Priority Flow Control, 802.1Qbb) ──
         // PFC is a MAC Control sub-type (opcode 0x0101) for lossless RDMA networks.
         PN::new("PFC", 18)
-            .tshark("pfc")
+            .tshark("macc")
             .ieee(&["802.1Qbb-2011"]),
         // ── RoCEv2 (RDMA over Converged Ethernet v2) ──
         // RoCEv2 = Ethernet + IP + UDP:4791 + IB BTH. The BTH is the same as
@@ -2784,31 +2802,40 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .tshark("scsi.srp"),
         PN::new("SRP_Login_Rsp", 52)
             .kernel("srp_login_rsp", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_login_rsp", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_login_rsp", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_Login_Rej", 32)
             .kernel("srp_login_rej", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_login_rej", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_login_rej", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_Cmd", 48)
             .kernel("srp_cmd", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_cmd", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_cmd", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_Rsp", 36)
             .kernel("srp_rsp", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_rsp", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_rsp", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_TSK_Mgmt", 48)
             .kernel("srp_tsk_mgmt", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_tsk_mgmt", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_tsk_mgmt", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_I_Logout", 16)
             .kernel("srp_i_logout", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_i_logout", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_i_logout", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_T_Logout", 16)
             .kernel("srp_t_logout", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_t_logout", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_t_logout", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_Cred_Req", 16)
             .kernel("srp_cred_req", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_cred_req", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_cred_req", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         PN::new("SRP_Cred_Rsp", 16)
             .kernel("srp_cred_rsp", "scsi/srp.h")
-            .xdp2_hdr("xdp2_srp_cred_rsp", "xdp2/proto_defs/storage/proto_srp.h"),
+            .xdp2_hdr("xdp2_srp_cred_rsp", "xdp2/proto_defs/storage/proto_srp.h")
+            .tshark("scsi.srp"),
         // ── FC FCP expanded (Fibre Channel Protocol for SCSI, T10 FCP-3) ──
         PN::new("FCP_CMND", 32)
             .kernel("fcp_cmnd", "scsi/fc/fc_fcp.h")
@@ -2866,27 +2893,35 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
         // ── SAS (Serial Attached SCSI) SSP/SMP frames ──
         PN::new("SSP_Frame_Hdr", 24)
             .kernel("ssp_frame_hdr", "scsi/sas.h")
-            .xdp2_hdr("xdp2_ssp_frame_hdr", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_ssp_frame_hdr", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ssp.frame_hdr"),
         PN::new("SSP_Command_IU", 28)
             .kernel("ssp_command_iu", "scsi/sas.h")
-            .xdp2_hdr("xdp2_ssp_command_iu", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_ssp_command_iu", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ssp.command_iu"),
         PN::new("SSP_Response_IU", 24)
             .kernel("ssp_response_iu", "scsi/sas.h")
-            .xdp2_hdr("xdp2_ssp_response_iu", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_ssp_response_iu", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ssp.response_iu"),
         PN::new("SSP_XFER_RDY", 12)
             .kernel("xfer_rdy_iu", "scsi/sas.h")
-            .xdp2_hdr("xdp2_xfer_rdy_iu", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_xfer_rdy_iu", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ssp.xfer_rdy_iu"),
         PN::new("SSP_TMF_IU", 24)
             .kernel("ssp_tmf_iu", "scsi/sas.h")
-            .xdp2_hdr("xdp2_ssp_tmf_iu", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_ssp_tmf_iu", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ssp.tmf_iu"),
         PN::new("ATA_H2D_FIS", 20)
             .kernel("host_to_dev_fis", "scsi/sas.h")
-            .xdp2_hdr("xdp2_host_to_dev_fis", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_host_to_dev_fis", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ata.h2d_fis"),
         PN::new("ATA_D2H_FIS", 20)
             .kernel("dev_to_host_fis", "scsi/sas.h")
-            .xdp2_hdr("xdp2_dev_to_host_fis", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_dev_to_host_fis", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("ata.d2h_fis"),
         PN::new("SAS_Identify", 32)
             .kernel("sas_identify_frame", "scsi/sas.h")
-            .xdp2_hdr("xdp2_sas_identify_frame", "xdp2/proto_defs/storage/proto_sas.h"),
+            .xdp2_hdr("xdp2_sas_identify_frame", "xdp2/proto_defs/storage/proto_sas.h")
+            .tshark("sas.identify"),
     ]
 }

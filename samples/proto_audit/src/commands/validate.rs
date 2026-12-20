@@ -399,7 +399,8 @@ fn cmd_validate_single(
 
 
 /// Netlink protocols that map to inet_diag attribute types.
-const NETLINK_ATTR_PROTOS: &[(u16, &str)] = &[
+/// Shared by `validate-netlink` and the `pcap-coverage` manifest.
+pub(crate) const NETLINK_ATTR_PROTOS: &[(u16, &str)] = &[
     (1, "NL_Diag_MemInfo"),
     (2, "NL_Diag_TCPInfo"),
     (3, "NL_Diag_VegasInfo"),

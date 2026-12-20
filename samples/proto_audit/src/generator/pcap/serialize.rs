@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use crate::ir::{FieldDef, FieldType, ProtocolDef};
 
 use super::routing::{
-    build_protocol_stack, is_root, load_pcap_template, upper_pdu_preamble,
-    PcapTemplate, StackLayer, STACK_ROUTES, UPPER_PDU_DISSECTORS,
+    build_protocol_stack, is_root, load_pcap_template, upper_pdu_preamble, PcapTemplate,
+    StackLayer, STACK_ROUTES, UPPER_PDU_DISSECTORS,
 };
 
 /// Output from PCAP generation.
@@ -48,12 +48,16 @@ pub fn generate_pcap_with_discovery(
     // normal STACK_ROUTES benefit from templates since the normal route
     // is preferred by build_protocol_stack.
     let has_non_upper_pdu_route = STACK_ROUTES.iter().any(|(child, parent, _, _)| {
-        *child == target_proto.name && *parent != "UpperPDU"
+        super::routing::route_key(child) == super::routing::route_key(&target_proto.name)
+            && *parent != "UpperPDU"
     });
-    let is_upper_pdu_only = UPPER_PDU_DISSECTORS
-        .iter()
-        .any(|(proto, _)| *proto == target_proto.name)
-        && !has_non_upper_pdu_route;
+    let is_upper_pdu_only = UPPER_PDU_DISSECTORS.iter().any(|(proto, _)| {
+        super::routing::route_key(proto) == super::routing::route_key(&target_proto.name)
+    }) && !has_non_upper_pdu_route
+        // Link-layer roots (ATM DLT 100, PPI DLT 192) keep their UpperPDU route
+        // for P2 packet-walking, but as roots they generate from their own
+        // link-type header — a template overrides the bare root frame
+        && !super::routing::is_root(&target_proto.name);
     if !is_upper_pdu_only {
         if let Some(tmpl) = load_pcap_template(&target_proto.name) {
             return Ok(PcapOutput {
@@ -66,7 +70,12 @@ pub fn generate_pcap_with_discovery(
     }
 
     // Fall back to synthetic stack construction
-    let result = match build_protocol_stack(&target_proto.name, all_protos, discovery_state, &discovered_protos) {
+    let result = match build_protocol_stack(
+        &target_proto.name,
+        all_protos,
+        discovery_state,
+        &discovered_protos,
+    ) {
         Ok(r) => r,
         Err(e) => {
             return Err(e);
@@ -74,24 +83,88 @@ pub fn generate_pcap_with_discovery(
     };
     let link_type = result.link_type;
 
-    // Serialize each layer
+    // Serialize each layer. Opcode-overlay stacks (NVMe/TCP, iSCSI) dispatch
+    // the specific PDU from the generic header's own field, and the child
+    // re-describes the parent's bytes from the same origin — the record is
+    // ONE header, not parent-bytes followed by child-bytes.
     let mut packet = Vec::new();
     let stack_names: Vec<String> = result.layers.iter().map(|l| l.proto_name.clone()).collect();
 
-    for (i, layer) in result.layers.iter().enumerate() {
+    let mut i = 0;
+    while i < result.layers.len() {
+        let layer = &result.layers[i];
         if i == 0 && layer.proto_name == "UpperPDU" {
             // UpperPDU root: emit TLV preamble instead of serializing a header
             let target_name = stack_names.last().map(|s| s.as_str()).unwrap_or("");
             let dissector = UPPER_PDU_DISSECTORS
                 .iter()
-                .find(|(proto, _)| *proto == target_name)
+                .find(|(proto, _)| {
+                    super::routing::route_key(proto) == super::routing::route_key(target_name)
+                })
                 .map(|(_, d)| *d)
                 .unwrap_or("data");
             packet.extend_from_slice(&upper_pdu_preamble(dissector));
-        } else {
-            let header = serialize_header(&layer.proto_def, &layer.overrides);
-            packet.extend_from_slice(&header);
+            i += 1;
+            continue;
         }
+        // Opcode-overlay: layer i+1 is dispatched from layer i's field (the
+        // single override an intermediate layer carries) and its def
+        // restates that field at the parent's dispatch offset — the child
+        // replaces the parent's bytes entirely, PROVIDED its def's minimum
+        // header covers the parent's (emitting a shorter child would
+        // truncate the PDU: the kernel iscsi_scsi_req spans 33 bytes but
+        // the BHS it overlays is 48 — those serialize sequentially, while
+        // the hand-flattened NVMe/TCP children (16/24 B over the 8-byte
+        // common header) and NVGRE (8 B GRE-with-key over the 4-byte GRE
+        // base) are true overlays).
+        if let (Some(next_layer), Some((rf, rv))) =
+            (result.layers.get(i + 1), layer.overrides.iter().next())
+        {
+            if super::routing::route_key(&layer.proto_name)
+                != super::routing::route_key(&next_layer.proto_name)
+                && crate::packet_parser::overlay_def_match(
+                    &layer.proto_def,
+                    &next_layer.proto_def,
+                    rf,
+                )
+                && next_layer.proto_def.min_header_bits >= layer.proto_def.min_header_bits
+            {
+                // Deeper overlay preference (falcon switch-header chains:
+                // version switch header → packet-type switch header →
+                // message, each re-describing the same bytes). When the
+                // overlay child is itself an overlay parent, emitting it
+                // here would orphan its own child pair (the pairwise loop
+                // consumes two layers at a time); skipping this layer
+                // lets the deeper pair emit the deepest overlay alone —
+                // the real wire format (a bare falcon message, no dispatch
+                // preamble).
+                if let (Some(n2), Some((rf2, _))) =
+                    (result.layers.get(i + 2), next_layer.overrides.iter().next())
+                {
+                    if super::routing::route_key(&next_layer.proto_name)
+                        != super::routing::route_key(&n2.proto_name)
+                        && crate::packet_parser::overlay_def_match(
+                            &next_layer.proto_def,
+                            &n2.proto_def,
+                            rf2,
+                        )
+                        && n2.proto_def.min_header_bits
+                            >= next_layer.proto_def.min_header_bits
+                    {
+                        i += 1;
+                        continue;
+                    }
+                }
+                let mut merged = next_layer.overrides.clone();
+                merged.insert(rf.clone(), *rv);
+                packet.extend_from_slice(&serialize_header(&next_layer.proto_def, &merged));
+                i += 2;
+                continue;
+            }
+        }
+        let header = serialize_header(&layer.proto_def, &layer.overrides);
+        packet.extend_from_slice(&header);
+        i += 1;
     }
 
     // Fixup: IPv4 total_length and checksum
@@ -249,15 +322,19 @@ pub fn pack_field(buf: &mut [u8], field: &FieldDef, value: u64) {
             if write_start < clamped_end {
                 let copy_len = clamped_end - write_start;
                 let src_start = 8 - copy_len;
-                buf[write_start..clamped_end].copy_from_slice(&be_bytes[src_start..src_start + copy_len]);
+                buf[write_start..clamped_end]
+                    .copy_from_slice(&be_bytes[src_start..src_start + copy_len]);
             }
         }
         return;
     }
 
-    // Bitfield path: pack MSB-first
+    // Bitfield path: pack MSB-first. Guard shifts >= 64 (fields wider than
+    // a u64, e.g. libpcap pad arrays): their high bits are always zero since
+    // the value itself is only 64 bits wide.
     for i in 0..size {
-        let bit_val = (value >> (size - 1 - i)) & 1;
+        let shift = size - 1 - i;
+        let bit_val = if shift < 64 { (value >> shift) & 1 } else { 0 };
         let target_bit = offset + i;
         let byte_idx = target_bit / 8;
         let bit_in_byte = 7 - (target_bit % 8); // MSB-first

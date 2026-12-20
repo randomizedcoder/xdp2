@@ -1,15 +1,25 @@
 mod extract;
+mod framing;
 mod generate;
+mod crosscheck;
 mod helpers;
 mod metadata;
+mod pcap_coverage;
 mod pipeline;
 mod reporting;
+mod roundtrip;
+mod roundtrip_scan;
 mod validate;
 
+pub(crate) use crosscheck::*;
 pub(crate) use extract::*;
+pub(crate) use framing::*;
 pub(crate) use generate::*;
 pub(super) use helpers::*;
 pub(crate) use metadata::*;
+pub(crate) use pcap_coverage::*;
 pub(crate) use pipeline::*;
 pub(crate) use reporting::*;
+pub(crate) use roundtrip::*;
+pub(crate) use roundtrip_scan::*;
 pub(crate) use validate::*;
