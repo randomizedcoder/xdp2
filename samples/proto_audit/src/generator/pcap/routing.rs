@@ -146,7 +146,8 @@ pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("Phonet", "phonet"),
     ("MCTP", "mctp"),
     ("X25", "x.25"),
-    // DSA (Marvell DSA tag): no tshark dissector exists
+    // DSA (Marvell 4-byte tag, name-registered in lua/dsa_edsa.lua)
+    ("DSA", "dsa"),
     ("AMQP", "amqp"),
     ("NFS", "rpc"),
     ("STT", "stt"),

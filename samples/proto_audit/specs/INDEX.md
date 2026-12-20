@@ -29,7 +29,7 @@ family to validation Gold.
 | GUE | GUE (1) | RFC 8926 (draft-ietf-intarea-gue) | [draft-ietf-intarea-gue.txt](draft-ietf-intarea-gue.txt) | `lua/gue.lua` — done |
 | NATS | NATS (1) | NATS wire protocol | [nats.md](nats.md) | `lua/nats.lua` — done |
 | NETCONF | NETCONF (1) | RFC 6241 + RFC 6242 (chunk framing) | [rfc6241.txt](rfc6241.txt), [rfc6242.txt](rfc6242.txt) | `lua/netconf.lua` — done |
-| DSA/EDSA | DSA, EDSA (2) | Linux kernel DSA tagging | to write (net/dsa/tag_*.c) | planned |
+| DSA/EDSA | DSA, EDSA (2) | Linux net/dsa/tag_dsa.c (GPL-2.0 kernel) | [dsa.md](dsa.md) | done — lua/dsa_edsa.lua (dsa: exported_pdu name; edsa: ethertype 0xDADA) |
 | Phonet | Phonet (1) | kernel `Documentation/networking/phonet.rst` | to write | planned |
 | RMON | RMON (1) | RFC 2819 | [rfc2819.txt](rfc2819.txt) | planned |
 | ACME | ACME (1) | RFC 8555 | [rfc8555.txt](rfc8555.txt) | planned |

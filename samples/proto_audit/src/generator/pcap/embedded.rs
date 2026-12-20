@@ -559,10 +559,17 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 ]),
         ),
         // ── EDSA (Marvell EtherType DSA tag) ──
+        // Kernel net/dsa/tag_dsa.c: [DA][SA][ETH_P_EDSA/0xDADA][0x0000][DSA
+        // tag(4)][inner ethertype] — the two zero bytes follow the
+        // ethertype, then the same 4-byte tag regular DSA uses (EDSA_HLEN 8
+        // counts the ethertype bytes as part of the header).
         "EDSA" => Some(ProtocolDef::new("EDSA", 64).with_fields(vec![
-                    FieldDef::new("tag_hi", 0, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("tag_lo", 16, 16, FieldType::Uint).with_endian(Endian::Big),
-                    FieldDef::new("ether_type", 32, 16, FieldType::Uint)
+                    FieldDef::new("rsvd", 0, 16, FieldType::Pad).with_endian(Endian::Big),
+                    FieldDef::new("tag_hi", 16, 16, FieldType::Uint).with_endian(Endian::Big)
+                        .with_default_value("16392"), // 0x4008: cmd=FROM_CPU, dev 0, port 1
+                    FieldDef::new("tag_lo", 32, 16, FieldType::Uint).with_endian(Endian::Big)
+                        .with_default_value("2"), // vid 2
+                    FieldDef::new("ether_type", 48, 16, FieldType::Uint)
                         .with_endian(Endian::Big)
                         .with_default_value("2048"), // 0x0800 = IPv4
                 ])),
@@ -695,9 +702,16 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
             FieldDef::new("type", 16, 8, FieldType::Uint).with_default_value("11"), // Call Request (0x0B)
         ])),
         // ── DSA (Distributed Switch Architecture tag) ──
+        // The 4-byte Marvell tag itself (kernel net/dsa/tag_dsa.c): the tag
+        // occupies the frame's ethertype slot, so it is modeled as an
+        // UpperPDU payload. tag_hi = [cmd(2)|tagged(1)|dev(5)|port(5)|
+        // trunk(1)|code(1)|cfi(1)] over the first two bytes; defaults:
+        // 0x5000 = cmd=FROM_CPU(1), port 1; 0x0002 = vid 2.
         "DSA" => Some(ProtocolDef::new("DSA", 32).with_fields(vec![
-            FieldDef::new("tag_hi", 0, 16, FieldType::Uint).with_endian(Endian::Big),
-            FieldDef::new("tag_lo", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+            FieldDef::new("tag_hi", 0, 16, FieldType::Uint).with_endian(Endian::Big)
+                .with_default_value("16392"), // 0x4008: cmd=FROM_CPU, dev 0, port 1
+            FieldDef::new("tag_lo", 16, 16, FieldType::Uint).with_endian(Endian::Big)
+                .with_default_value("2"), // vid 2
         ])),
         // ── Teredo (IPv6 over UDP tunneling, RFC 4380) ──
         // Minimum: an encapsulated IPv6 header (version=6 in first nibble)
