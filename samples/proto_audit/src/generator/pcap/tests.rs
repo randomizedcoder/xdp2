@@ -2059,9 +2059,103 @@ fn test_nvme_tcp_embedded_def() {
 fn test_falcon_overlay_embedded_defs() {
     let version_ov = embedded_proto("Falcon-Version-OV").unwrap();
     assert_eq!(version_ov.min_header_bits, 8);
-    assert!(version_ov.fields.iter().any(|f| f.name == "version"));
+    // Real wire layout (falcon.h + tools/packets/falcon/falcon.py):
+    // version in the TOP nibble of byte 0
+    let version = version_ov
+        .fields
+        .iter()
+        .find(|f| f.name == "version")
+        .unwrap();
+    assert_eq!((version.offset_bits, version.size_bits), (0, 4));
 
     let pkt_type_ov = embedded_proto("Falcon-Packet-Type-OV").unwrap();
     assert_eq!(pkt_type_ov.min_header_bits, 64);
-    assert!(pkt_type_ov.fields.iter().any(|f| f.name == "packet_type"));
+    // packet_type at byte 7 bits 4-1 — the same bits the overlaid base
+    // header carries it in (restating the parent's dispatch field at the
+    // parent's offset is what makes the overlay collapse work)
+    let packet_type = pkt_type_ov
+        .fields
+        .iter()
+        .find(|f| f.name == "packet_type")
+        .unwrap();
+    assert_eq!((packet_type.offset_bits, packet_type.size_bits), (59, 4));
+    // the ptype overlay restates the version switch header's field at
+    // offset 0, so [version-OV → ptype-OV] is itself an overlay pair
+    let ov_version = pkt_type_ov
+        .fields
+        .iter()
+        .find(|f| f.name == "version")
+        .unwrap();
+    assert_eq!((ov_version.offset_bits, ov_version.size_bits), (0, 4));
+
+    // Message defs restate packet_type at the ptype overlay's offset
+    for (name, min_bits) in [
+        ("Falcon-Pull-Request", 256),
+        ("Falcon-Pull-Data", 192),
+        ("Falcon-Push-Data", 224),
+        ("Falcon-Resync", 256),
+        ("Falcon-Base-ACK", 256),
+        ("Falcon-Ext-ACK", 576),
+        ("Falcon-NACK", 320),
+    ] {
+        let def = embedded_proto(name).unwrap();
+        assert_eq!(def.min_header_bits, min_bits, "{} min bits", name);
+        let pt = def
+            .fields
+            .iter()
+            .find(|f| f.name == "packet_type")
+            .unwrap_or_else(|| panic!("{} has no packet_type field", name));
+        assert_eq!((pt.offset_bits, pt.size_bits), (59, 4), "{} packet_type", name);
+        let v = def.fields.iter().find(|f| f.name == "version").unwrap();
+        assert_eq!(v.default_value.as_deref(), Some("1"), "{} version default", name);
+    }
+}
+
+/// The falcon switch-header stack [UDP → version-OV → ptype-OV → message]
+/// collapses to a bare message: the deepest overlay replaces the whole
+/// chain, so the synthesized packet carries exactly the message's bytes
+/// (the real falcon.pcap format — no dispatch preamble on the wire).
+#[test]
+fn test_generate_pcap_falcon_pull_request_overlay_collapse() {
+    let _guard = NoTemplatesGuard::new();
+    let protos = BTreeMap::new();
+    let target = embedded_proto("Falcon-Pull-Request").unwrap();
+    let output = generate_pcap(&target, &protos).unwrap();
+
+    assert_eq!(
+        output.stack,
+        vec!["Ethernet", "IPv4", "UDP", "Falcon-Version-OV", "Falcon-Packet-Type-OV", "Falcon-Pull-Request"]
+    );
+    // 14 + 20 + 8 + 32 = 74: the 32-byte pull request alone — the version
+    // and packet-type switch headers overlay its own bytes and add nothing
+    assert_eq!(output.packet_bytes.len(), 74);
+
+    let payload = &output.packet_bytes[42..];
+    assert_eq!(payload.len(), 32);
+    // byte 0: version=1 in the top nibble
+    assert_eq!(payload[0] >> 4, 1);
+    // byte 7: protocol_type(3)=0 | packet_type(4)=0 (PULL_REQUEST) | ack_req(1)=0
+    assert_eq!(payload[7], 0);
+
+    // UDP dst_port 7777, length 8 + 32
+    assert_eq!(&output.packet_bytes[36..38], &[0x1e, 0x61]);
+    let udp_len = u16::from_be_bytes([output.packet_bytes[38], output.packet_bytes[39]]);
+    assert_eq!(udp_len, 40);
+}
+
+/// Base-ACK synthesis: packet_type 9 lands at byte 7 bits 4-1.
+#[test]
+fn test_generate_pcap_falcon_base_ack_overlay_collapse() {
+    let _guard = NoTemplatesGuard::new();
+    let protos = BTreeMap::new();
+    let target = embedded_proto("Falcon-Base-ACK").unwrap();
+    let output = generate_pcap(&target, &protos).unwrap();
+
+    // 14 + 20 + 8 + 32 (254 bits rounded up to 32 bytes) = 74
+    assert_eq!(output.packet_bytes.len(), 74);
+    let payload = &output.packet_bytes[42..];
+    assert_eq!(payload.len(), 32);
+    assert_eq!(payload[0] >> 4, 1);
+    // packet_type 9 (BACK) at byte 7 bits 4-1 → 9 << 1
+    assert_eq!(payload[7], 9 << 1);
 }

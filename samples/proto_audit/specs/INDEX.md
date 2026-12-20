@@ -25,7 +25,7 @@ family to validation Gold.
 | SSP | SSP_Frame_Hdr, SSP_Command_IU, SSP_TMF_IU, SSP_XFER_RDY, SSP_Response_IU (5) | T10 SAS-3 SSP | [sas.md](sas.md) | `lua/sas_ssp.lua` — done |
 | SAS | SAS_Identify (1) | T10 SAS-3 | [sas.md](sas.md) | `lua/sas_ssp.lua` — done |
 | ATA FIS | ATA_H2D_FIS, ATA_D2H_FIS (2) | T13 Serial ATA 3.x | [sas.md](sas.md) | `lua/ata_fis.lua` — done |
-| Falcon | Falcon-Base-ACK, Falcon-Ext-ACK, Falcon-NACK, Falcon-Packet-Type-OV, Falcon-Pull-Data, Falcon-Pull-Request, Falcon-Push-Data, Falcon-Resync, Falcon-Version-OV (9) | Google Falcon | to link (github.com/google/falcon) | planned |
+| Falcon | Falcon-Base-ACK, Falcon-Ext-ACK, Falcon-NACK, Falcon-Packet-Type-OV, Falcon-Pull-Data, Falcon-Pull-Request, Falcon-Push-Data, Falcon-Resync, Falcon-Version-OV (9) | OCP-NET Falcon Transport Rev 0.9 + our `src/include/falcon/falcon.h` (BSD-2) | [falcon.md](falcon.md) | done — `lua/falcon.lua` (UDP 7777, overlay-chain dispatch) |
 | GUE | GUE (1) | RFC 8926 (draft-ietf-intarea-gue) | [draft-ietf-intarea-gue.txt](draft-ietf-intarea-gue.txt) | `lua/gue.lua` — done |
 | NATS | NATS (1) | NATS wire protocol | [nats.md](nats.md) | `lua/nats.lua` — done |
 | NETCONF | NETCONF (1) | RFC 6241 + RFC 6242 (chunk framing) | [rfc6241.txt](rfc6241.txt), [rfc6242.txt](rfc6242.txt) | `lua/netconf.lua` — done |

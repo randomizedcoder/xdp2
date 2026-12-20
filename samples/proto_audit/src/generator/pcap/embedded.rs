@@ -1938,28 +1938,194 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 ])
                 .with_dispatch_field("type"),
         ),
-        // ── Falcon Transport Protocol overlays ──
+        // ── Falcon Transport Protocol (OCP-NET, UDP 7777) ──
+        //
+        // Wire layout per src/include/falcon/falcon.h (BSD-2, the same
+        // header the xdp2_headers extractor parses) and the repo's own
+        // sample builder src/tools/packets/falcon/falcon.py (verified
+        // against src/tools/packets/falcon/falcon.pcap): MSB-first bit
+        // stream — byte 0 = version(4) | rsvd(4), bytes 1-3 = dest_cid,
+        // bytes 4-6 = dest_function, byte 7 = protocol_type(3) |
+        // packet_type(4) | ack_req(1), then big-endian 32-bit PSN fields.
+        // Curated reference: specs/falcon.md; OCP spec Rev 0.9.
+        //
+        // The two switch headers are dispatch overlays: they re-describe
+        // the message's own bytes (version nibble, packet_type at byte 7),
+        // so the stack [UDP → version-OV → packet-type-OV → message]
+        // collapses to the bare message via the overlay path in
+        // serialize.rs/packet_parser.rs — exactly the real falcon.pcap
+        // format (no dispatch preamble on the wire).
+        //
+        // The previous defs followed falcon.h's big-endian
+        // falcon_packet_type_switch_header branch verbatim, which placed
+        // packet_type at byte 4 (MSB-first bit 33) — a header bug (the LE
+        // branch and falcon.py both put it at byte 7 bits 4-1); fixed in
+        // falcon.h so every source agrees on byte 7.
         "Falcon-Version-OV" => Some(
             ProtocolDef::new("Falcon-Version-OV", 8)
                 .with_fields(vec![
-                    FieldDef::new("rsvd", 0, 4, FieldType::Pad),
-                    FieldDef::new("version", 4, 4, FieldType::Enum)
+                    FieldDef::new("version", 0, 4, FieldType::Enum)
                         .with_dispatch()
                         .with_default_value("1"),
+                    FieldDef::new("rsvd", 4, 4, FieldType::Pad),
                 ])
                 .with_dispatch_field("version"),
         ),
         "Falcon-Packet-Type-OV" => Some(
             ProtocolDef::new("Falcon-Packet-Type-OV", 64)
                 .with_fields(vec![
-                    FieldDef::new("rsvd1", 0, 32, FieldType::Pad),
-                    FieldDef::new("rsvd2", 32, 1, FieldType::Pad),
-                    FieldDef::new("packet_type", 33, 4, FieldType::Enum).with_dispatch(),
-                    FieldDef::new("rsvd3", 37, 27, FieldType::Pad),
+                    // restates Falcon-Version-OV's dispatch field at the
+                    // parent's offset, so this layer overlays byte 0
+                    FieldDef::new("version", 0, 4, FieldType::Enum)
+                        .with_dispatch()
+                        .with_default_value("1"),
+                    FieldDef::new("rsvd1", 4, 28, FieldType::Pad),
+                    // bytes 4-6 of the overlaid base header (dest_function)
+                    FieldDef::new("rsvd2", 32, 24, FieldType::Pad),
+                    // byte 7 of the overlaid base header: protocol_type |
+                    // packet_type | ack_req
+                    FieldDef::new("rsvd3", 56, 3, FieldType::Pad),
+                    FieldDef::new("packet_type", 59, 4, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("rsvd4", 63, 1, FieldType::Pad),
                 ])
                 .with_dispatch_field("packet_type"),
         ),
+        // falcon_base_hdr + pull-request tail (falcon_pull_req_pkt)
+        "Falcon-Pull-Request" => Some(falcon_base_hdr_def(
+            "Falcon-Pull-Request",
+            256,
+            vec![
+                FieldDef::new("psn", 128, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("req_seqno", 160, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("rsvd1", 192, 16, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("req_length", 208, 16, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("rsvd2", 224, 32, FieldType::Uint).with_endian(Endian::Big),
+            ],
+        )),
+        // falcon_pull_data_pkt: bare base header (payload[] is variable)
+        "Falcon-Pull-Data" => Some(falcon_base_hdr_def(
+            "Falcon-Pull-Data",
+            192,
+            vec![
+                FieldDef::new("psn", 128, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("req_seqno", 160, 32, FieldType::Uint).with_endian(Endian::Big),
+            ],
+        )),
+        // falcon_push_data_pkt: base header + rsvd + req_length
+        "Falcon-Push-Data" => Some(falcon_base_hdr_def(
+            "Falcon-Push-Data",
+            224,
+            vec![
+                FieldDef::new("psn", 128, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("req_seqno", 160, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("rsvd", 192, 16, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("req_length", 208, 16, FieldType::Uint).with_endian(Endian::Big),
+            ],
+        )),
+        // falcon_resync_pkt: base header + resync code word + vendor field
+        "Falcon-Resync" => Some(falcon_base_hdr_def(
+            "Falcon-Resync",
+            256,
+            vec![
+                FieldDef::new("psn", 128, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("req_seqno", 160, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("resync_code", 192, 8, FieldType::Enum),
+                FieldDef::new("resync_pkt_type", 200, 4, FieldType::Uint),
+                FieldDef::new("rsvd1", 204, 4, FieldType::Pad),
+                FieldDef::new("rsvd2", 208, 16, FieldType::Uint),
+                FieldDef::new("vendor_defined", 224, 32, FieldType::Uint).with_endian(Endian::Big),
+            ],
+        )),
+        // falcon_base_ack_pkt tail (shared by Base-ACK and Ext-ACK; rue_info
+        // follows the spec's contiguous MSB-first reading — falcon.h's LE
+        // branch splits it around reserved bits, its BE branch and the OCP
+        // spec keep it contiguous)
+        "Falcon-Base-ACK" => Some(falcon_base_hdr_def(
+            "Falcon-Base-ACK",
+            256,
+            vec![
+                FieldDef::new("timestamp_t1", 128, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("timestamp_t2", 160, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("hop_count", 192, 4, FieldType::Uint),
+                FieldDef::new("rx_buffer_occ", 196, 5, FieldType::Uint),
+                FieldDef::new("ecn_rx_pkt_cnt", 201, 14, FieldType::Uint),
+                FieldDef::new("rsvd5", 215, 1, FieldType::Pad),
+                FieldDef::new("rsvd6", 216, 8, FieldType::Pad),
+                FieldDef::new("rsvd7", 224, 8, FieldType::Pad),
+                FieldDef::new("rsvd8", 232, 1, FieldType::Pad),
+                FieldDef::new("rue_info", 233, 21, FieldType::Uint),
+                FieldDef::new("oo_wind_notify", 254, 2, FieldType::Uint),
+            ],
+        )),
+        // falcon_ext_ack_pkt: base-ACK fields + three ack bitmaps
+        "Falcon-Ext-ACK" => Some(falcon_base_hdr_def(
+            "Falcon-Ext-ACK",
+            576,
+            vec![
+                FieldDef::new("timestamp_t1", 128, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("timestamp_t2", 160, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("hop_count", 192, 4, FieldType::Uint),
+                FieldDef::new("rx_buffer_occ", 196, 5, FieldType::Uint),
+                FieldDef::new("ecn_rx_pkt_cnt", 201, 14, FieldType::Uint),
+                FieldDef::new("rsvd5", 215, 1, FieldType::Pad),
+                FieldDef::new("rsvd6", 216, 8, FieldType::Pad),
+                FieldDef::new("rsvd7", 224, 8, FieldType::Pad),
+                FieldDef::new("rsvd8", 232, 1, FieldType::Pad),
+                FieldDef::new("rue_info", 233, 21, FieldType::Uint),
+                FieldDef::new("oo_wind_notify", 254, 2, FieldType::Uint),
+                FieldDef::new("data_ack_bitmap", 256, 128, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("data_rx_bitmap", 384, 128, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("req_ack_bitmap", 512, 64, FieldType::Uint).with_endian(Endian::Big),
+            ],
+        )),
+        // falcon_nack_pkt tail (rue_info here is 23 bits — falcon.h's nack
+        // BE branch declares rsvd8:1 + rue_info:23, no oo_wind_notify)
+        "Falcon-NACK" => Some(falcon_base_hdr_def(
+            "Falcon-NACK",
+            320,
+            vec![
+                FieldDef::new("timestamp_t1", 128, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("timestamp_t2", 160, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("hop_count", 192, 4, FieldType::Uint),
+                FieldDef::new("rx_buffer_occ", 196, 5, FieldType::Uint),
+                FieldDef::new("ecn_rx_pkt_cnt", 201, 14, FieldType::Uint),
+                FieldDef::new("rsvd5", 215, 1, FieldType::Pad),
+                FieldDef::new("rsvd6", 216, 8, FieldType::Pad),
+                FieldDef::new("rsvd7", 224, 8, FieldType::Pad),
+                FieldDef::new("rsvd8", 232, 1, FieldType::Pad),
+                FieldDef::new("rue_info", 233, 23, FieldType::Uint),
+                FieldDef::new("nack_psn", 256, 32, FieldType::Uint).with_endian(Endian::Big),
+                FieldDef::new("nack_code", 288, 8, FieldType::Enum),
+                FieldDef::new("rsvd10", 296, 3, FieldType::Pad),
+                FieldDef::new("rnr_nack_timeout", 299, 5, FieldType::Uint),
+                FieldDef::new("window", 304, 1, FieldType::Uint),
+                FieldDef::new("rsvd11", 305, 7, FieldType::Pad),
+                FieldDef::new("ulp_nack_code", 312, 8, FieldType::Enum),
+            ],
+        )),
 
         _ => None,
     }
+}
+
+fn falcon_base_hdr_def(name: &str, min_bits: u32, tail_fields: Vec<FieldDef>) -> ProtocolDef {
+    // Bytes 0-15 are common to every falcon message; bytes 16-23 are
+    // psn + req_seqno for data-bearing packets (falcon_base_hdr) but
+    // timestamp_t1 + timestamp_t2 for the ACK/NACK family (their structs
+    // restate the first 16 bytes inline and replace the last two words).
+    let mut fields = vec![
+        FieldDef::new("version", 0, 4, FieldType::Enum).with_default_value("1"),
+        FieldDef::new("rsvd", 4, 4, FieldType::Pad),
+        FieldDef::new("dest_cid", 8, 24, FieldType::Uint),
+        FieldDef::new("dest_function", 32, 24, FieldType::Uint),
+        FieldDef::new("protocol_type", 56, 3, FieldType::Enum),
+        FieldDef::new("packet_type", 59, 4, FieldType::Enum).with_dispatch(),
+        FieldDef::new("ack_req", 63, 1, FieldType::Uint),
+        FieldDef::new("ack_data_psn", 64, 32, FieldType::Uint).with_endian(Endian::Big),
+        FieldDef::new("ack_req_psn", 96, 32, FieldType::Uint).with_endian(Endian::Big),
+    ];
+    fields.extend(tail_fields);
+    let mut def = ProtocolDef::new(name, min_bits).with_fields(fields);
+    def.dispatch_field = Some("packet_type".to_string());
+    def
 }

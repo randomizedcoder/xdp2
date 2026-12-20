@@ -1639,6 +1639,48 @@ fn nvme_tcp_pdu_overlays_common_header() {
     }
 }
 
+/// Falcon switch-header chains: [UDP → version-OV → ptype-OV → message]
+/// where each layer overlays the previous one's bytes. The walk must
+/// follow the whole chain (not stop at the first overlay) and end with
+/// the deepest message layer alone — both switch headers are replaced.
+#[test]
+fn falcon_switch_header_chain_overlays() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let _guard = crate::generator::pcap::test_util::NoTemplatesGuard::new();
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    let protos = BTreeMap::new();
+    for (name, want_len, want_fields) in [
+        ("Falcon-Pull-Request", 32usize, 14usize),
+        ("Falcon-Pull-Data", 24, 11),
+        ("Falcon-Push-Data", 28, 13),
+        ("Falcon-Resync", 32, 16),
+        ("Falcon-Base-ACK", 32, 20),
+        ("Falcon-Ext-ACK", 72, 23),
+        ("Falcon-NACK", 40, 28),
+    ] {
+        let target = crate::generator::pcap::embedded_proto(name).unwrap();
+        let output = pcap::generate_pcap(&target, &protos).unwrap();
+        let layers = crate::packet_parser::parse_packet_as(
+            &output.packet_bytes,
+            output.link_type,
+            &ctx,
+            Some(name),
+        );
+        let names: Vec<&str> = layers.iter().map(|l| l.protocol.as_str()).collect();
+        assert_eq!(names, vec!["Ethernet", "IPv4", "UDP", name], "{name}");
+        let msg = layers.last().unwrap();
+        assert_eq!(msg.len_bytes, want_len, "{name}: message length");
+        assert!(
+            msg.fields.len() >= want_fields,
+            "{name}: fields {:?}",
+            msg.fields.iter().map(|f| f.name.clone()).collect::<Vec<_>>()
+        );
+    }
+}
+
 #[test]
 fn overlay_def_match_semantics() {
     // The embedded defs are always available (no source paths needed).

@@ -129,6 +129,32 @@ pub fn generate_pcap_with_discovery(
                 )
                 && next_layer.proto_def.min_header_bits >= layer.proto_def.min_header_bits
             {
+                // Deeper overlay preference (falcon switch-header chains:
+                // version switch header → packet-type switch header →
+                // message, each re-describing the same bytes). When the
+                // overlay child is itself an overlay parent, emitting it
+                // here would orphan its own child pair (the pairwise loop
+                // consumes two layers at a time); skipping this layer
+                // lets the deeper pair emit the deepest overlay alone —
+                // the real wire format (a bare falcon message, no dispatch
+                // preamble).
+                if let (Some(n2), Some((rf2, _))) =
+                    (result.layers.get(i + 2), next_layer.overrides.iter().next())
+                {
+                    if super::routing::route_key(&next_layer.proto_name)
+                        != super::routing::route_key(&n2.proto_name)
+                        && crate::packet_parser::overlay_def_match(
+                            &next_layer.proto_def,
+                            &n2.proto_def,
+                            rf2,
+                        )
+                        && n2.proto_def.min_header_bits
+                            >= next_layer.proto_def.min_header_bits
+                    {
+                        i += 1;
+                        continue;
+                    }
+                }
                 let mut merged = next_layer.overrides.clone();
                 merged.insert(rf.clone(), *rv);
                 packet.extend_from_slice(&serialize_header(&next_layer.proto_def, &merged));

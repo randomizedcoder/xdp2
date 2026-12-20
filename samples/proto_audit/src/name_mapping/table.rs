@@ -2642,35 +2642,47 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .xdp2("uet_ses_parse_std_message_som_base_hdr_ov")
             .xdp2_hdr("uet_ses_request_std_hdr", "uet/ses.h"),
         // ── Falcon Transport Protocol (OCP-NET) ──
+        // .tshark() names the Lua Protos in lua/falcon.lua (stock
+        // Wireshark 4.6 has no Falcon dissector); the dispatcher registers
+        // on udp.port 7777 and adds per-message layers.
         PN::new("Falcon-Version-OV", 1)
             .xdp2("falcon_parse_version")
-            .xdp2_hdr("falcon_version_switch_header", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_version_switch_header", "falcon/falcon.h")
+            .tshark("falcon.version"),
         PN::new("Falcon-Packet-Type-OV", 8)
             .xdp2("falcon_parse_packet_type")
-            .xdp2_hdr("falcon_packet_type_switch_header", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_packet_type_switch_header", "falcon/falcon.h")
+            .tshark("falcon.packet_type"),
         PN::new("Falcon-Base-Hdr", 24)
             .xdp2_hdr("falcon_base_hdr", "falcon/falcon.h"),
         PN::new("Falcon-Pull-Request", 32)
             .xdp2("falcon_parse_pull_request")
-            .xdp2_hdr("falcon_pull_req_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_pull_req_pkt", "falcon/falcon.h")
+            .tshark("falcon.pull_request"),
         PN::new("Falcon-Pull-Data", 24)
             .xdp2("falcon_parse_pull_data")
-            .xdp2_hdr("falcon_pull_data_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_pull_data_pkt", "falcon/falcon.h")
+            .tshark("falcon.pull_data"),
         PN::new("Falcon-Push-Data", 28)
             .xdp2("falcon_parse_push_data")
-            .xdp2_hdr("falcon_push_data_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_push_data_pkt", "falcon/falcon.h")
+            .tshark("falcon.push_data"),
         PN::new("Falcon-Resync", 32)
             .xdp2("falcon_parse_resync")
-            .xdp2_hdr("falcon_resync_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_resync_pkt", "falcon/falcon.h")
+            .tshark("falcon.resync"),
         PN::new("Falcon-Base-ACK", 32)
             .xdp2("falcon_parse_back")
-            .xdp2_hdr("falcon_base_ack_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_base_ack_pkt", "falcon/falcon.h")
+            .tshark("falcon.base_ack"),
         PN::new("Falcon-Ext-ACK", 72)
             .xdp2("falcon_parse_eack")
-            .xdp2_hdr("falcon_ext_ack_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_ext_ack_pkt", "falcon/falcon.h")
+            .tshark("falcon.ext_ack"),
         PN::new("Falcon-NACK", 40)
             .xdp2("falcon_parse_nack")
-            .xdp2_hdr("falcon_nack_pkt", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_nack_pkt", "falcon/falcon.h")
+            .tshark("falcon.nack"),
         // ── NVMe/TCP (NVMe over Fabrics TCP transport) ──
         PN::new("NVMe_TCP", 8)
             .kernel("nvme_tcp_hdr", "linux/nvme-tcp.h")

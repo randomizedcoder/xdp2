@@ -269,12 +269,47 @@ pub fn parse_packet_as(
                 // (the iSCSI BHS *is* the opcode-specific PDU; an ICReq record
                 // is the 8-byte common header plus 8 more PDU bytes) and
                 // REPLACES the parent — whether or not bytes remain after
-                // the parent's header. The specific PDU is the terminal
-                // layer: nothing follows it on the wire.
-                if let Some(overlay) =
+                // the parent's header. Falcon switch-header chains stack
+                // overlays on overlays (version switch header → packet-type
+                // switch header → message, all re-describing the same bytes):
+                // keep replacing while the overlay itself dispatches a
+                // deeper overlay, so the deepest message layer wins. A
+                // terminal overlay (iSCSI BHS → opcode PDU, NVMe/TCP common
+                // header → PDU — no deeper route) is pushed as-is.
+                if let Some((overlay, ov_def)) =
                     overlay_child(ctx, &next, route_field, route_value, data, offset, &def)
                 {
-                    layers.push(overlay);
+                    let mut cur_layer = overlay;
+                    let mut cur_def = ov_def;
+                    loop {
+                        let avail = data.len().saturating_sub(offset + cur_layer.len_bytes);
+                        match dispatch_child(
+                            ctx,
+                            target,
+                            &cur_def,
+                            &cur_layer.fields,
+                            avail,
+                        ) {
+                            Some((next2, rf2, rv2)) => {
+                                match overlay_child(
+                                    ctx, &next2, rf2, rv2, data, offset, &cur_def,
+                                ) {
+                                    Some((deeper_layer, deeper_def)) => {
+                                        cur_layer = deeper_layer;
+                                        cur_def = deeper_def;
+                                    }
+                                    None => {
+                                        layers.push(cur_layer);
+                                        break;
+                                    }
+                                }
+                            }
+                            None => {
+                                layers.push(cur_layer);
+                                break;
+                            }
+                        }
+                    }
                     break;
                 }
                 let next_offset = offset + parsed.header_len;
@@ -724,7 +759,7 @@ fn overlay_child(
     data: &[u8],
     offset: usize,
     parent_def: &ProtocolDef,
-) -> Option<LayerInstance> {
+) -> Option<(LayerInstance, ProtocolDef)> {
     for cand in ctx
         .def_candidates(child)
         .into_iter()
@@ -740,7 +775,7 @@ fn overlay_child(
             is_route_field(&f.name, route_field) && raw_to_u64(&f.raw.0) == Some(route_value)
         });
         if restates {
-            return Some(parsed.layer);
+            return Some((parsed.layer, cand));
         }
     }
     None
