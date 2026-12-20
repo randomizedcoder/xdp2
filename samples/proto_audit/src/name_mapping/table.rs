@@ -1716,7 +1716,10 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .etherparse("WebSocketHeader", "src/proto_audit/websocket.rs")
             .libpcap("websocket_header", "pcap/proto_audit/websocket.h"),
         PN::new("HTTP3", 1)
-            .xdp2("xdp2_parse_http3").tshark("http3").variable()
+            // "http3.frames": a Lua Proto("http3") cannot coexist with the
+            // stock HTTP/3 dissector (same-name collision), so the
+            // namespaced frames dissector owns the tshark layer name
+            .xdp2("xdp2_parse_http3").tshark("http3.frames").variable()
             .rfcs(&[9114])
             .etherparse("HTTP3Header", "src/proto_audit/http3.rs")
             .libpcap("http3_header", "pcap/proto_audit/http3.h"),

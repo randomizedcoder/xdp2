@@ -190,7 +190,11 @@ pub(super) const UPPER_PDU_DISSECTORS: &[(&str, &str)] = &[
     ("H245", "h245"),
     ("SDP", "sdp"),
     ("WebSocket", "websocket"),
-    ("HTTP3", "http3"),
+    // http3.frames, not http3: a Lua Proto("http3") cannot coexist with
+    // the stock dissector (same-name collision), so the namespaced
+    // frames dissector owns the exported_pdu name (name table .tshark()
+    // slot matches).
+    ("HTTP3", "http3.frames"),
     ("UDS", "uds"),
     ("XCP", "xcp"),
     ("LoRaWAN", "lorawan"),

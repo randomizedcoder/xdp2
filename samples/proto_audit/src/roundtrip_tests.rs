@@ -1659,7 +1659,12 @@ fn falcon_switch_header_chain_overlays() {
         ("Falcon-Resync", 32, 16),
         ("Falcon-Base-ACK", 32, 20),
         ("Falcon-Ext-ACK", 72, 23),
-        ("Falcon-NACK", 40, 28),
+        // 26 fields = 9 base + 17 tail (falcon_nack_pkt BE branch:
+        // the RUE word is rsvd8:1 + rue_info:23 — NO oo_wind_notify,
+        // unlike Base-ACK's 21+2). The first non-vacuous run of this
+        // test showed the 28 here was a miscount that no real parse
+        // could ever satisfy.
+        ("Falcon-NACK", 40, 26),
     ] {
         let target = crate::generator::pcap::embedded_proto(name).unwrap();
         let output = pcap::generate_pcap(&target, &protos).unwrap();

@@ -35,8 +35,8 @@ family to validation Gold.
 | ACME | ACME (1) | RFC 8555 | [rfc8555.txt](rfc8555.txt) + [acme.md](acme.md) | done — lua/acme.lua (exported_pdu name) |
 | EST | EST (1) | RFC 7030 | [rfc7030.txt](rfc7030.txt) + [est.md](est.md) | done — lua/est.lua (exported_pdu name) |
 | AIS | AIS (1) | ITU-R M.1371-5 | to write (link only — ITU copyright) + [ais.md](ais.md) | done — lua/ais.lua (exported_pdu name) |
-| OPC_DA | OPC_DA (1) | OPC Foundation DA spec | link only (license) | planned |
-| HTTP3 | HTTP3 (1) | RFC 9114 | [rfc9114.txt](rfc9114.txt) | planned — stock dissector needs a QUIC conversation, so a name-shadowing Lua dissector dissects our exported_pdu frames |
+| OPC_DA | OPC_DA (1) | DCE 1.1 RPC C706 §12.5.1 (OPC Foundation spec license-blocked) | [opc_da.md](opc_da.md) | done — lua/opc_da.lua (exported_pdu name "opc-da") |
+| HTTP3 | HTTP3 (1) | RFC 9114 + RFC 9000 §16 varints | [rfc9114.txt](rfc9114.txt) + [http3.md](http3.md) | done — lua/http3.lua (exported_pdu name "http3.frames"; a same-name Proto collides with the stock dissector) |
 
 ## Sources
 

@@ -939,6 +939,57 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                     .with_default_value("148395633215234"), // 0x86F70D010702 lo
             ]),
         ),
+        // ── HTTP/3 (RFC 9114 §7.2.4) — SETTINGS frame prefix ──
+        // A bare h3 payload starts with frames; the first frame on a
+        // control stream is SETTINGS. 7 bytes: type 0x04, length 5,
+        // setting id 6 (max header list size) + a 4-byte-form QUIC
+        // varint value (RFC 9000 §16: 0x80 marker + 30-bit value).
+        // The Lua dissector is namespaced "http3.frames" — a Lua
+        // Proto("http3") cannot coexist with the stock dissector
+        // ("there cannot be two protocols with the same name").
+        // Template: pcap_templates/http3.pcap.
+        "HTTP3" => Some(
+            ProtocolDef::new("HTTP3", 56).with_fields(vec![
+                FieldDef::new("frame_type", 0, 8, FieldType::Uint)
+                    .with_default_value("4"), // SETTINGS
+                FieldDef::new("frame_length", 8, 8, FieldType::Uint)
+                    .with_default_value("5"),
+                FieldDef::new("setting_id", 16, 8, FieldType::Uint)
+                    .with_default_value("6"), // max header list size
+                FieldDef::new("setting_value_marker", 24, 8, FieldType::Uint)
+                    .with_default_value("128"), // 0x80 = 4-byte varint form
+                FieldDef::new("setting_value", 32, 24, FieldType::Uint)
+                    .with_endian(Endian::Big)
+                    .with_default_value("100000"), // 0x0186A0
+            ]),
+        ),
+        // ── OPC_DA — DCE RPC bind preamble (DCE 1.1 RPC, C706 §12.5.1) ──
+        // OPC Data Access (OPC Foundation spec, license-blocked) travels
+        // over DCOM = DCE RPC; every session opens with a version-5.0
+        // bind request. All fields little-endian (data_rep 0x1000).
+        // Template: pcap_templates/opc_da.pcap.
+        "OPC_DA" => Some(
+            ProtocolDef::new("OPC_DA", 112).with_fields(vec![
+                FieldDef::new("version_major", 0, 8, FieldType::Uint)
+                    .with_default_value("5"),
+                FieldDef::new("version_minor", 8, 8, FieldType::Uint),
+                FieldDef::new("packet_type", 16, 8, FieldType::Uint)
+                    .with_default_value("11"), // bind
+                FieldDef::new("flags", 24, 8, FieldType::Uint)
+                    .with_default_value("3"), // first + last fragment
+                FieldDef::new("data_rep", 32, 16, FieldType::Uint)
+                    .with_endian(Endian::Big)
+                    .with_default_value("4096"), // 0x1000 = LE/ASCII/IEEE (drep is itself big-endian)
+                FieldDef::new("frag_length", 48, 16, FieldType::Uint)
+                    .with_endian(Endian::Little)
+                    .with_default_value("72"),
+                FieldDef::new("auth_length", 64, 16, FieldType::Uint)
+                    .with_endian(Endian::Little),
+                FieldDef::new("call_id", 80, 32, FieldType::Uint)
+                    .with_endian(Endian::Little)
+                    .with_default_value("1"),
+            ]),
+        ),
         // ── RMON (RFC 2819) — event notification as an SNMPv1 trap ──
         // RMON probes are polled via SNMP; their event table raises
         // alarmNotification as SNMPv1 traps (community "public", PDU tag
