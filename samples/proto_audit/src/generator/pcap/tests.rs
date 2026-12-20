@@ -589,7 +589,7 @@ fn test_build_stack_ipx() {
 fn test_build_stack_appletalk() {
     assert_stack(
         "AppleTalk",
-        &["Ethernet", "AppleTalk"],
+        &["Ethernet", "LLAP", "AppleTalk"],
         0,
         "ether_type",
         0x809B,
