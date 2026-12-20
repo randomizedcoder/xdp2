@@ -30,11 +30,11 @@ family to validation Gold.
 | NATS | NATS (1) | NATS wire protocol | [nats.md](nats.md) | `lua/nats.lua` — done |
 | NETCONF | NETCONF (1) | RFC 6241 + RFC 6242 (chunk framing) | [rfc6241.txt](rfc6241.txt), [rfc6242.txt](rfc6242.txt) | `lua/netconf.lua` — done |
 | DSA/EDSA | DSA, EDSA (2) | Linux net/dsa/tag_dsa.c (GPL-2.0 kernel) | [dsa.md](dsa.md) | done — lua/dsa_edsa.lua (dsa: exported_pdu name; edsa: ethertype 0xDADA) |
-| Phonet | Phonet (1) | kernel `Documentation/networking/phonet.rst` | to write | planned |
-| RMON | RMON (1) | RFC 2819 | [rfc2819.txt](rfc2819.txt) | planned |
-| ACME | ACME (1) | RFC 8555 | [rfc8555.txt](rfc8555.txt) | planned |
-| EST | EST (1) | RFC 7030 | [rfc7030.txt](rfc7030.txt) | planned |
-| AIS | AIS (1) | ITU-R M.1371-5 | to write (link only — ITU copyright) | planned |
+| Phonet | Phonet (1) | kernel uapi/linux/phonet.h (GPL-2.0) | [phonet.md](phonet.md) | done — lua/phonet.lua (exported_pdu name) |
+| RMON | RMON (1) | RFC 2819 | [rfc2819.txt](rfc2819.txt) + [rmon.md](rmon.md) | done — lua/rmon.lua (exported_pdu name) |
+| ACME | ACME (1) | RFC 8555 | [rfc8555.txt](rfc8555.txt) + [acme.md](acme.md) | done — lua/acme.lua (exported_pdu name) |
+| EST | EST (1) | RFC 7030 | [rfc7030.txt](rfc7030.txt) + [est.md](est.md) | done — lua/est.lua (exported_pdu name) |
+| AIS | AIS (1) | ITU-R M.1371-5 | to write (link only — ITU copyright) + [ais.md](ais.md) | done — lua/ais.lua (exported_pdu name) |
 | OPC_DA | OPC_DA (1) | OPC Foundation DA spec | link only (license) | planned |
 | HTTP3 | HTTP3 (1) | RFC 9114 | [rfc9114.txt](rfc9114.txt) | planned — stock dissector needs a QUIC conversation, so a name-shadowing Lua dissector dissects our exported_pdu frames |
 

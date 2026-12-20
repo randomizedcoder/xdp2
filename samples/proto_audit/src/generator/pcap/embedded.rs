@@ -877,6 +877,89 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                         .with_default_value("841887789"), // "2.0-" = 0x322E302D
                 ]),
         ),
+        // ── AIS (ITU-R M.1371-5, message 1: Position Report Class A) ──
+        // 168 bits — the standard class-A broadcast. All 16 fields tile the
+        // message exactly (6+2+30+4+8+10+1+28+27+12+9+6+2+3+1+19 = 168).
+        // Template: pcap_templates/ais.pcap. Custom Lua: lua/ais.lua
+        // (exported_pdu name "ais" — stock tshark has none).
+        "AIS" => Some(
+            ProtocolDef::new("AIS", 168).with_fields(vec![
+                FieldDef::new("msg_id", 0, 6, FieldType::Uint).with_default_value("1"),
+                FieldDef::new("repeat", 6, 2, FieldType::Uint),
+                FieldDef::new("mmsi", 8, 30, FieldType::Uint).with_default_value("235009898"),
+                FieldDef::new("nav_status", 38, 4, FieldType::Uint), // 0 = under way using engine
+                FieldDef::new("rot", 42, 8, FieldType::Uint), // 128 = n/a; 0 = 0 deg/min
+                FieldDef::new("sog", 50, 10, FieldType::Uint).with_default_value("51"), // 5.1 kn (x10)
+                FieldDef::new("pos_acc", 60, 1, FieldType::Uint).with_default_value("1"), // DGPS
+                FieldDef::new("longitude", 61, 28, FieldType::Uint), // 1/10000 min (signed)
+                FieldDef::new("latitude", 89, 27, FieldType::Uint), // 1/10000 min (signed)
+                FieldDef::new("cog", 116, 12, FieldType::Uint).with_default_value("1752"), // 175.2 deg (x10)
+                FieldDef::new("true_heading", 128, 9, FieldType::Uint).with_default_value("175"),
+                FieldDef::new("timestamp", 137, 6, FieldType::Uint).with_default_value("12"), // seconds
+                FieldDef::new("special_manoeuvre", 143, 2, FieldType::Uint),
+                FieldDef::new("spare", 145, 3, FieldType::Pad),
+                FieldDef::new("raim", 148, 1, FieldType::Uint),
+                FieldDef::new("comm_state", 149, 19, FieldType::Uint), // SOTDMA
+            ]),
+        ),
+        // ── ACME (RFC 8555 §6.2) — flattened-JSON JWS request body ──
+        // Every ACME request POST body is a flattened JSON serialization
+        // of a JWS whose first member is "protected": '{"protec' 'ted":'
+        // (13 bytes). Template: pcap_templates/acme.pcap. Custom Lua:
+        // lua/acme.lua (exported_pdu name "acme" — stock tshark has none).
+        "ACME" => Some(
+            ProtocolDef::new("ACME", 104).with_fields(vec![
+                FieldDef::new("preamble1", 0, 64, FieldType::Uint)
+                    .with_endian(Endian::Big)
+                    .with_default_value("8872777852671780195"), // '{"protec'
+                FieldDef::new("preamble2", 64, 40, FieldType::Uint)
+                    .with_endian(Endian::Big)
+                    .with_default_value("499917267514"), // 'ted":'
+            ]),
+        ),
+        // ── EST (RFC 7030) — CMS SignedData response prefix ──
+        // EST /simpleenroll responses are DER-encoded ContentInfo of type
+        // signedData (RFC 5652 §3): SEQUENCE, long-form length, OID
+        // 1.2.840.113549.1.7.2 (15 bytes). Template: pcap_templates/est.pcap.
+        // Custom Lua: lua/est.lua (exported_pdu name "est").
+        "EST" => Some(
+            ProtocolDef::new("EST", 120).with_fields(vec![
+                FieldDef::new("seq_tag", 0, 8, FieldType::Uint).with_default_value("48"), // 0x30 SEQUENCE
+                FieldDef::new("len_marker", 8, 8, FieldType::Uint).with_default_value("130"), // 0x82 long form
+                FieldDef::new("length", 16, 16, FieldType::Uint)
+                    .with_endian(Endian::Big)
+                    .with_default_value("390"), // content length
+                FieldDef::new("oid_tag", 32, 8, FieldType::Uint).with_default_value("6"), // 0x06 OID
+                FieldDef::new("oid_len", 40, 8, FieldType::Uint).with_default_value("9"),
+                FieldDef::new("oid_hi", 48, 24, FieldType::Uint)
+                    .with_endian(Endian::Big)
+                    .with_default_value("2786888"), // 0x2A8648 = 1.2.840.113549.1.7.2 hi
+                FieldDef::new("oid_lo", 72, 48, FieldType::Uint)
+                    .with_endian(Endian::Big)
+                    .with_default_value("148395633215234"), // 0x86F70D010702 lo
+            ]),
+        ),
+        // ── RMON (RFC 2819) — event notification as an SNMPv1 trap ──
+        // RMON probes are polled via SNMP; their event table raises
+        // alarmNotification as SNMPv1 traps (community "public", PDU tag
+        // 0xA4). The 14-byte fixed prefix models that framing.
+        // Template: pcap_templates/rmon.pcap. Custom Lua: lua/rmon.lua
+        // (exported_pdu name "rmon" — stock tshark has none).
+        "RMON" => Some(
+            ProtocolDef::new("RMON", 112).with_fields(vec![
+                FieldDef::new("seq_tag", 0, 8, FieldType::Uint).with_default_value("48"), // 0x30 SEQUENCE
+                FieldDef::new("seq_len", 8, 8, FieldType::Uint).with_default_value("28"),
+                FieldDef::new("version_tag", 16, 8, FieldType::Uint).with_default_value("2"), // 0x02 INTEGER
+                FieldDef::new("version_len", 24, 8, FieldType::Uint).with_default_value("1"),
+                FieldDef::new("version", 32, 8, FieldType::Uint), // 0 = SNMPv1
+                FieldDef::new("community_tag", 40, 8, FieldType::Uint).with_default_value("4"), // 0x04 OCTET STRING
+                FieldDef::new("community_len", 48, 8, FieldType::Uint).with_default_value("6"),
+                FieldDef::new("community", 56, 48, FieldType::Uint)
+                    .with_endian(Endian::Big)
+                    .with_default_value("123649464756579"), // "public" = 0x7075626C6963
+                FieldDef::new("pdu_tag", 104, 8, FieldType::Uint).with_default_value("164"), // 0xA4 Trap-PDU
+            ]),
+        ),
         // ── OCSP (Online Certificate Status Protocol) ──
         // Minimal DER: SEQUENCE { SEQUENCE { SEQUENCE { ... } } }
         // OCSPRequest ::= SEQUENCE { tbsRequest TBSRequest }

@@ -140,16 +140,17 @@ netlink-attr layers, RoCEv2-routed UET/Falcon).
 
 ### Done: Dissector framework for the no-stock-dissector backlog
 
-The 7 remaining validate-all fails all lack a stock Wireshark 4.6
+The 2 remaining validate-all fails all lack a stock Wireshark 4.6
 dissector (verified against the wireshark source tree). For them we now
 ship our own Lua dissectors — loaded into every tshark invocation via
 `PROTO_AUDIT_LUA_DIR`, so `validate --proto all` can reach Gold — with
 the specification texts saved under `specs/`. The SRP (10),
-SSP/SAS/ATA (8), port-table trio GUE/NATS/NETCONF (3), Falcon (9), and
-DSA/EDSA (2) families are done; see
+SSP/SAS/ATA (8), port-table trio GUE/NATS/NETCONF (3), Falcon (9),
+DSA/EDSA (2), and the application family Phonet, AIS, ACME, EST, RMON
+(5) are done; see
 [Protocol Dissectors](dissectors.md) and `specs/INDEX.md` for the family
-roadmap (Phonet, RMON, ACME,
-EST, AIS, OPC_DA, HTTP3).
+roadmap (HTTP3 name-shadowing,
+OPC_DA license-blocked).
 
 ### Near-Term: Continue Gold Promotion (112 → 150+)
 
