@@ -141,9 +141,17 @@ fn main() -> Result<()> {
         Commands::CrossGen {
             proto,
             target,
+            tier,
+            report,
+            min_pass,
+            update_cache,
+            no_regressions,
             paths,
             json,
-        } => cmd_crossgen(&proto, &target, json, &paths),
+        } => cmd_crossgen(
+            &proto, &target, &tier, report.as_deref(), min_pass,
+            update_cache, no_regressions, json, &paths,
+        ),
         Commands::GenPatches {
             target,
             source,

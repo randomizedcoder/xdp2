@@ -138,20 +138,15 @@ fn is_python_reserved(name: &str) -> bool {
     )
 }
 
-/// Emit one `fields_desc` entry for `field`, sanitising the name (strip proto
-/// prefix, replace separators, escape reserved words) and de-duplicating within
-/// the given scope (Scapy rejects duplicate field names).
-fn push_scapy_field(
-    out: &mut String,
-    field: &crate::ir::FieldDef,
+/// Sanitise a field name for Scapy exactly as `push_scapy_field` does:
+/// strip a dissector prefix ("llc.dsap" → "dsap"), replace separators,
+/// escape Python/Scapy reserved words, and de-duplicate within `seen`
+/// (Scapy rejects duplicate field names — the suffix `_2` costs name
+/// fidelity, scapy-generation-plan.md §2 class F).
+pub(crate) fn scapy_sanitized_name(
+    raw_name: &str,
     seen_names: &mut std::collections::HashSet<String>,
-    mappings: &type_mapping::ScapyGenMappings,
-) {
-    let raw_name = field
-        .source_names
-        .get("scapy")
-        .map(|s| s.as_str())
-        .unwrap_or(&field.name);
+) -> String {
     let stripped = if raw_name.contains('.') {
         raw_name.rsplit('.').next().unwrap_or(raw_name)
     } else {
@@ -171,12 +166,46 @@ fn push_scapy_field(
         suffix += 1;
     }
     seen_names.insert(final_name.clone());
-    let scapy_name = final_name.as_str();
+    final_name
+}
+
+/// Class-F evidence (scapy-generation-plan.md §2): the generator renames
+/// any IR field for a protocol — separator replacement, prefix stripping,
+/// reserved-word escapes, or a dedup suffix. The comparator matches by
+/// offset+size so renames pass the class-level round trip silently.
+pub(crate) fn scapy_field_renames(proto: &crate::ir::ProtocolDef) -> bool {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    proto.fields.iter().any(|field| {
+        let raw_name = field
+            .source_names
+            .get("scapy")
+            .map(|s| s.as_str())
+            .unwrap_or(&field.name);
+        let sanitized = scapy_sanitized_name(raw_name, &mut seen);
+        sanitized != raw_name
+    })
+}
+
+/// Emit one `fields_desc` entry for `field`, sanitising the name (strip proto
+/// prefix, replace separators, escape reserved words) and de-duplicating within
+/// the given scope (Scapy rejects duplicate field names).
+fn push_scapy_field(
+    out: &mut String,
+    field: &crate::ir::FieldDef,
+    seen_names: &mut std::collections::HashSet<String>,
+    mappings: &type_mapping::ScapyGenMappings,
+) {
+    let raw_name = field
+        .source_names
+        .get("scapy")
+        .map(|s| s.as_str())
+        .unwrap_or(&field.name);
+    let scapy_name = scapy_sanitized_name(raw_name, seen_names);
 
     let field_class = determine_scapy_class(&field.field_type, field.size_bits,
-                                            scapy_name, &field.endian,
+                                            &scapy_name, &field.endian,
                                             &field.flag_names, mappings);
-    let field_str = format_scapy_field(&field_class, scapy_name, field.size_bits,
+    let field_str = format_scapy_field(&field_class, &scapy_name, field.size_bits,
                                        &field.field_type, &field.default_value,
                                        &field.flag_names);
     out.push_str(&format!("        {},\n", field_str));
