@@ -1931,14 +1931,26 @@ fn crossgen_batch(
             );
         }
         // Record the scapy triage row (failure_class is set only for the
-        // scapy target; passing scapy results record the quality flags too)
+        // scapy target; passing scapy results record the quality flags too).
+        // IR-build errors escape the scapy arm's decorator — bucket them
+        // here so the table keeps §2 classes separate from no-IR protocols.
         if let Some(sr) = proto_results.iter().find(|r| r.target == "scapy") {
-            triage.record(name, sr.passed, sr.failure_class.as_deref(), &sr.quality_flags);
+            let failure_class = sr.failure_class.as_deref().or_else(|| {
+                match sr.error.as_deref() {
+                    Some(e)
+                        if e.contains("IR has no fields") || e.contains("cannot build IR") =>
+                    {
+                        Some("no_ir")
+                    }
+                    _ => None,
+                }
+            });
+            triage.record(name, sr.passed, failure_class, &sr.quality_flags);
             scapy_pass.insert(
                 name.clone(),
                 ScapyCrossgenCacheEntry {
                     passed: sr.passed,
-                    failure_class: sr.failure_class.clone(),
+                    failure_class: failure_class.map(|s| s.to_string()),
                     timestamp: timestamp.clone(),
                 },
             );
