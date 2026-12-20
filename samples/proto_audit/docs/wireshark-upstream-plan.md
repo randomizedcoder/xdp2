@@ -1,0 +1,196 @@
+# Wireshark dissector upstreaming — write-up and implementation plan
+
+**Companion to:** [dissectors.md](dissectors.md) (the Lua framework),
+[validation.md](validation.md) (the round-trip oracle),
+[pcap-roundtrip-plan.md](pcap-roundtrip-plan.md)
+**Status:** proposal — not started
+**Last updated:** 2026-12-20 (after inc 20: validate-all 460/460, roundtrip 464/411/88.6%)
+
+The question this plan answers: *we now have a large number of
+bit-verified packet parsers in this repo — can we build new
+tshark/Wireshark decoders that are more complete and more accurate
+than what exists?* Short answer: **yes for 39 protocols Wireshark
+cannot dissect at all; "as accurate" (independently verified) for the
+411 whose layouts we round-trip byte-exact; not more accurate where
+tshark is our oracle.** This document separates those claims and
+turns the first one into a concrete plan.
+
+---
+
+## 1. What the repo actually has
+
+| Asset | Numbers | Why it matters for dissectors |
+|---|---|---|
+| Gap protocols with working dissectors | **39 protocols, 16 families** (see dissectors.md) | Wireshark 4.6 has **no dissector** for any of them — a submission is unambiguously additive |
+| Bit-exact field definitions | **411/464 templates byte_exact** vs stock tshark | Offsets, bit-packing, endianness, split handling — the hardest part of hand-writing a dissector, already verified |
+| Multi-source cross-check | 16 sources (kernel, proto_defs, etherparse, scapy, tshark, libpcap, kaitai, suricata, omi, dpdk, ndpi, pppd, rdma, xtcp2, xdp2 headers, ue_spec) | Where sources disagree we know **which one is right** (we fixed falcon.h's BE branch, EDSA's 2-byte layering, kernel `type_bits` stdint gaps this way) |
+| Differential harness | `validate` runs two independent decoders, compares field-by-field with covered-split tolerance | Any new dissector can be validated against the same corpus the Lua ones were |
+| Templates | 439 committed `.pcap`s in `pcap_templates/` (464 measured at gate time incl. OMI/xtcp2 sources) | Gerrit submissions want a sample capture — we already have one per family |
+| Specs | `specs/`: 6 vendored RFCs + 1 draft + 12 curated summaries | License-clean reference material per family |
+| Generator framework | `generate --target c|etherparse|scapy`; `proto-audit-c-check` compiles every curated def with `clang -target bpf` | The machinery to add a Wireshark scaffold target |
+
+## 2. Honest scope limits (read before promising anything)
+
+1. **"More complete" holds only for the 39 gap protocols.** For the
+   other ~420, stock Wireshark exists; our defs agree with it
+   byte-exact by construction (it is the oracle), so the claim there
+   is *independently verified accuracy*, not superiority.
+2. **Our models are deliberately minimal.** Several are fixed
+   prefixes (NATS, EST, ACME, RMON, OPC-DA bind preamble); a
+   production dissector needs the full message set, conversation
+   state, reassembly, and malformed-input robustness at Wireshark's
+   fuzz-tested standards.
+3. **The 39 Lua "Gold" validations are self-consistent** (our def ↔
+   our Lua), not independent verification. Upstream C dissectors —
+   or any third-party decoder — are what turns self-consistency into
+   verified truth.
+4. **Wireshark will not mass-import generated code.** Submissions are
+   human-written, human-reviewed (Gerrit). Generators accelerate; they
+   do not replace the process.
+
+## 3. The killer feature: the audit verifies the contribution
+
+For every family we upstream, the acceptance test is the audit itself:
+
+> Remove the family's Lua from `PROTO_AUDIT_LUA_DIR`, run
+> `validate --proto <each>` and the round-trip gate against the
+> **stock** tshark build that contains the new C dissector. The
+> family must stay Gold and byte_exact.
+
+Nothing else in the Wireshark workflow gives a submitter a
+field-by-field regression oracle for their own dissector. This
+closes the loop that `docs/dissectors.md`'s honesty notes call the
+long-term fix.
+
+---
+
+## 4. Implementation plan
+
+**Status legend:** ⬜ not started · 🟨 in progress · ✅ done · ⏸ deferred · 🚫 blocked · 🚫 not a goal
+
+### Phase 1 — Lua plugin pack (days) ⬜
+
+Ship the 15 Lua dissectors (16 families; `sas_ssp.lua` and
+`dsa_edsa.lua` each cover two) as a drop-in Wireshark Lua plugin
+directory — immediate value with zero upstream process.
+
+1. `mkdir -p plugins/4.6/proto-audit` (or a `wireshark-plugin/` dir
+   in this repo) and copy `lua/*.lua`.
+2. Smoke test **without any `PROTO_AUDIT_*` harness**: for each gap
+   family's template(s), run
+   `tshark -r pcap_templates/<x>.pcap -X lua_script:plugins/4.6/proto-audit -T pdml`
+   and assert the family layer and its fields appear.
+3. Record per-family field counts; diff against the counts
+   `validate` produces with the harness (they must match — same Lua,
+   different invocation path).
+4. Package: a small README (what it dissects, why, spec links) and a
+   release tarball or flake output (`nix build .#proto-audit-wireshark-plugin`).
+
+**Acceptance:** all 16 families dissect their templates in stock
+`tshark` with no env vars; documented one-command usage.
+
+### Phase 2 — Upstream C dissectors, family by family (weeks–months, the real project) ⬜
+
+Work packets in priority order. Each packet:
+C port of the Lua (GLib conventions per `doc/README.dissector`),
+correct registration, sample capture from our templates, Gerrit
+submission, review rounds, then the §3 acceptance test.
+
+| # | Family | Protos | Registration upstream | Spec / licensing | Notes & risks |
+|---|--------|--------|----------------------|------------------|---------------|
+| 1 | **Falcon** | 9 | `udp.port 7777` dispatcher + per-message sub-layers | OCP-NET Falcon Rev 0.9 (public) | Highest value: nothing on earth dissects it. Check IANA port 7777 (unassigned? cite allocation) before claiming default port; consider decode-as-only registration |
+| 2 | **DSA/EDSA** | 2 | EDSA: `ethertype` 0xDADA; DSA: exported_pdu name (an original-mode DSA frame has *no* ethertype — the tag occupies the slot; that discussion point goes in the commit message) | Linux `net/dsa/tag_dsa.c` (GPL-2.0 → Wireshark GPLv2-compatible, attribute) | Real kernel DSA is DLT-less; upstream may want a dedicated encap. Our 10-byte model vs kernel 8-byte EDSA documented in `specs/dsa.md` |
+| 3 | **SRP** | 10 | **filter-name collision**: stock `srp` belongs to an unrelated protocol → likely `scsi.srp` (Wireshark convention: dotted sub-protocol names); registration is a review topic — SRP is an RDMA transport, reached via IB CM private data the way our NVMe_RDMA_CM templates chain it | T10 SRP r16a (not redistributable — implement-not-copy, exactly like existing Wireshark T10 dissectors) | 10 message types all dissect from one capture via our opcode defaults; templates cover the whole family |
+| 4 | **SSP/SAS/ATA** | 8 | SCSI/SAS tables; same collision for `ssp` → `scsi.ssp` / `sas` | T10 SAS-3, T13 Serial ATA (implement-not-copy) | ATA FIS is a natural packet-ata.c fit |
+| 5 | **GUE** | 1 | `udp.port 6080` (RFC-assigned) + inner-IP chain by class/ctype | RFC 8926 + draft vendored in `specs/` | Straightforward; our covered-split lessons (hlen flags → varint) already encode the subtleties |
+| 6 | **NETCONF** | 1 | `tcp.port 830` | RFC 6241/6242 vendored | Real submission should handle base:1.0 EOM (`]]>]]>`) framing too; ours covers chunked |
+| 7 | **NATS** | 1 | `tcp.port 4222` — **blocked by a stock conflict**: gsm_ipa already claims 4222 | NATS wire spec (public) | Likely lands as decode-as + preference; an upstream bug for gsm_ipa squatting 4222 may need its own report first |
+| 8 | **Phonet** | 1 | name registration (`register_dissector` for exported_pdu dispatch); stock 4.6 has no Phonet support at all — no dissector **and no wtap encap** — so review may want a LINKTYPE mapping added too (check libpcap's linktype registry) | kernel `uapi/linux/phonet.h` (GPL-2.0, attribute) | Cleanest fit: a kernel-specified 7-byte format; our Lua already models it 6/6 |
+| 9 | **AIS** | 1 | review discussion: stock Wireshark dissects AIVDM/AIVDO *text* sentences; ours is the raw bit-packed M.1371 payload — likely `ais.m1371` or a new encap | ITU-R M.1371-5 (implement-not-copy) | Sub-byte field layout is exactly the split-mask machinery we already have |
+| — | ACME/EST/RMON/HTTP3-frames/OPC-DA | 5 | — | RFC 8555/7030/2819/9114, C706 | **Not goals.** ACME/EST are prefixes of JSON/DER that stock dissectors (HTTP, CMS) handle in context; RMON has no wire format of its own (SNMP traps); our HTTP3-frames is a QUIC-decrypted view — upstream already handles it via conversation state; OPC-DA's real fix is registering the OPC interface UUIDs with `packet-dcerpc.c`, not a new dissector (good first *small* contribution, separate from this plan) |
+
+**Per-dissector submission checklist** (Wireshark, see
+<https://www.wireshark.org/docs/wsdg_html_chunked/> and
+`doc/README.dissector`):
+
+1. `packet-<name>.c` following GLib style: `proto_register_<x>`,
+   `proto_handoff_<x>`, `hf[]` array, `value_string`/enum tables,
+   expert flags where warranted.
+2. Correct registration per the table above (dissector table entry,
+   heuristic, or name registration — `register_dissector` covers
+   exported_pdu dispatch).
+3. Truncated/malformed robustness (Lua `return 0` guards become
+   explicit length checks; reviewers fuzz every submission).
+4. Sample capture from `pcap_templates/` attached to the Gerrit
+   change and (after merge) to the SampleCaptures wiki.
+5. Licensing: our code is BSD-2 (GPLv2-compatible); T10/T13/ITU/OPC
+   material is implement-not-copy — never attach spec text.
+6. One family per Gerrit series; small packets review faster.
+
+**Acceptance per family:** merged upstream → drop the family's Lua →
+`validate --proto <each>` Gold + roundtrip byte_exact on stock
+tshark (§3); `docs/dissectors.md` row moves from "done (Lua)" to
+"upstreamed (C)".
+
+### Phase 3 — `generate --target wireshark` scaffold generator (1–2 weeks + per-family tuning) ⬜
+
+Add a fourth generator target (alongside c / etherparse / scapy) that
+emits a `packet-<name>.c` **scaffold** from the IR:
+`hf` variable declarations, the `hf[]` initializer (name/abbrev/
+type/base/mask/bitshift), `proto_tree_add` calls in offset order with
+endianness from the def, `value_string` tables from enum fields.
+
+- Scope it as an accelerator for Phase 2 work packets, not a bulk
+  exporter (§2.4). A human fills in state, reassembly, expert info.
+- Reuse: `proto-audit-c-check` becomes the template for a
+  `proto-audit-wireshark-check` that compile-tests generated
+  scaffolds against a stock `wireshark-cli` build tree.
+
+**Acceptance:** the generator emits a compilable scaffold for all 39
+gap protocols; at least 3 Phase-2 families are demonstrably faster
+to port with it than by hand (timed comparison, recorded here).
+
+### Phase 4 — Adversarial differential testing (quality tooling, ongoing) ⬜
+
+Extend the harness from golden-path to adversarial: generate
+truncated, zeroed, maximally-shifted, and length-field-corrupted
+variants of each template; run the stock dissector; flag crashes,
+out-of-bounds reads, and fields that disagree with our IR parse.
+
+1. Corpus generator knob on `roundtrip`/`validate`
+   (`--mutate truncate|zero|length|bitflip`).
+2. Driver script over the 464 templates × mutation classes.
+3. Findings feed upstream bug reports (Wireshark values
+   crash-repro pcaps).
+
+**Acceptance:** mutation corpus runs in CI (a nightly job), with
+zero unreported findings — every hit either a filed upstream issue
+or a documented IR/defect fix in this repo.
+
+---
+
+## 5. Milestones
+
+| Milestone | Metric |
+|---|---|
+| M1 (Phase 1) | 16 families dissect in stock tshark from a plugin dir; packaged & documented |
+| M2 | First family upstreamed (Falcon) — validated by §3 test on stock build |
+| M3 | 5 families upstreamed; `dissectors.md` rows re-classified |
+| M4 | Scaffold generator used for ≥ 3 ports |
+| M5 | Mutation corpus in CI; first upstream bug reports filed |
+
+## 6. Non-goals
+
+- Replacing or "beating" mature stock dissectors (TCP, QUIC, HTTP/2…)
+  — the audit's oracle relationship is the opposite direction.
+- Bulk-exporting 460 dissectors from IR.
+- Any redistribution of license-blocked specification text
+  (T10/T13/ITU/OPC Foundation) — `specs/INDEX.md` policy stands.
+
+## 7. First steps (in order)
+
+1. Phase 1.1–1.3: build and smoke-test the Lua plugin dir.
+2. Open the Falcon C port (packet-falcon.c) against
+   `lua/falcon.lua` + `specs/falcon.md` + `pcap_templates/falcon*.pcap`.
+3. File the gsm_ipa/4222 port-squatting question upstream
+   (unblocks NATS).
