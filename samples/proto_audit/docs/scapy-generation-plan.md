@@ -5,8 +5,8 @@
 [wireshark-upstream-plan.md](wireshark-upstream-plan.md) (the sibling plan for
 tshark/Wireshark), [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md) (the
 byte-exact acceptance model this plan reuses)
-**Status:** proposal — not started
-**Last updated:** 2026-12-20 (scapy cross-gen baseline measured: 183/567 = 32.3%)
+**Status:** Phase 0 complete — Phase 1 in progress
+**Last updated:** 2026-12-21 (Phase 0 measured: 177/567 = 31.2% pass; buckets A 94 / B 62 / D 15 / G 38 / python 24 / no_ir 160 / other 9; scapy-gap set 339/567)
 
 The question this plan answers: *we already generate Scapy packet classes
 from IR for some protocols (`generate --target scapy`, the OMI trading
@@ -34,8 +34,35 @@ causes, not fundamental limits.
 The baseline command (reproducible):
 
 ```bash
-./target/debug/proto-audit cross-gen --proto all --target scapy
-# Cross-generator summary: 183/567 protocols fully passing
+# the measured baseline (nix gate environment):
+nix build .#proto-audit-scapy-crossgen && cat result/scapy-crossgen.txt
+# locally (debug build), with per-protocol failure classes + field diffs:
+./target/debug/proto-audit cross-gen --proto all --target scapy \
+  --report /tmp/triage.txt --json > /tmp/crossgen.json
+```
+
+Phase 0 landed (branch `proto-audit-scapy-gen`):
+
+| Piece | State |
+|---|---|
+| Per-field mismatch detail (`field_diffs`) | ✅ name/offset/size/issue, original vs round-trip, in JSON + single-proto output |
+| `--tier curated\|discovered\|all` | ✅ curated default (the 567 table); discovered/all build IRs via BatchCache |
+| Triage `--report` | ✅ bucket table below, one command, parallel (~2.5 min for 567) |
+| Scapy-gap set | ✅ 339 of 567 curated protocols have no native scapy layer |
+| Ratchet gate | ✅ `nix build .#proto-audit-scapy-crossgen` — `--min-pass 177` + `--no-regressions` vs `scapy_crossgen_cache.json` |
+
+**Measured bucket table (2026-12-21, curated, 567 protocols):**
+
+```
+pass: 177 (31.2%)   fail: 390
+  A class-name contract      94   BT ATT, BT BNEP, BT RFCOMM, CAN FD/XL, Falcon-*…
+  B quantization fallback   62   ACME, AIS, ATM, AppleTalk, BFD, CAN, CAPWAP, CoAP…
+  D IR def conflicts        15   BATMAN, Diameter, EtherCAT, IPv6, MRP…
+  G >64-bit fallback        38   BGP, DHCP, EOBI_v3_*, FC_ELS_FLOGI, LACP, MACsec…
+  python (module fails to load) 24   AoE, DNS, EIGRP, ICMPv4, IEEE 802.11, IKEv1, IPv4…
+  no_ir (not testable)     160   AMT, ASTERIX, BMP, Babel… (name-mapping stubs)
+  other                      9   EAP, FDDI, IPv6_Fragment, PPP_LCP…
+  C subbyte_le 0 · E empty_enum_dicts 112 · F name_dedup 14 (quality flags)
 ```
 
 ## 2. Failure classes (sampled from the 384 failures)
@@ -79,31 +106,28 @@ Evidence gathered by generating + introspecting individual protocols:
 
 **Status legend:** ⬜ not started · 🟨 in progress · ✅ done · ⏸ deferred · 🚫 not a goal
 
-### Phase 0 — Triage harness + ratchet gate (days) ⬜
+### Phase 0 — Triage harness + ratchet gate (days) ✅
 
 Make the 384 failures legible, then freeze the baseline.
 
-1. Enrich `cross-gen --json` with per-field mismatch detail (name /
-   offset / size / type, original vs round-trip) — currently the JSON
-   reports only `error: "mismatch"`.
-2. Add `--tier curated` filtering (mirror validate-all: 460 curated
-   first; the 567 total includes discovered protocols).
-3. Triage script (or `--report` mode) bucketing every failure into
-   classes A–G (§2) + `other`, producing the count table that drives
-   Phases 1–2.
-4. Count the scapy-gap set: curated protocols with **no** native scapy
-   layer (the scapy registry is already cached — `PROTO_AUDIT_SCAPY_REGISTRY`);
-   this is the high-value upstream list and the §3.1(a) scope.
-5. Check in a ratchet: `scapy_crossgen_baseline` (183 of 567, or the
-   curated-only count once measured) + a nix gate
-   `proto-audit-scapy-crossgen` with `--min-pass` + no-regressions
-   semantics, mirroring `proto-audit-pcap-roundtrip`. **Every later
-   phase lands green against it.**
+1. ✅ `cross-gen --json` per-field mismatch detail (`field_diffs`: name /
+   offset / size / issue, original vs round-trip).
+2. ✅ `--tier curated` filtering (curated = the 567-entry name table —
+   the previous `--proto all` set; discovered/all use the BatchCache).
+3. ✅ Triage `--report` bucketing every failure into classes A–G +
+   harness buckets `no_ir` / `python` + `other`; quality flags C/E/F on
+   passing protocols too.
+4. ✅ Scapy-gap set counted: **339 of 567** curated protocols have no
+   native scapy layer (curated-table matches 228, registry matches 0).
+5. ✅ Ratchet: `scapy_crossgen_baseline` (177) + the nix gate
+   `proto-audit-scapy-crossgen` with `--min-pass` + `--no-regressions`
+   semantics, mirroring `proto-audit-pcap-roundtrip`. Every later phase
+   lands green against it.
 
 **Acceptance:** one command prints the bucket table; the gate runs in
 CI; baseline ratchet committed.
 
-### Phase 1 — Bit-exact field classes (1–2 weeks) ⬜
+### Phase 1 — Bit-exact field classes (1–2 weeks) 🟨
 
 Kill classes B, C, E, G and the generator side of A.
 
@@ -201,7 +225,7 @@ libpcap/etherparse/trading-patch workflow).
 
 | Milestone | Metric |
 |---|---|
-| M1 (Phase 0) | Bucket table for all 384 failures; ratchet gate in CI |
+| M1 (Phase 0) | ✅ Bucket table for all 390 failures; ratchet gate in CI (`proto-audit-scapy-crossgen`) |
 | M2 (Phase 1) | Class-level cross-gen ≥ 90% curated pass |
 | M3 (Phase 2) | Synthesized stacks chain through generated classes |
 | M4 (Phase 3) | First byte-exact build/dissect ratchet; share reported |
@@ -219,11 +243,10 @@ libpcap/etherparse/trading-patch workflow).
 
 ## 7. First steps (in order)
 
-1. Phase 0.1–0.2: `cross-gen --json` per-field detail + `--tier
-   curated`, then run the 460-protocol baseline (the numbers above are
-   the 567-protocol run).
-2. Phase 0.4: count the scapy-gap set (curated protocols absent from
-   the scapy registry) — it sizes the upstream prize and the §3.1
-   scope.
-3. Phase 1.1 + 1.2: exact-bit fallback + class-name contract; re-run
+1. ✅ Phase 0.1–0.2: `cross-gen --json` per-field detail + `--tier
+   curated`, then run the baseline (177/567 curated measured).
+2. ✅ Phase 0.4: count the scapy-gap set (curated protocols absent
+   from the scapy registry) — **339 of 567**, it sizes the upstream
+   prize and the §3.1(a) scope.
+3. 🟨 Phase 1.1 + 1.2: exact-bit fallback + class-name contract; re-run
    the baseline (these two fixes likely move the number most).
