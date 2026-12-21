@@ -3,8 +3,8 @@
 **Companion to:** [dissectors.md](dissectors.md) (the Lua framework),
 [validation.md](validation.md) (the round-trip oracle),
 [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md)
-**Status:** proposal — not started
-**Last updated:** 2026-12-20 (after inc 20: validate-all 460/460, roundtrip 464/411/88.6%)
+**Status:** Phase 1 done (plugin pack, nix-gated); Phases 2–4 not started
+**Last updated:** 2026-12-21 (plugin pack landed: 39/39 smoke, `nix build .#proto-audit-wireshark-plugin`)
 
 The question this plan answers: *we now have a large number of
 bit-verified packet parsers in this repo — can we build new
@@ -68,28 +68,123 @@ long-term fix.
 
 **Status legend:** ⬜ not started · 🟨 in progress · ✅ done · ⏸ deferred · 🚫 blocked · 🚫 not a goal
 
-### Phase 1 — Lua plugin pack (days) ⬜
+### Phase 1 — Lua plugin pack (days) ✅
 
-Ship the 15 Lua dissectors (16 families; `sas_ssp.lua` and
-`dsa_edsa.lua` each cover two) as a drop-in Wireshark Lua plugin
-directory — immediate value with zero upstream process.
+Landed as `wireshark-plugin/` in the crate (source of truth:
+[lua/](../lua/); the pack's `dissectors/` are byte-identical copies,
+enforced by the cargo test `test_wireshark_plugin_pack_in_sync` and by
+`cmp` inside the nix output).
 
-1. `mkdir -p plugins/4.6/proto-audit` (or a `wireshark-plugin/` dir
-   in this repo) and copy `lua/*.lua`.
-2. Smoke test **without any `PROTO_AUDIT_*` harness**: for each gap
-   family's template(s), run
-   `tshark -r pcap_templates/<x>.pcap -X lua_script:plugins/4.6/proto-audit -T pdml`
-   and assert the family layer and its fields appear.
-3. Record per-family field counts; diff against the counts
-   `validate` produces with the harness (they must match — same Lua,
-   different invocation path).
-4. Package: a small README (what it dissects, why, spec links) and a
-   release tarball or flake output (`nix build .#proto-audit-wireshark-plugin`).
+1. ✅ `wireshark-plugin/` with `init.lua` (guarded loader — locates its
+   own directory via `debug.getinfo`, `dofile`s the 15 family files, and
+   is a no-op if the pack was already auto-loaded by a plugin folder),
+   `dissectors/` (the 15 copies), `captures/` (the 3 synthesized samples
+   not in the template set: `gue.pcap`, `falcon_version_ov.pcap`,
+   `falcon_packet_type_ov.pcap`), `smoke.sh`, and a `README.md`.
+   Each family file also gained a 2-line idempotence guard — re-execution
+   in one Lua state is a no-op instead of the fatal
+   "there cannot be two protocols with the same name".
+2. ✅ Smoke test without any `PROTO_AUDIT_*` harness: `wireshark-plugin/smoke.sh`
+   runs all 39 gap-protocol captures through **both** invocation paths
+   (`-X lua_script:…/init.lua` and one `-X lua_script:` per family file —
+   exactly how the harness loads them), asserts the family layer appears,
+   and diffs the field counts. **Result: 39/39, counts identical on every
+   capture.** Per-capture field counts are recorded in `smoke.sh` output
+   (e.g. srp_login_req 36, ssp_frame_hdr 15, falcon_base_ack 108, phonet
+   30, http3.frames 28).
+3. ✅ The count diff *is* step 3 of smoke.sh — same Lua, different
+   invocation path, identical counts.
+4. ✅ Packaging: `nix build .#proto-audit-wireshark-plugin` assembles the
+   pack (dissectors + init + README + smoke + all 39 captures — 36 from
+   the committed template set), asserts `dissectors/` ≡ `lua/` with
+   `cmp`, **runs the smoke gate at build time** (the build fails if any
+   family fails in stock tshark), and emits an unpacked tree plus a
+   release tarball (`proto-audit-wireshark-plugin.tar.zst`).
+
+Two latent defects surfaced by Phase 1.2 (the first P1 runs ever performed
+on every family template directly):
+
+- **The 5 SSP templates carried a dead exported_pdu name.**
+  `pcap_templates/ssp_*.pcap` embedded DISSECTOR_NAME `"sas"` — a name
+  that resolves to no dissector (stock or Lua). `synthesize_fixtures_mode`
+  preserved the April-2026 stubs' as-authored name because
+  `UPPER_PDU_DISSECTORS` had no SSP entries at that time; validate later
+  exercised the *synthetic* path (correct per-protocol names) and
+  roundtrip only measures P2, so nothing ever ran P1 on the templates.
+  Fixed: the preambles now carry the real names (`ssp.frame_hdr`,
+  `ssp.command_iu`, `ssp.response_iu`, `ssp.xfer_rdy_iu`, `ssp.tmf_iu`);
+  all 5 re-measure **byte_exact** with identical field-value counts
+  (15/7/7/3/6) — no regression.
+- **`tshark -X lua_script:<directory>` silently loads nothing** — the
+  original Phase-1.2 sketch assumed directory support. The pack uses the
+  `init.lua` loader instead (personal-plugin-folder auto-load *is*
+  recursive — verified).
 
 **Acceptance:** all 16 families dissect their templates in stock
-`tshark` with no env vars; documented one-command usage.
+`tshark` with no env vars; documented one-command usage. **Met**
+(39/39 captures, 2 invocation paths; `tshark -r x.pcap -X
+lua_script:wireshark-plugin/init.lua -T pdml`).
 
 ### Phase 2 — Upstream C dissectors, family by family (weeks–months, the real project) ⬜
+
+**Packet 1 (Falcon) is ported and gated** — `wireshark-c/packet-falcon.c`
+(upstream in-tree style: GLib conventions, `proto_register_falcon` /
+`proto_handoff_falcon`, hf[]/ett[]/expert arrays, value_string tables)
+plus `wireshark-c/falcon-plugin.c` (loadable-plugin glue, the
+`doc/plugins.example/hello.c` pattern from the Wireshark tree). The
+§3 acceptance test is implemented as the nix gate
+`nix build .#proto-audit-falcon-plugin`:
+
+- compiles the plugin against the **same pinned wireshark-cli 4.6.4**
+  the audit uses (the `.dev` output; in-tree-style includes resolve
+  via both `-I…/include` and `-I…/include/wireshark`, an empty
+  `wireshark-c/config.h` stubs the in-tree `config.h`);
+- loads it into stock tshark via `WIRESHARK_PLUGIN_DIR` (the loader
+  scans `<dir>/4.6/epan/*.so`; plugin ABI = `plugin_want_major/minor`
+  = 4/6 from the installed headers — no Wireshark rebuild needed);
+- drops `lua/falcon.lua` from `PROTO_AUDIT_LUA_DIR` and requires all
+  9 Falcon protocols to stay validate **Gold** and the 7
+  template-backed ones roundtrip **byte_exact** (`--no-regressions`
+  against the committed baseline); the two switch-header views
+  (Version-OV, Packet-Type-OV) stay among the no_template protocols,
+  as in the baseline;
+- asserts **PDML equality with the Lua** on all 7 family captures
+  (layer trees, field names, values, positions byte-identical).
+
+Result at port time: 9/9 Gold, 7/7 byte_exact, 7/7 PDML-identical,
+plus one real bug found by the PDML diff: `lua/falcon.lua`'s push-data
+tail field assignment `psf.rsvd` had clobbered the preamble rsvd
+field variable, so the preamble slot displayed the tail's uint16 over
+byte 0 (unmasked 0x10 instead of the masked 0x00) — fixed with a
+distinct `psf.tail_rsvd` variable (same wire abbrev; the IR model
+names both reserved fields "rsvd"). A cargo test
+(`test_wireshark_c_falcon_layers_match_name_table`) guards the layer
+registrations against the name table.
+
+Porting notes for the next packets (from the Falcon port):
+
+- Lua masked ProtoFields auto-shift exactly like C
+  `proto_tree_add_item` masks — identical hf masks reproduce the PDML
+  bit-for-bit, including the `0001 .... =` bitfield showname format;
+- each `tree:add(p, tvb())` layer must become
+  `proto_tree_add_item` + `proto_item_add_subtree` (fields nest under
+  the layer node in PDML);
+- `proto_register_field_array` may register every field under the
+  family's main proto (filter names are global; the Lua's per-Proto
+  ownership is invisible in PDML);
+- C dissectors MUST add explicit length guards where the Lua relied
+  on out-of-range adds failing silently (upstream fuzzes every
+  submission — `falcon_msg_start`'s too-short expert info is the
+  pattern); the acceptance gates then still pass because templates
+  are well-formed;
+- `dissector_add_uint_with_preference` (not plain `add_uint`) when
+  the port is not IANA-assigned — reviewers ask for it.
+
+Remaining work for this packet (upstream process, not code): Gerrit
+account, `git-review` submission against
+<https://gitlab.com/wireshark/wireshark>, sample capture attached
+(one of `pcap_templates/falcon_*.pcap` — exported_pdu/GUE-style fake
+stacks may need re-encapsulation as plain UDP), review rounds.
 
 Work packets in priority order. Each packet:
 C port of the Lua (GLib conventions per `doc/README.dissector`),
@@ -98,7 +193,7 @@ submission, review rounds, then the §3 acceptance test.
 
 | # | Family | Protos | Registration upstream | Spec / licensing | Notes & risks |
 |---|--------|--------|----------------------|------------------|---------------|
-| 1 | **Falcon** | 9 | `udp.port 7777` dispatcher + per-message sub-layers | OCP-NET Falcon Rev 0.9 (public) | Highest value: nothing on earth dissects it. Check IANA port 7777 (unassigned? cite allocation) before claiming default port; consider decode-as-only registration |
+| 1 | **Falcon** | 9 | `udp.port 7777` dispatcher + per-message sub-layers — **C port done** (`wireshark-c/packet-falcon.c`, §3 gate `nix build .#proto-audit-falcon-plugin`: 9/9 Gold, 7/7 byte_exact, PDML ≡ Lua; port registered as a changeable preference since IANA has not assigned 7777) | OCP-NET Falcon Rev 0.9 (public) | Highest value: nothing on earth dissects it. Check IANA port 7777 (unassigned? cite allocation) before claiming default port; consider decode-as-only registration |
 | 2 | **DSA/EDSA** | 2 | EDSA: `ethertype` 0xDADA; DSA: exported_pdu name (an original-mode DSA frame has *no* ethertype — the tag occupies the slot; that discussion point goes in the commit message) | Linux `net/dsa/tag_dsa.c` (GPL-2.0 → Wireshark GPLv2-compatible, attribute) | Real kernel DSA is DLT-less; upstream may want a dedicated encap. Our 10-byte model vs kernel 8-byte EDSA documented in `specs/dsa.md` |
 | 3 | **SRP** | 10 | **filter-name collision**: stock `srp` belongs to an unrelated protocol → likely `scsi.srp` (Wireshark convention: dotted sub-protocol names); registration is a review topic — SRP is an RDMA transport, reached via IB CM private data the way our NVMe_RDMA_CM templates chain it | T10 SRP r16a (not redistributable — implement-not-copy, exactly like existing Wireshark T10 dissectors) | 10 message types all dissect from one capture via our opcode defaults; templates cover the whole family |
 | 4 | **SSP/SAS/ATA** | 8 | SCSI/SAS tables; same collision for `ssp` → `scsi.ssp` / `sas` | T10 SAS-3, T13 Serial ATA (implement-not-copy) | ATA FIS is a natural packet-ata.c fit |
@@ -173,7 +268,7 @@ or a documented IR/defect fix in this repo.
 
 | Milestone | Metric |
 |---|---|
-| M1 (Phase 1) | 16 families dissect in stock tshark from a plugin dir; packaged & documented |
+| M1 (Phase 1) | 16 families dissect in stock tshark from a plugin dir; packaged & documented — **met**: `wireshark-plugin/`, `nix build .#proto-audit-wireshark-plugin` (smoke-gated), smoke 39/39 |
 | M2 | First family upstreamed (Falcon) — validated by §3 test on stock build |
 | M3 | 5 families upstreamed; `dissectors.md` rows re-classified |
 | M4 | Scaffold generator used for ≥ 3 ports |
@@ -189,8 +284,10 @@ or a documented IR/defect fix in this repo.
 
 ## 7. First steps (in order)
 
-1. Phase 1.1–1.3: build and smoke-test the Lua plugin dir.
-2. Open the Falcon C port (packet-falcon.c) against
-   `lua/falcon.lua` + `specs/falcon.md` + `pcap_templates/falcon*.pcap`.
+1. ✅ Phase 1.1–1.4: build and smoke-test the Lua plugin dir (done —
+   see Phase 1 notes).
+2. ✅ ~~Open the Falcon C port (packet-falcon.c)~~ (done —
+   `wireshark-c/packet-falcon.c` + `nix build .#proto-audit-falcon-plugin`;
+   next: Gerrit submission, see Phase 2 notes)
 3. File the gsm_ipa/4222 port-squatting question upstream
    (unblocks NATS).

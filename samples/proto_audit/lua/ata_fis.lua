@@ -17,6 +17,15 @@
 -- dissects SAT commands inside SCSI).
 
 -- ── Register FIS Host-to-Device (20 bytes, struct host_to_dev_fis) ──
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_ata_fis"] then return end
+_G["_proto_audit_pack_ata_fis"] = true
 local h2d = Proto("ata.h2d_fis", "ATA Host-to-Device FIS")
 local hf = h2d.fields
 hf.fis_type = ProtoField.uint8("ata.h2d_fis.fis_type", "FIS type", base.HEX, {

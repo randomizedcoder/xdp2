@@ -13,6 +13,15 @@
 -- nothing in -G dissectors), even though proto-audit's name table has
 -- carried the mapping since the kernel extraction found phonethdr.
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_phonet"] then return end
+_G["_proto_audit_pack_phonet"] = true
 local p = Proto("phonet", "Phonet (Nokia PaHo)")
 
 -- Resource identifiers worth naming (include/uapi/linux/phonet.h)

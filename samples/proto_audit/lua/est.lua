@@ -13,6 +13,15 @@
 -- "est", resolved by find_dissector() in packet-exported_pdu.c.
 -- Stock Wireshark 4.6 has no EST dissector.
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_est"] then return end
+_G["_proto_audit_pack_est"] = true
 local p = Proto("est", "EST (RFC 7030)")
 
 local f_seq  = ProtoField.uint8("est.seq_tag", "SEQUENCE tag", base.HEX)

@@ -34,6 +34,15 @@
 -- are exactly the name-table .tshark() values for the Falcon-* protocols,
 -- so validate's PDML layer lookup finds each one.
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_falcon"] then return end
+_G["_proto_audit_pack_falcon"] = true
 local PKT_TYPES = {
     [0] = "Pull Request", [3] = "Pull Data", [5] = "Push Data",
     [6] = "Resync", [8] = "NACK", [9] = "Base ACK", [10] = "Extended ACK",
@@ -157,7 +166,12 @@ end
 local push_data, psf = msg_proto("falcon.push_data", "Falcon Push Data")
 psf.psn = ProtoField.uint32("falcon.push_data.psn", "PSN", base.DEC)
 psf.req_seqno = ProtoField.uint32("falcon.push_data.req_seqno", "Request sequence number", base.DEC)
-psf.rsvd = ProtoField.uint16("falcon.push_data.rsvd", "Reserved", base.HEX)
+-- NOTE: the abbrev is the same as the preamble rsvd (the IR model
+-- names both reserved fields "rsvd"); the VARIABLE must differ or the
+-- tail assignment clobbers the preamble field object and add_base
+-- would display the tail uint16 over byte 0 (found by the Phase 2 C
+-- port PDML comparison).
+psf.tail_rsvd = ProtoField.uint16("falcon.push_data.rsvd", "Reserved", base.HEX)
 psf.req_length = ProtoField.uint16("falcon.push_data.req_length", "Request length", base.DEC)
 psf.payload = ProtoField.bytes("falcon.push_data.payload", "Payload")
 
@@ -166,7 +180,7 @@ function push_data.dissector(tvb, pinfo, tree)
     pinfo.cols.info = "Falcon Push Data"
     local t = tree:add(push_data, tvb())
     add_base(t, tvb, psf, "psn", "req_seqno")
-    t:add(psf.rsvd, tvb(24, 2))
+    t:add(psf.tail_rsvd, tvb(24, 2))
     t:add(psf.req_length, tvb(26, 2))
     if tvb:len() > 28 then
         t:add(psf.payload, tvb(28))

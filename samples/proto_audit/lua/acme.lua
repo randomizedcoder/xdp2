@@ -13,6 +13,15 @@
 -- "acme", resolved by find_dissector() in packet-exported_pdu.c.
 -- Stock Wireshark 4.6 has no ACME dissector.
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_acme"] then return end
+_G["_proto_audit_pack_acme"] = true
 local p = Proto("acme", "ACME (RFC 8555)")
 
 local f_preamble1 = ProtoField.uint64("acme.preamble1", "Protected member (prefix 1)", base.HEX)

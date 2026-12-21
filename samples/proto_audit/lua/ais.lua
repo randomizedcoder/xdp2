@@ -14,6 +14,15 @@
 -- "ais", resolved by find_dissector() in packet-exported_pdu.c.
 -- Stock Wireshark 4.6 has no "ais" dissector.
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_ais"] then return end
+_G["_proto_audit_pack_ais"] = true
 local p = Proto("ais", "AIS (Automatic Identification System)")
 
 local f_msg_id  = ProtoField.uint8("ais.msg_id", "Message ID", base.DEC, nil, 0xFC)
