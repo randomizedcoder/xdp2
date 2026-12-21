@@ -12,10 +12,18 @@
 //!   B. Quantization fallback   — (FieldType, size_bits) missing from
 //!                                scapy_gen.toml falls back to the next
 //!                                byte-aligned class, shifting the layout
+//!                                (fixed in Phase 1.1: unmapped sizes emit
+//!                                exact-bit BitField; residual B failures
+//!                                point at the underlying split evidence)
 //!   D. IR def conflicts        — source-level splits in the IR; the
 //!                                validate comparator's covered-split
-//!                                tolerance would pass these
+//!                                tolerance passes these (Phase 2.4), and
+//!                                parent fields overlapping a repeat
+//!                                group's representatives (Diameter `avp`)
+//!                                are def conflicts, not generator bugs
 //!   G. >64-bit fallback        — wide fields collapse to LongField
+//!                                (fixed in Phase 1.1: unmapped wide sizes
+//!                                emit exact-bit BitField)
 //!   other                      — unclassified; inspect per-protocol JSON
 //!
 //! Quality flags (classes C/E/F) do NOT fail the class-level round trip —
@@ -43,11 +51,11 @@ pub(crate) const FAILURE_BUCKETS: &[(&str, &str)] = &[
     ),
     (
         "D",
-        "IR def conflicts: covered splits (validate-style split tolerance would pass)",
+        "IR def conflicts: covered splits (validate-style split tolerance) and repeat-group overlaps",
     ),
     (
         "G",
-        ">64-bit fallback: wide fields collapse to LongField (8 bytes)",
+        ">64-bit fallback: wide fields collapse to LongField (8 bytes) — exact-bit fallback since Phase 1.1",
     ),
     (
         "other",
@@ -73,11 +81,11 @@ pub(crate) const HARNESS_BUCKETS: &[(&str, &str)] = &[
 pub(crate) const QUALITY_FLAG_LABELS: &[(&str, &str)] = &[
     (
         "subbyte_le",
-        "C. sub-byte little-endian fields (LEBitField missing from [le_prefixes])",
+        "C. sub-byte little-endian fields (LEBitField for sub-byte sizes since Phase 1.3)",
     ),
     (
         "empty_enum_dicts",
-        "E. enum fields present — generated dicts are empty until Phase 1.4",
+        "E. enum fields beyond the dispatch field still emit {} (no per-field value tables in the IR)",
     ),
     (
         "name_dedup",
@@ -128,6 +136,21 @@ pub(crate) fn classify_failure(
         return Some("D");
     }
 
+    // D (repeat-group conflicts): the IR carries a parent/summary field at a
+    // repeat group's start overlapping the group's flattened representatives
+    // (Diameter: `avp` 16b @160 alongside avp_code_0 32b @160) — a def
+    // conflict, not a generator bug; the PacketListField cannot match both
+    if !ir.repeats.is_empty() {
+        let starts = ir
+            .repeats
+            .iter()
+            .map(|r| r.start_bits)
+            .collect::<std::collections::HashSet<_>>();
+        if ir.fields.iter().any(|f| starts.contains(&f.offset_bits)) {
+            return Some("D");
+        }
+    }
+
     // G: wide fields the map cannot express collapse to LongField
     let has_unmapped_wide = ir
         .fields
@@ -167,10 +190,14 @@ pub(crate) fn quality_flags(ir: &ProtocolDef, mappings: &ScapyGenMappings) -> Ve
         flags.push("subbyte_le");
     }
 
-    // E: enum-typed fields exist (the generator emits `{}` dicts until
-    // Phase 1.4 populates them from the dispatch table)
-    if ir.fields.iter().any(|f| f.field_type == FieldType::Enum) {
-        let _ = mappings; // kept for signature symmetry / future use
+    // E: enum-typed fields whose dicts stay empty — the generator populates
+    // dicts from the IR dispatch table (Phase 1.4), so an enum field that IS
+    // the dispatch field gets its values; every other enum field still
+    // emits {} until the IR carries per-field value tables
+    if ir.fields.iter().any(|f| {
+        f.field_type == FieldType::Enum
+            && ir.dispatch_field.as_deref() != Some(f.name.as_str())
+    }) {
         flags.push("empty_enum_dicts");
     }
 
@@ -477,6 +504,35 @@ mod tests {
         // All splits covered → def conflict, not a generator bug
         let ir = ir_with(vec![FieldDef::new("a", 0, 8, FieldType::Uint)]);
         let b = classify_failure(&ir, false, None, 2, 2, &mappings());
+        assert_eq!(b, Some("D"));
+    }
+
+    #[test]
+    fn test_class_d_repeat_group_conflict() {
+        // Diameter shape: a parent field at the repeat-group start overlapping
+        // the group's representatives — an IR def conflict (D), not G even
+        // when the group carries unmapped wide fields
+        use crate::ir::{ElementSize, RepeatGroup, RepeatTerm};
+        let mut ir = ir_with(vec![
+            FieldDef::new("version", 0, 8, FieldType::Uint),
+            FieldDef::new("avp", 160, 16, FieldType::Uint),
+            FieldDef::new("avp_code_0", 160, 32, FieldType::Uint),
+        ]);
+        ir.repeats = vec![RepeatGroup {
+            name: "avp".to_string(),
+            start_bits: 160,
+            element: vec![
+                FieldDef::new("avp_code", 0, 32, FieldType::Uint),
+                FieldDef::new("avp_flags", 32, 8, FieldType::Uint),
+            ],
+            element_size: ElementSize::LengthField {
+                name: "avp_length".to_string(),
+                multiplier: 4,
+            },
+            terminator: RepeatTerm::ToEnd,
+            sample_count: 2,
+        }];
+        let b = classify_failure(&ir, false, None, 2, 1, &mappings());
         assert_eq!(b, Some("D"));
     }
 

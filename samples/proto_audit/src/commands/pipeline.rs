@@ -492,10 +492,20 @@ fn crossgen_one_with_ir(
                                 &audit, &ir, &roundtrip_def,
                             );
                             let field_diffs = crossgen_field_diffs(&audit);
+                            // Phase 2.4 (scapy-generation-plan.md):
+                            // split-tolerant pass — every split covered
+                            // (both defs tile the same bit range, different
+                            // internal boundaries) passes, matching the
+                            // validate comparator's Gold-tier semantics so
+                            // IR def conflicts (SAS_Identify) stop
+                            // double-penalizing the generator. Uncovered
+                            // splits are real layout disagreements.
+                            let passed = audit.fields_mismatch == 0
+                                || splits_covered == audit.fields_mismatch;
                             let decorate_pass = decorate(
                                 CrossGenResult {
                                     target: "scapy".to_string(),
-                                    passed: audit.fields_mismatch == 0,
+                                    passed,
                                     original_fields: ir.fields.len(),
                                     roundtrip_fields: roundtrip_def.fields.len(),
                                     fields_agree: audit.fields_agree,
