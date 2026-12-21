@@ -821,6 +821,16 @@
           ls -la $out/
         '';
 
+        # Wireshark Lua plugin pack (wireshark-upstream-plan Phase 1 —
+        # docs/wireshark-upstream-plan.md): the 15 dissectors (39 protocols,
+        # 16 families) that stock Wireshark 4.6 has no dissector for,
+        # packaged as a drop-in personal-plugin directory with all 39 family
+        # sample captures, plus the smoke gate (every capture must dissect
+        # in stock tshark via both invocation paths, counts equal).
+        proto-audit-wireshark-plugin = import ./nix/proto-audit-wireshark-plugin.nix {
+          inherit pkgs protoAuditSources proto-audit-bin;
+        };
+
         # Import development shell module
         devshell = import ./nix/devshell.nix {
           inherit pkgs lib llvmConfig compilerConfig envVars;
@@ -945,7 +955,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-wireshark-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

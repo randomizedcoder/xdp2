@@ -34,6 +34,15 @@
 -- are exactly the name-table .tshark() values for the Falcon-* protocols,
 -- so validate's PDML layer lookup finds each one.
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_falcon"] then return end
+_G["_proto_audit_pack_falcon"] = true
 local PKT_TYPES = {
     [0] = "Pull Request", [3] = "Pull Data", [5] = "Push Data",
     [6] = "Resync", [8] = "NACK", [9] = "Base ACK", [10] = "Extended ACK",

@@ -20,6 +20,15 @@
 -- is "gue" — the name the name-table .tshark("gue") entry maps this
 -- protocol to, so validate's PDML layer lookup finds it.
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_gue"] then return end
+_G["_proto_audit_pack_gue"] = true
 local p = Proto("gue", "Generic UDP Encapsulation")
 
 -- IP protocol numbers that commonly ride inside GUE (for display);

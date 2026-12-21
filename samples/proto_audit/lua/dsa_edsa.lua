@@ -30,6 +30,15 @@
 --   "edsa" — EtherType table 0xDADA (pattern 3, the first ethertype-table
 --            Lua registration in the audit).
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_dsa_edsa"] then return end
+_G["_proto_audit_pack_dsa_edsa"] = true
 local DSA_CMDS = {
     [0x00] = "To CPU",
     [0x01] = "From CPU",
