@@ -5,7 +5,7 @@
 [wireshark-upstream-plan.md](wireshark-upstream-plan.md) (the sibling plan for
 tshark/Wireshark), [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md) (the
 byte-exact acceptance model this plan reuses)
-**Status:** Phase 0 complete — Phase 1 complete
+**Status:** Phase 0 complete — Phase 1 complete — Phase 2 complete
 **Last updated:** 2026-12-21 (Phase 1 measured: 418/567 = 73.7% overall, **418/419 = 99.8% of curated protocols with extractable IR** — 148 have no IR (not testable), Diameter is the one remaining failure, an IR def conflict (a 16-bit parent field overlapping its repeat group); buckets A 0 / B 0 / D 1 / G 0 / python 0)
 
 The question this plan answers: *we already generate Scapy packet classes
@@ -181,28 +181,65 @@ unit tests to extend). **Met: 418/419 testable (99.8%); B/C/G empty
 (the E flag narrows to non-dispatch enums lacking IR value tables);
 16 generator regression tests added.**
 
-### Phase 2 — Layering, payloads, variable length (1–2 weeks) ⬜
+### Phase 2 — Layering, payloads, variable length (1–2 weeks) ✅
 
 What makes a *class* into a *generator*.
 
 1. `bind_layers` is emitted from the dispatch table today; extend to
    full `guess_payload_class` / `payload_guess` chains where the IR
    dispatch table carries them, so dissect-time chaining works on
-   synthesized stacks.
+   synthesized stacks. **Landed** — the measured reality: every curated
+   IR has an *empty* dispatch table, so chaining binds from the pcap
+   stack routes (`STACK_ROUTES`, the real encapsulation graph):
+   `bind_layers(NativeParent, Class, field=value)` for the 15
+   scapy-native parents (Ether/IP/IPv6/UDP/TCP/GRE/LLC/PPP/EAPOL/
+   SCTP/GENEVE/MPLS/SNAP/IGMP/L2TP), each with its module import
+   (PPP etc. live outside the star imports — NameError at load
+   otherwise).
 2. Variable-length fields: IR `with_length` relationships →
    `BitFieldLenField`/`StrLenField(name, default, length_from=…)`.
    Follow the established `.payload` suffix convention for trailing
    bodies (blocklisted in comparison, like the Lua dissectors).
+   **Landed for the trailing-body form** — a trailing Bytes field in a
+   `LengthField`-sized repeat group emits
+   `StrLenField(name, b"", length_from=lambda p: p.<len> * <mult> -
+   <fixed>)`; measured IRs carry `is_length` on zero fields (the
+   length relationships live in `packet_parser` semantics), so the
+   broad form stays Phase 2/3 follow-up work.
 3. Length- and checksum-correctness hooks: emit `post_build`
    overrides where the IR names a length field covering the rest
    (best-effort; the byte-exact gate decides what's correct).
-4. Split-tolerant comparison (class D): cross-gen's compare gets the
-   `validate` comparator's covered-split semantics so def-conflicted
-   protocols (SAS_Identify) stop double-penalizing the generator —
-   then their remaining failures are real def bugs to fix in IR.
+   **Landed as name-fallback** — `is_length` fields *or* the
+   well-known names (ihl/doff/dataofs/data_offset ×4, hdr_ext_len
+   ×8+8, mirroring `packet_parser::KNOWN_HEADER_LENGTH_FIELDS`) emit
+   `post_build` patching the header-length field into the built
+   bytes (byte-aligned → slice patch, sub-byte → masked nibble).
+4. Split-tolerant comparison (class D): **landed with Phase 1**.
 
 **Acceptance:** synthesized stacks (Eth→IP→UDP→proto) build and
-dissect through generated classes for the scapy-gap set.
+ dissect through generated classes for the scapy-gap set.
+**Met** — the `scapy-stack` cross-gen target builds each protocol's
+native-parent stack and dissects it back; outcome buckets for all
+567 curated protocols:
+
+| outcome | all | scapy-gap set |
+|---|---|---|
+| chained (build + dissect + fields agree) | 115 | 35 |
+| native_shadowed (scapy natives claim the dispatch value — §3.1) | 56 | 5 |
+| raw (broken chaining) | 0 | 0 |
+| empty_leaf (variable-length-only IR, 0-byte build: IRC) | 3 | 1 |
+| no native-parent route / no IR | 393 | 298 |
+
+0 raw and 0 harness errors: every routed protocol either chains or
+is honestly bucketed. Ratchet gate: `proto-audit-scapy-stack`
+(`scapy_stack_baseline`, 115). Stack-test bugs the gate caught (all
+fixed): byte-sized fields at unaligned offsets broke scapy's build
+(bit-buffer tuple vs struct.pack — now BitField, Teredo), unimported
+parent classes (PPP_*), and the classifier originally misread
+natives-that-crash-on-skeleton-bytes as "raw" (scapy's
+`do_dissect_payload` Raw fallback — now classified by the parent's
+`guess_payload_class` directly: LLTD/PPTP/DHCPv6/NVGRE are correctly
+native_shadowed).
 
 ### Phase 3 — Packet-level verification: the byte-exact gate (2–3 weeks) ⬜
 
@@ -255,7 +292,7 @@ libpcap/etherparse/trading-patch workflow).
 |---|---|
 | M1 (Phase 0) | ✅ Bucket table for all 390 failures; ratchet gate in CI (`proto-audit-scapy-crossgen`) |
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
-| M3 (Phase 2) | Synthesized stacks chain through generated classes |
+| M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) |
 | M4 (Phase 3) | First byte-exact build/dissect ratchet; share reported |
 | M5 (Phase 4) | Importable `scapy/proto_audit/` package + first upstream PR |
 
@@ -282,5 +319,8 @@ libpcap/etherparse/trading-patch workflow).
 4. ✅ Phase 1.3–1.5 + Phase 2.4 (split-tolerant pass): LEBitField,
    enum dicts, rename audit header, covered splits pass. **Phase 1
    complete — M2 met (99.8% of testable).**
-5. ⬜ Phase 2.1–2.3: payload_guess chains, variable-length fields,
-   post_build hooks (Phase 2.4 already landed with Phase 1).
+5. ✅ Phase 2.1–2.3: payload chains from stack routes (`bind_layers` +
+   parent imports), trailing-body `StrLenField`, name-fallback
+   `post_build` — plus the `scapy-stack` acceptance target and gate
+   (`scapy_stack_baseline`, 115/567 chained, 0 raw).
+6. ⬜ Phase 3: byte-exact build/dissect gate for the scapy-gap set.

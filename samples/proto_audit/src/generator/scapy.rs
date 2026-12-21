@@ -47,7 +47,45 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
         out.push_str(&format!("    name = \"{} {}\"\n", proto.name, group.name));
         out.push_str("    fields_desc = [\n");
         let mut elem_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for field in &group.element {
+        for (i, field) in group.element.iter().enumerate() {
+            // Phase 2.2 (scapy-generation-plan.md): a repeat group sized by
+            // a length field within each element gets a StrLenField for its
+            // trailing body — `length_from` makes every element consume
+            // exactly `len_field * multiplier` bytes, so the PacketListField
+            // dissects real variable-size elements (RADIUS avp, DHCP option,
+            // MRP tlv). Element classes are not part of the class-level
+            // round trip (only the main class fields_desc is extracted), so
+            // parity is unaffected.
+            let trailing = i + 1 == group.element.len();
+            if let (
+                true,
+                crate::ir::ElementSize::LengthField {
+                    name: len_name,
+                    multiplier,
+                },
+            ) = (trailing, &group.element_size)
+            {
+                if field.field_type == FieldType::Bytes
+                    && field.offset_bits % 8 == 0
+                    && field.size_bits % 8 == 0
+                {
+                    let raw_name = field
+                        .source_names
+                        .get("scapy")
+                        .map(|s| s.as_str())
+                        .unwrap_or(&field.name);
+                    let scapy_name = scapy_sanitized_name(raw_name, &mut elem_seen);
+                    if scapy_name != raw_name {
+                        renames.push(format!("{} → {}", raw_name, scapy_name));
+                    }
+                    let fixed_bytes = field.offset_bits / 8;
+                    out.push_str(&format!(
+                        "        StrLenField(\"{}\", b\"\", length_from=lambda p: p.{} * {} - {}),\n",
+                        scapy_name, len_name, multiplier, fixed_bytes
+                    ));
+                    continue;
+                }
+            }
             push_scapy_field(&mut out, field, &mut elem_seen, &mappings, proto, &mut renames);
         }
         out.push_str("    ]\n\n\n");
@@ -104,6 +142,83 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
         ));
     }
 
+    // post_build (scapy-generation-plan.md Phase 2.3): recompute the header
+    // length field from the built bytes — an is_length field with a
+    // multiplier counts header units (IPv4 ihl×4, TCP doff×4; hdr_ext_len's
+    // 8-octet units skip the first 8 octets), a plain one covers the whole
+    // layer including the payload. No curated IR marks is_length today
+    // (measured — the scapy/tshark extractors don't flag them), so the
+    // well-known names mirror packet_parser::KNOWN_HEADER_LENGTH_FIELDS,
+    // the same name-driven protocol knowledge the native parser uses.
+    // Introspection parity is unaffected: post_build changes only built
+    // bytes, not fields_desc.
+    let len_field: Option<(&crate::ir::FieldDef, u32, u32)> = proto
+        .fields
+        .iter()
+        .filter(|f| f.offset_bits + f.size_bits <= proto.min_header_bits)
+        .find_map(|f| {
+            if f.is_length {
+                Some((f, f.length_multiplier.unwrap_or(1), 0))
+            } else {
+                // (name, multiplier, additional octets) — the parser's
+                // KNOWN_HEADER_LENGTH_FIELDS table
+                match f.name.as_str() {
+                    "ihl" | "doff" | "dataofs" | "data_offset" => Some((f, 4, 0)),
+                    "hdr_ext_len" => Some((f, 8, 8)),
+                    _ => None,
+                }
+            }
+        });
+    if let Some((f, mult, add)) = len_field {
+        let byte_ok = (f.offset_bits % 8 == 0 && f.size_bits % 8 == 0 && f.size_bits >= 8)
+            || (f.size_bits <= 8 && f.offset_bits % 8 + f.size_bits <= 8);
+        if byte_ok {
+            let (expr, comment) = if mult > 1 {
+                (
+                    format!("(len(pkt) - {}) // {}", add, mult),
+                    format!("{}: header length in {}-byte units", f.name, mult),
+                )
+            } else {
+                (
+                    "len(pkt) + len(pay)".to_string(),
+                    format!("{}: layer length incl. header + payload", f.name),
+                )
+            };
+            out.push_str(&format!("\n    # Phase 2.3: {}\n", comment));
+            out.push_str("    def post_build(self, pkt, pay):\n");
+            out.push_str("        pkt = bytearray(pkt)\n");
+            out.push_str(&format!("        v = {}\n", expr));
+            let byte = f.offset_bits / 8;
+            if f.offset_bits % 8 == 0 && f.size_bits % 8 == 0 && f.size_bits >= 8 {
+                let n = f.size_bits / 8;
+                let bo = if f.endian == crate::ir::Endian::Little {
+                    "little"
+                } else {
+                    "big"
+                };
+                out.push_str(&format!(
+                    "        pkt[{}:{}] = v.to_bytes({}, \"{}\")\n",
+                    byte,
+                    byte + n,
+                    n,
+                    bo
+                ));
+            } else {
+                // sub-byte field within one byte: masked patch
+                let shift = 8 - (f.offset_bits % 8) - f.size_bits;
+                out.push_str(&format!(
+                    "        pkt[{}] = (pkt[{}] & 0x{:02X}) | ((v & 0x{:02X}) << {})\n",
+                    byte,
+                    byte,
+                    !(((1u32 << f.size_bits) - 1) << shift) as u8,
+                    (1u32 << f.size_bits) - 1,
+                    shift
+                ));
+            }
+            out.push_str("        return bytes(pkt) + pay\n");
+        }
+    }
+
     // bind_layers from dispatch table
     if !proto.dispatch_table.is_empty() {
         out.push_str("\n\n");
@@ -128,7 +243,138 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
         }
     }
 
+    // Phase 2.1 (scapy-generation-plan.md): payload chaining from the pcap
+    // stack routes — every curated IR's dispatch table is empty (measured),
+    // so the routing module carries the real encapsulation graph. Binding
+    // the scapy-native parent registers a payload_guess entry so dissect
+    // chains into the generated class; §3.1 namespace policy keeps any
+    // native scapy binding on the same value in charge (payload_guess is
+    // first-match-wins and scapy's own bindings register first).
+    if let Some((parent_class, field, value, parent_import)) = stack_route_binding(&proto.name) {
+        if proto.dispatch_table.is_empty() {
+            out.push_str("\n\n");
+        }
+        // The parent class must resolve in this module's namespace — the
+        // star imports cover scapy.layers.inet/inet6 only; PPP and friends
+        // live elsewhere (NameError at load otherwise)
+        out.push_str(&format!("{}\n", parent_import));
+        out.push_str(&format!(
+            "bind_layers({}, {}, {}={})\n",
+            parent_class, class_name, field, value
+        ));
+    }
+
     out
+}
+
+/// Phase 2.1 (scapy-generation-plan.md): parents from the pcap stack
+/// routing table whose scapy-native class can bind generated children —
+/// `bind_layers(NativeParent, Generated, field=value)` chains dissect-time
+/// payload guessing through the generated class. IR dispatch tables are
+/// empty for every curated protocol (measured, Phase 2 survey), so the
+/// routing module is the real encapsulation graph. Each entry carries the
+/// class's module — the generated module's star imports (scapy.layers.inet
+/// /inet6) cover only the first few, and `bind_layers(PPP, …)` on an
+/// unimported name is a NameError at module load (PPP_* children, caught
+/// by the Phase 2 stack test). ICMPv6 has no plain scapy class (the family
+/// is specialized: ICMPv6EchoRequest, …) — its children stay unchained.
+///
+/// §3.1 namespace policy: scapy's own bindings were registered first and
+/// win in `payload_guess` (first match wins) — our entry only fires where
+/// scapy has no native claim on the dispatch value.
+const SCAPY_NATIVE_PARENTS: &[(&str, &str, &str)] = &[
+    ("Ethernet", "Ether", "scapy.layers.l2"),
+    ("IPv4", "IP", "scapy.layers.inet"),
+    ("IPv6", "IPv6", "scapy.layers.inet6"),
+    ("UDP", "UDP", "scapy.layers.inet"),
+    ("TCP", "TCP", "scapy.layers.inet"),
+    ("GRE", "GRE", "scapy.layers.l2"),
+    ("LLC", "LLC", "scapy.layers.l2"),
+    ("PPP", "PPP", "scapy.layers.ppp"),
+    ("EAPOL", "EAPOL", "scapy.layers.eap"),
+    ("SCTP", "SCTP", "scapy.layers.sctp"),
+    ("Geneve", "GENEVE", "scapy.contrib.geneve"),
+    ("MPLS", "MPLS", "scapy.contrib.mpls"),
+    ("SNAP", "SNAP", "scapy.layers.l2"),
+    ("IGMP", "IGMP", "scapy.contrib.igmp"),
+    ("L2TP", "L2TP", "scapy.layers.l2tp"),
+];
+
+/// STACK_ROUTES dispatch-field names (IR dialect) → the parent's scapy
+/// field name. `dst_port`/`src_port` are the routing table's spelling for
+/// UDP/TCP ports; scapy says `dport`/`sport`.
+const ROUTE_FIELD_TO_SCAPY: &[(&str, &str)] = &[
+    ("ether_type", "type"),
+    ("protocol", "proto"),       // IPv4 protocol number
+    ("next_header", "nh"),       // IPv6 extension routing
+    ("protocol_type", "proto"),   // GRE
+    ("dst_port", "dport"),
+    ("dport", "dport"),
+    ("src_port", "sport"),
+    ("sport", "sport"),
+    ("dsap", "dsap"),
+    ("ssap", "ssap"),
+];
+
+fn native_parent_class(parent: &str) -> Option<(&'static str, &'static str)> {
+    let key = crate::generator::route_key(parent);
+    SCAPY_NATIVE_PARENTS
+        .iter()
+        .find(|(p, _, _)| crate::generator::route_key(p) == key)
+        .map(|(_, c, m)| (*c, *m))
+}
+
+fn route_field_scapy_name(field: &str) -> Option<&'static str> {
+    ROUTE_FIELD_TO_SCAPY
+        .iter()
+        .find(|(f, _)| *f == field)
+        .map(|(_, s)| *s)
+}
+
+/// The stack-route binding for a protocol, if any: (parent scapy class,
+/// parent scapy field, dispatch value). `_always` routes carry no dispatch
+/// value (binding unconditionally would hijack every payload) and parents
+/// without a native scapy class wait for the Phase 4 combined module.
+pub fn stack_route_binding(name: &str) -> Option<(String, String, u64, String)> {
+    let (_, parent, field, value) = crate::generator::stack_route_for(name)?;
+    if field == "_always" {
+        return None;
+    }
+    let (parent_class, parent_module) = native_parent_class(parent)?;
+    let scapy_field = route_field_scapy_name(field)?;
+    Some((
+        parent_class.to_string(),
+        scapy_field.to_string(),
+        value,
+        format!("from {} import {}", parent_module, parent_class),
+    ))
+}
+
+/// The full parent chain for a protocol, root first: one `(scapy class,
+/// scapy field, dispatch value)` leg per hop. Every parent must be a
+/// scapy native with a dispatch-field route (the Phase 2 acceptance
+/// stack is Eth→IP→UDP→generated-leaf); returns None otherwise.
+pub fn stack_route_chain(name: &str) -> Option<Vec<(String, String, u64)>> {
+    let mut legs = Vec::new();
+    let mut cur = name.to_string();
+    loop {
+        let Some((_, parent, field, value)) = crate::generator::stack_route_for(&cur) else {
+            break;
+        };
+        let (parent_class, _) = native_parent_class(parent)?;
+        let scapy_field = route_field_scapy_name(field)?;
+        if field == "_always" {
+            return None;
+        }
+        legs.push((parent_class.to_string(), scapy_field.to_string(), value));
+        cur = parent.to_string();
+    }
+    legs.reverse();
+    if legs.is_empty() {
+        None
+    } else {
+        Some(legs)
+    }
 }
 
 /// Generate a Scapy module as a new-file patch (--- /dev/null → +++ b/scapy/proto_audit/<name>.py).
@@ -283,6 +529,20 @@ fn determine_scapy_class(
     flag_names: &Option<Vec<String>>,
     mappings: &type_mapping::ScapyGenMappings,
 ) -> String {
+    // 2.5 Fields at non-byte-aligned bit positions: Scapy's byte-aligned
+    // classes (ByteField/IntField…) implicitly pad to the next byte
+    // boundary, which shifts every later field (NL_Diag_TCPInfo:
+    // tcpi_rto@bit 59 → 64) — and worse, a byte-aligned class after
+    // pending bits breaks the build entirely (scapy buffers sub-byte
+    // fields as a tuple until the byte completes; a struct.pack field
+    // then tries to append bytes to the tuple — Teredo's 8-bit
+    // traffic_class at bit 4, caught by the Phase 2 stack test).
+    // BitField keeps the exact bit position. Checked before the name
+    // overrides: an IPField at an unaligned offset is equally broken.
+    if offset_bits % 8 != 0 && bits >= 8 {
+        return "BitField".to_string();
+    }
+
     // 1. Name overrides (e.g., src → SourceIPField) — size-checked: the
     //    override table was written for IPv4-shaped protocols; applying
     //    ShortField to an 8-bit RADIUS `id` corrupts the layout (the
@@ -296,14 +556,6 @@ fn determine_scapy_class(
     // 2. FlagsField with flag_names
     if *ft == FieldType::Flags && flag_names.is_some() {
         return "FlagsField".to_string();
-    }
-
-    // 2.5 Fields at non-byte-aligned bit positions: Scapy's byte-aligned
-    // classes (IntField…) implicitly pad to the next byte boundary, which
-    // shifts every later field (NL_Diag_TCPInfo: tcpi_rto@bit 59 → 64).
-    // BitField keeps the exact bit position.
-    if bits > 8 && offset_bits % 8 != 0 {
-        return "BitField".to_string();
     }
 
     // 3. Exact (type, size) mapping
@@ -721,5 +973,160 @@ mod tests {
         assert_eq!(m.field_class(&FieldType::Flags, 3), Some("FlagsField"));
         assert_eq!(m.name_override("src"), Some("SourceIPField"));
         assert_eq!(m.le_variant("ShortField"), Some("LEShortField"));
+    }
+
+    // ── Phase 2.1: payload chaining from the pcap stack routes ──
+
+    #[test]
+    fn test_stack_route_binding_udp_child() {
+        // GUE rides UDP dst_port 6080 in STACK_ROUTES; its IR dispatch
+        // table is empty, so the route is the only chaining source
+        let out = generate_scapy(&ProtocolDef::new("GUE", 64).with_fields(vec![
+            FieldDef::new("version", 0, 8, FieldType::Uint).with_default_value("1"),
+        ]));
+        assert!(out.contains("bind_layers(UDP, GUE, dport=6080)"));
+    }
+
+    #[test]
+    fn test_stack_route_binding_ethernet_child() {
+        let out = generate_scapy(&ProtocolDef::new("MRP", 48).with_fields(vec![
+            FieldDef::new("version", 0, 8, FieldType::Uint).with_default_value("0"),
+        ]));
+        assert!(out.contains("bind_layers(Ether, MRP, type=35043)"));
+    }
+
+    #[test]
+    fn test_stack_route_binding_parent_import() {
+        // PPP children: the parent lives in scapy.layers.ppp, not in the
+        // generated module's star imports — NameError at module load
+        // otherwise (PPP_CCP caught by the Phase 2 stack test)
+        let out = generate_scapy(&ProtocolDef::new("PPP_CCP", 24).with_fields(vec![
+            FieldDef::new("code", 0, 8, FieldType::Uint).with_default_value("1"),
+        ]));
+        assert!(out.contains("from scapy.layers.ppp import PPP"));
+        assert!(out.contains("bind_layers(PPP, PPP_CCP, proto=33021)"));
+    }
+
+    #[test]
+    fn test_unaligned_byte_sized_field_is_bitfield() {
+        // Teredo: 4-bit version, then an 8-bit traffic_class at bit 4 —
+        // a byte-aligned class there breaks scapy's build (the pending
+        // bit-buffer is a tuple; struct.pack appends bytes to it →
+        // TypeError, caught by the Phase 2 stack test)
+        let out = generate_scapy(&ProtocolDef::new("Teredo", 128).with_fields(vec![
+            FieldDef::new("version", 0, 4, FieldType::Uint).with_default_value("6"),
+            FieldDef::new("traffic_class", 4, 8, FieldType::Uint).with_default_value("0"),
+            FieldDef::new("flow_label", 12, 20, FieldType::Uint).with_default_value("0"),
+        ]));
+        assert!(out.contains("BitField(\"traffic_class\", 0, 8)"));
+        // byte-aligned fields keep their mapped classes
+        let out2 = generate_scapy(&ProtocolDef::new("T3", 32).with_fields(vec![
+            FieldDef::new("a", 0, 8, FieldType::Uint).with_default_value("1"),
+            FieldDef::new("b", 8, 8, FieldType::Uint).with_default_value("2"),
+        ]));
+        assert!(out2.contains("ByteField(\"a\", 1)"));
+        assert!(out2.contains("ByteField(\"b\", 2)"));
+    }
+
+    #[test]
+    fn test_stack_route_binding_skips_always_and_non_native() {
+        // `_always` routes carry no dispatch value — unconditional binding
+        // would hijack every parent payload
+        assert!(stack_route_binding("WPA_EAPOL_Key").is_none());
+        assert!(stack_route_binding("GENEVE_OPT").is_none());
+        // parent has no native scapy class (InfiniBand transport header)
+        assert!(stack_route_binding("IB_MAD").is_none());
+        // not in the routing table at all
+        assert!(stack_route_binding("NoSuchProtocol").is_none());
+    }
+
+    #[test]
+    fn test_stack_route_chain_to_root() {
+        // GUE → UDP → IPv4 → Ethernet: root-first legs with scapy names
+        let legs = stack_route_chain("GUE").expect("routable chain");
+        assert_eq!(legs, vec![
+            ("Ether".into(), "type".into(), 0x0800),
+            ("IP".into(), "proto".into(), 17),
+            ("UDP".into(), "dport".into(), 6080),
+        ]);
+        // _always anywhere in the chain → not testable via native parents
+        assert!(stack_route_chain("WPA_EAPOL_Key").is_none());
+        // Ethernet-direct child chains one leg
+        let legs = stack_route_chain("MRP").expect("routable");
+        assert_eq!(legs, vec![("Ether".into(), "type".into(), 0x88E3)]);
+    }
+
+    // ── Phase 2.2: variable-length repeat-group elements ──
+
+    #[test]
+    fn test_varlen_repeat_group_emits_strlenfield() {
+        // RADIUS-shaped: avp elements sized by avp_length (multiplier 1,
+        // covering the whole element); trailing Bytes value → StrLenField
+        let proto = ProtocolDef::new("RADIUS", 256)
+            .with_fields(vec![
+                FieldDef::new("code", 0, 8, FieldType::Uint),
+                FieldDef::new("id", 8, 8, FieldType::Uint),
+            ])
+            .with_repeat(RepeatGroup {
+                name: "avp".into(),
+                start_bits: 160,
+                element: vec![
+                    FieldDef::new("avp_type", 0, 8, FieldType::Uint),
+                    FieldDef::new("avp_length", 8, 8, FieldType::Uint),
+                    FieldDef::new("avp_value", 16, 32, FieldType::Bytes),
+                ],
+                element_size: ElementSize::LengthField {
+                    name: "avp_length".into(),
+                    multiplier: 1,
+                },
+                terminator: RepeatTerm::ToEnd,
+                sample_count: 2,
+            });
+        let out = generate_scapy(&proto);
+        assert!(out.contains(
+            "StrLenField(\"avp_value\", b\"\", length_from=lambda p: p.avp_length * 1 - 2)"
+        ));
+    }
+
+    #[test]
+    fn test_varlen_fixed_repeat_group_unchanged() {
+        // Fixed-size elements keep the mapped field class
+        let proto = ProtocolDef::new("MVRP", 96)
+            .with_fields(vec![FieldDef::new("version", 0, 8, FieldType::Uint)])
+            .with_repeat(RepeatGroup {
+                name: "message".into(),
+                start_bits: 96,
+                element: vec![
+                    FieldDef::new("attr_type", 0, 16, FieldType::Uint),
+                    FieldDef::new("len", 16, 16, FieldType::Uint),
+                    FieldDef::new("value", 32, 32, FieldType::Bytes),
+                ],
+                element_size: ElementSize::Fixed(64),
+                terminator: RepeatTerm::ToEnd,
+                sample_count: 1,
+            });
+        let out = generate_scapy(&proto);
+        assert!(!out.contains("StrLenField"));
+        assert!(out.contains("PacketListField(\"message\", [], MVRPmessage)"));
+    }
+
+    // ── Phase 2.3: post_build length hooks ──
+
+    #[test]
+    fn test_post_build_header_units_ipv4() {
+        // ihl (4 bits at bit 4, ×4 words) → nibble patch, len(pkt)//4
+        let out = generate_scapy(&sample_ipv4_rich());
+        assert!(out.contains("def post_build(self, pkt, pay):"));
+        assert!(out.contains("v = (len(pkt) - 0) // 4"));
+        assert!(out.contains("pkt[0] = (pkt[0] & 0xF0) | ((v & 0x0F) << 0)"));
+        assert!(out.contains("return bytes(pkt) + pay"));
+    }
+
+    #[test]
+    fn test_post_build_extent_udp() {
+        // UDP length (16 bits at byte 4) covers header + payload
+        let out = generate_scapy(&sample_udp());
+        assert!(out.contains("v = len(pkt) + len(pay)"));
+        assert!(out.contains("pkt[4:6] = v.to_bytes(2, \"big\")"));
     }
 }

@@ -535,7 +535,7 @@ pub(crate) enum Commands {
         #[arg(long)]
         proto: String,
 
-        /// Target: etherparse, c, scapy, pcap, or all
+        /// Target: etherparse, c, scapy, scapy-stack, pcap, or all
         #[arg(long, default_value = "all")]
         target: String,
 

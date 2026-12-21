@@ -563,6 +563,159 @@ fn crossgen_one_with_ir(
                     quality_flags: Vec::new(),}, &ir)),
             }
         }
+        "scapy-stack" => {
+            // Phase 2 acceptance driver (scapy-generation-plan.md): build a
+            // synthesized stack — scapy-native parents from the pcap stack
+            // routes + the generated leaf — then dissect the bytes back and
+            // check the chain lands on the generated class (its bind_layers
+            // payload_guess entry fired). Outcomes: chained (pass),
+            // native_shadowed (a scapy native claimed the dispatch value
+            // first — §3.1 namespace policy, not a generator failure), raw
+            // (broken chaining), error. Protocols without a native-parent
+            // route (UpperPDU fallbacks, `_always` overlay views, gap-set
+            // parents) are measured as failures and named in the report.
+            let legs = match generator::stack_route_chain(&ir.name) {
+                Some(l) => l,
+                None => {
+                    return Some(CrossGenResult {
+                        target: "scapy-stack".to_string(),
+                        passed: false,
+                        original_fields: ir.fields.len(),
+                        roundtrip_fields: 0,
+                        fields_agree: 0,
+                        fields_mismatch: 0,
+                        error: Some("stack: no native-parent route".to_string()),
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),
+                    });
+                }
+            };
+            let helper = paths
+                .scapy_helper
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("helpers/scapy_dump.py"));
+            if !helper.exists() {
+                return Some(CrossGenResult {
+                    target: "scapy-stack".to_string(),
+                    passed: false,
+                    original_fields: ir.fields.len(),
+                    roundtrip_fields: 0,
+                    fields_agree: 0,
+                    fields_mismatch: 0,
+                    error: Some("scapy helper not available".to_string()),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                });
+            }
+            let generated = generator::generate_scapy(&ir);
+            let tmp_file = std::env::temp_dir().join(format!("stack_{}.py", ir.name.to_lowercase()));
+            let legs_json = serde_json::to_string(
+                &legs
+                    .iter()
+                    .map(|(class, field, value)| {
+                        serde_json::json!({"class": class, "field": field, "value": value})
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap_or_default();
+            if std::fs::write(&tmp_file, &generated).is_err() {
+                return Some(CrossGenResult {
+                    target: "scapy-stack".to_string(),
+                    passed: false,
+                    original_fields: ir.fields.len(),
+                    roundtrip_fields: 0,
+                    fields_agree: 0,
+                    fields_mismatch: 0,
+                    error: Some("cannot write temp file".to_string()),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                });
+            }
+            let result = std::process::Command::new(&paths.python)
+                .arg(&helper)
+                .arg("--stack-test")
+                .arg(&tmp_file)
+                .arg(&ir.name)
+                .arg("--legs")
+                .arg(&legs_json)
+                .output();
+            let _ = std::fs::remove_file(&tmp_file);
+            let make = |passed: bool,
+                       roundtrip_fields: usize,
+                       fields_agree: u32,
+                       error: Option<String>| {
+                Some(CrossGenResult {
+                    target: "scapy-stack".to_string(),
+                    passed,
+                    original_fields: ir.fields.len(),
+                    roundtrip_fields,
+                    fields_agree,
+                    fields_mismatch: (roundtrip_fields as u32).saturating_sub(fields_agree),
+                    error,
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                })
+            };
+            match result {
+                Ok(output) if output.status.success() => {
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    match serde_json::from_str::<serde_json::Value>(stdout.trim()) {
+                        Ok(v) => {
+                            let chained = v.get("ok").and_then(|b| b.as_bool()).unwrap_or(false);
+                            let outcome = v
+                                .get("outcome")
+                                .and_then(|s| s.as_str())
+                                .unwrap_or("?")
+                                .to_string();
+                            let agree = v.get("fields_agree").and_then(|n| n.as_u64()).unwrap_or(0) as u32;
+                            let total = v.get("fields_total").and_then(|n| n.as_u64()).unwrap_or(0) as u32;
+                            let error = if chained {
+                                None
+                            } else if outcome == "empty_leaf" {
+                                Some(
+                                    "stack: empty_leaf (variable-length-only IR, 0-byte build)"
+                                        .to_string(),
+                                )
+                            } else {
+                                Some(format!(
+                                    "stack: {}{}",
+                                    outcome,
+                                    v.get("shadowed_by")
+                                        .and_then(|s| s.as_str())
+                                        .map(|s| format!(" by {}", s))
+                                        .unwrap_or_default()
+                                ))
+                            };
+                            make(chained, total as usize, agree, error)
+                        }
+                        Err(e) => make(
+                            false,
+                            0,
+                            0,
+                            Some(format!("stack JSON parse failed: {}", e)),
+                        ),
+                    }
+                }
+                Ok(output) => {
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    make(
+                        false,
+                        0,
+                        0,
+                        Some(format!("stack helper failed: {}", stderr.trim())),
+                    )
+                }
+                Err(e) => make(false, 0, 0, Some(format!("stack test failed: {}", e))),
+            }
+        }
         "pcap" => {
             // Delegate to existing validate logic — just report pass/fail
             let discovery_state = DiscoveryState::load_from_env();
@@ -1996,8 +2149,61 @@ fn crossgen_batch(
         "scapy_triage": triage,
         "scapy_gap": scapy_gap,
     });
+    // Phase 2 acceptance driver outcome summary — the stack target's
+    // pass/fail triage (chained / native_shadowed / raw / no route);
+    // lands in stdout and at the end of the --report file
+    let stack_summary = if targets.contains(&"scapy-stack") {
+        let mut chained = 0;
+        let mut shadowed = 0;
+        let mut raw = 0;
+        let mut no_route = 0;
+        let mut other = 0;
+        for row in &all_results {
+            let Some(r) = row["results"]
+                .as_array()
+                .and_then(|rs| rs.iter().find(|r| r["target"] == "scapy-stack"))
+            else {
+                continue;
+            };
+            let err = r["error"].as_str().unwrap_or("");
+            if r["passed"].as_bool().unwrap_or(false) {
+                chained += 1;
+            } else if err.contains("native_shadowed") {
+                shadowed += 1;
+            } else if err.contains("stack: raw") {
+                raw += 1;
+            } else if err.contains("no native-parent route")
+                || err.contains("IR has no fields")
+                || err.contains("empty_leaf")
+            {
+                no_route += 1;
+            } else {
+                other += 1;
+            }
+        }
+        Some(format!(
+            "scapy-stack outcomes (scapy-generation-plan.md Phase 2): \
+             chained {} · native_shadowed {} · raw {} · no-route/no-IR/0-byte {} · other {}\n",
+            chained, shadowed, raw, no_route, other
+        ))
+    } else {
+        None
+    };
+
     if let Some(path) = report {
-        std::fs::write(path, &triage_text)?;
+        // The scapy triage table only exists on scapy-target runs —
+        // stack-only runs would print an empty 0/0 table
+        let mut text = String::new();
+        if targets.contains(&"scapy") {
+            text.push_str(&triage_text);
+        }
+        if let Some(ref s) = stack_summary {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(s);
+        }
+        std::fs::write(path, &text)?;
         let mut jp = path.as_os_str().to_os_string();
         jp.push(".json");
         std::fs::write(PathBuf::from(jp), serde_json::to_string_pretty(&report_json)?)?;
@@ -2025,6 +2231,10 @@ fn crossgen_batch(
         if targets.contains(&"scapy") {
             println!();
             print!("{}", triage_text);
+        }
+        // Phase 2 acceptance driver outcome summary
+        if let Some(ref s) = stack_summary {
+            println!("\n{}", s.trim_end());
         }
     }
 
@@ -2062,13 +2272,18 @@ fn crossgen_batch(
     }
 
     // Ratchet: at least `min_pass` scapy protocols passing (the checked-in
-    // scapy_crossgen_baseline)
+    // scapy_crossgen_baseline). The stack target runs single-target: its
+    // own ratchet counts fully_passed (all rows pass == the stack pass)
     if min_pass > 0 {
-        let scapy_passing = triage.counts.pass;
-        if scapy_passing < min_pass {
+        let passing = if targets.contains(&"scapy") {
+            triage.counts.pass
+        } else {
+            fully_passed
+        };
+        if passing < min_pass {
             anyhow::bail!(
                 "SCAPY CROSSGEN RATCHET FAILED: {} passing < baseline {}",
-                scapy_passing,
+                passing,
                 min_pass
             );
         }
@@ -2076,5 +2291,3 @@ fn crossgen_batch(
 
     Ok(())
 }
-
-

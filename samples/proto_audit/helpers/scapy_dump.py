@@ -440,6 +440,203 @@ def dissect_pcap(pcap_path):
     print(json.dumps(results, indent=2))
 
 
+def stack_test(module_path, canonical, legs_json):
+    """Phase 2 acceptance driver (scapy-generation-plan.md): build a
+    synthesized stack (scapy-native parents + the generated leaf class),
+    then dissect the bytes back and check the chain lands on the generated
+    class (its bind_layers payload_guess entry fired).
+
+    Outcome:
+      chained         — the generated class appears in the dissected chain
+      native_shadowed — a scapy native claimed the dispatch value first
+                        (payload_guess is first-match-wins; §3.1 namespace
+                        policy: scapy's own layers win — not a failure of
+                        the generated class, reported for triage)
+      raw             — no binding claimed the leaf bytes (broken chaining)
+      error           — harness problem (module load, class resolution)
+    """
+    import importlib.util
+    import scapy.all as sa
+    from scapy.packet import NoPayload, Packet as _Packet
+
+    def fail(detail):
+        print(json.dumps({"ok": False, "outcome": "error", "detail": detail}))
+
+    try:
+        legs = json.loads(legs_json)
+    except ValueError as e:
+        fail(f"bad legs JSON: {e}")
+        return
+
+    # Load the generated module (registers its bind_layers wiring)
+    spec = importlib.util.spec_from_file_location("stack_module", module_path)
+    mod = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(mod)
+    except Exception as e:
+        fail(f"module load failed: {e}")
+        return
+
+    # The leaf class: the Packet subclass this module defines for the
+    # canonical name (not scapy's own layer with the same class name)
+    leaf_cls = None
+    for v in vars(mod).values():
+        if (isinstance(v, type) and issubclass(v, _Packet)
+                and getattr(v, "PROTOCOL_NAME", None) == canonical):
+            leaf_cls = v
+            break
+    if leaf_cls is None:
+        fail(f"no generated class for {canonical}")
+        return
+    # A leaf whose fixed fields build 0 bytes (variable-length-only IR:
+    # text protocols whose tshark fields are unsized pseudo-views —
+    # IRC `command`, LDAP `message`…) cannot chain: there is nothing
+    # to dissect. Report it as its own outcome, distinct from raw/
+    # native_shadowed.
+    if len(bytes(leaf_cls())) == 0:
+        print(json.dumps({
+            "ok": False,
+            "outcome": "empty_leaf",
+            "built_bytes": 0,
+            "chain": [],
+        }))
+        return
+
+    def resolve(cls_name):
+        c = getattr(sa, cls_name, None)
+        if c is None:
+            try:
+                m = importlib.import_module("scapy.contrib." + cls_name.lower())
+                c = getattr(m, cls_name, None)
+            except ImportError:
+                c = None
+        return c
+
+    # Build: parent legs (native classes) with their dispatch values,
+    # then the generated leaf with its defaults
+    pkt = None
+    root_cls = None
+    for leg in legs:
+        cls = resolve(leg["class"])
+        if cls is None:
+            fail(f"cannot resolve parent class {leg['class']}")
+            return
+        if root_cls is None:
+            root_cls = cls
+        kw = {leg["field"]: leg["value"]}
+        # scapy's UDP/TCP default sport=53 collides with its own DNS
+        # binding (bind_bottom_up(UDP, DNS, sport=53)) and would claim
+        # first-match before the route's dispatch entry — set the unset
+        # sibling port to a value no scapy native binds (bind entries on
+        # well-known ports: 53 DNS, 67/68 BOOTP…). Earlier this used the
+        # route value itself and re-collided (BOOTP binds (dport=67,
+        # sport=67), and a native guessing a 2-byte skeleton payload then
+        # crashing falls back to Raw, which read as "raw" — DHCP_Option).
+        if leg["class"] in ("UDP", "TCP"):
+            if leg["field"] == "dport" and "sport" not in kw:
+                kw["sport"] = 1024 + (leg["value"] % 4096)
+            elif leg["field"] == "sport" and "dport" not in kw:
+                kw["dport"] = 1024 + (leg["value"] % 4096)
+        layer = cls(**kw)
+        pkt = layer if pkt is None else pkt / layer
+    if pkt is None:
+        fail("no legs")
+        return
+    pkt = pkt / leaf_cls()
+    raw = bytes(pkt)
+
+    # Dissect back from the stack root
+    d = root_cls(raw)
+    chain = [d]
+    while (hasattr(chain[-1], "payload")
+           and not isinstance(chain[-1].payload, NoPayload)):
+        chain.append(chain[-1].payload)
+
+    # The generated class carries PROTOCOL_NAME; natives do not
+    ours = [l for l in chain if getattr(l.__class__, "PROTOCOL_NAME", None) == canonical]
+
+    leg_classes = {leg["class"] for leg in legs}
+
+    def cls_name(l):
+        return l.__class__.__name__
+
+    if ours:
+        leaf = ours[-1]
+        # Field agreement: dissected values vs the class defaults that
+        # built the bytes (Phase 3 gates values hard; this is signal)
+        agree = 0
+        total = 0
+        for f in leaf_cls.fields_desc:
+            total += 1
+            try:
+                if getattr(leaf, f.name) == f.default:
+                    agree += 1
+            except AttributeError:
+                pass
+        print(json.dumps({
+            "ok": True,
+            "outcome": "chained",
+            "built_bytes": len(raw),
+            "chain": [cls_name(l) for l in chain],
+            "fields_match": f"{agree}/{total}",
+            "fields_agree": agree,
+            "fields_total": total,
+        }))
+        return
+
+    # Not ours: what claimed the leaf position instead?
+    #
+    # Two distinct claim paths, both §3.1 native shadowing:
+    #   a) a scapy native dissected the bytes (extra layer in the chain:
+    #      PPP_LCP_Terminate, Padding leftovers)
+    #   b) a native won payload_guess but crashed dissecting our
+    #      skeleton-class bytes — scapy's do_dissect_payload then
+    #      falls back to Raw, and the chain alone cannot tell who
+    #      claimed (LLTD/PPTP natives on Ether 0x88D9 / TCP 1723,
+    #      DHCPv6's _dhcp6_dispatcher). Ask the parent's guess
+    #      directly: exact and deterministic.
+    native_layers = [l for l in chain[1:]
+                     if cls_name(l) not in leg_classes
+                     and cls_name(l) not in ("Raw", "Padding")
+                     and not isinstance(l, sa.NoPayload)]
+    if native_layers:
+        print(json.dumps({
+            "ok": False,
+            "outcome": "native_shadowed",
+            "shadowed_by": cls_name(native_layers[-1]),
+            "built_bytes": len(raw),
+            "chain": [cls_name(l) for l in chain],
+        }))
+        return
+
+    # Leaf is Raw under a leg: whose guess was it?
+    holder = chain[-2] if len(chain) >= 2 else chain[0]
+    leaf_bytes = bytes(chain[-1])
+    try:
+        g = holder.guess_payload_class(leaf_bytes)
+    except Exception:
+        g = None
+    if g is None or g is leaf_cls:
+        # No binding fired, or ours was guessed but its dissect crashed
+        # (a class built from defaults must re-dissect its own bytes)
+        print(json.dumps({
+            "ok": False,
+            "outcome": "raw",
+            "built_bytes": len(raw),
+            "chain": [cls_name(l) for l in chain],
+        }))
+    else:
+        # A scapy native claimed the dispatch value first
+        gname = g.__name__ if hasattr(g, "__name__") else str(g)
+        print(json.dumps({
+            "ok": False,
+            "outcome": "native_shadowed",
+            "shadowed_by": gname,
+            "built_bytes": len(raw),
+            "chain": [cls_name(l) for l in chain],
+        }))
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(f"Usage: {sys.argv[0]} <ProtocolName>", file=sys.stderr)
@@ -475,5 +672,15 @@ if __name__ == "__main__":
             sys.exit(1)
         # The class should now be registered in Scapy's class registry
         dump_protocol(class_name)
+    elif arg == "--stack-test" and len(sys.argv) >= 4:
+        legs = None
+        if "--legs" in sys.argv:
+            i = sys.argv.index("--legs")
+            if i + 1 < len(sys.argv):
+                legs = sys.argv[i + 1]
+        if legs is None:
+            print("--stack-test requires --legs '<json>'", file=sys.stderr)
+            sys.exit(1)
+        stack_test(sys.argv[2], sys.argv[3], legs)
     else:
         dump_protocol(arg)
