@@ -9,6 +9,7 @@ mod pipeline;
 mod reporting;
 mod roundtrip;
 mod roundtrip_scan;
+mod scapy_triage;
 mod validate;
 
 pub(crate) use crosscheck::*;

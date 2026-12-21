@@ -1,4 +1,4 @@
-use crate::ir::{Endian, FieldType, ProtocolDef};
+use crate::ir::{DispatchEntry, Endian, FieldDef, FieldType, ProtocolDef};
 use crate::type_mapping;
 
 use super::{canonical_to_pascal, canonical_to_snake, format_value};
@@ -36,6 +36,10 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
         .min()
         .unwrap_or(u32::MAX);
 
+    // Sanitization renames (plan §2 class F) are recorded in a comment
+    // header so the diff against the IR is auditable (plan 1.5)
+    let mut renames: Vec<String> = Vec::new();
+
     // Emit one sub-Packet class per repeat group, before the main class.
     for group in &proto.repeats {
         let elem_class = format!("{}{}", class_name, canonical_to_pascal(&group.name));
@@ -44,7 +48,7 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
         out.push_str("    fields_desc = [\n");
         let mut elem_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         for field in &group.element {
-            push_scapy_field(&mut out, field, &mut elem_seen, &mappings);
+            push_scapy_field(&mut out, field, &mut elem_seen, &mappings, proto, &mut renames);
         }
         out.push_str("    ]\n\n\n");
     }
@@ -52,11 +56,30 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
     // Main class definition
     out.push_str(&format!("class {}(Packet):\n", class_name));
     out.push_str(&format!("    name = \"{}\"\n", proto.name));
+    // Class-name contract (plan 1.2 / §2 class A): the canonical protocol
+    // name resolves the class even when canonical_to_pascal differs
+    // (UDP-Lite → UDPLite); scapy_dump.py --extra checks this alias
+    out.push_str(&format!("    PROTOCOL_NAME = \"{}\"\n", proto.name));
     out.push_str("    fields_desc = [\n");
 
+    // Bit-position cursor: Scapy fields chain implicitly, so an IR gap
+    // (kernel bitfield padding — NL_Diag_TCPInfo's 5 bits at [59,64)) must
+    // become an explicit pad BitField or every later field shifts left
+    let mut cursor: u32 = 0;
+    let mut pad_no: u32 = 0;
     let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
     for field in proto.fields.iter().filter(|f| f.offset_bits < prefix_end) {
-        push_scapy_field(&mut out, field, &mut seen_names, &mappings);
+        if field.offset_bits > cursor {
+            let gap = field.offset_bits - cursor;
+            out.push_str(&format!(
+                "        BitField(\"_pad{}\", 0, {}),\n",
+                pad_no, gap
+            ));
+            pad_no += 1;
+            cursor = field.offset_bits;
+        }
+        push_scapy_field(&mut out, field, &mut seen_names, &mappings, proto, &mut renames);
+        cursor = cursor.max(field.offset_bits + field.size_bits);
     }
     for group in &proto.repeats {
         let elem_class = format!("{}{}", class_name, canonical_to_pascal(&group.name));
@@ -72,6 +95,14 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
     }
 
     out.push_str("    ]\n");
+
+    // Record sanitized renames for auditability (plan 1.5)
+    if !renames.is_empty() {
+        out.push_str(&format!(
+            "    # Sanitized IR field names: {}\n",
+            renames.join(", ")
+        ));
+    }
 
     // bind_layers from dispatch table
     if !proto.dispatch_table.is_empty() {
@@ -138,20 +169,15 @@ fn is_python_reserved(name: &str) -> bool {
     )
 }
 
-/// Emit one `fields_desc` entry for `field`, sanitising the name (strip proto
-/// prefix, replace separators, escape reserved words) and de-duplicating within
-/// the given scope (Scapy rejects duplicate field names).
-fn push_scapy_field(
-    out: &mut String,
-    field: &crate::ir::FieldDef,
+/// Sanitise a field name for Scapy exactly as `push_scapy_field` does:
+/// strip a dissector prefix ("llc.dsap" → "dsap"), replace separators,
+/// escape Python/Scapy reserved words, and de-duplicate within `seen`
+/// (Scapy rejects duplicate field names — the suffix `_2` costs name
+/// fidelity, scapy-generation-plan.md §2 class F).
+pub(crate) fn scapy_sanitized_name(
+    raw_name: &str,
     seen_names: &mut std::collections::HashSet<String>,
-    mappings: &type_mapping::ScapyGenMappings,
-) {
-    let raw_name = field
-        .source_names
-        .get("scapy")
-        .map(|s| s.as_str())
-        .unwrap_or(&field.name);
+) -> String {
     let stripped = if raw_name.contains('.') {
         raw_name.rsplit('.').next().unwrap_or(raw_name)
     } else {
@@ -171,29 +197,100 @@ fn push_scapy_field(
         suffix += 1;
     }
     seen_names.insert(final_name.clone());
-    let scapy_name = final_name.as_str();
+    final_name
+}
 
-    let field_class = determine_scapy_class(&field.field_type, field.size_bits,
-                                            scapy_name, &field.endian,
-                                            &field.flag_names, mappings);
-    let field_str = format_scapy_field(&field_class, scapy_name, field.size_bits,
-                                       &field.field_type, &field.default_value,
-                                       &field.flag_names);
+/// Class-F evidence (scapy-generation-plan.md §2): the generator renames
+/// any IR field for a protocol — separator replacement, prefix stripping,
+/// reserved-word escapes, or a dedup suffix. The comparator matches by
+/// offset+size so renames pass the class-level round trip silently.
+pub(crate) fn scapy_field_renames(proto: &crate::ir::ProtocolDef) -> bool {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    proto.fields.iter().any(|field| {
+        let raw_name = field
+            .source_names
+            .get("scapy")
+            .map(|s| s.as_str())
+            .unwrap_or(&field.name);
+        let sanitized = scapy_sanitized_name(raw_name, &mut seen);
+        sanitized != raw_name
+    })
+}
+
+/// Emit one `fields_desc` entry for `field`, sanitising the name (strip proto
+/// prefix, replace separators, escape reserved words) and de-duplicating within
+/// the given scope (Scapy rejects duplicate field names).
+fn push_scapy_field(
+    out: &mut String,
+    field: &crate::ir::FieldDef,
+    seen_names: &mut std::collections::HashSet<String>,
+    mappings: &type_mapping::ScapyGenMappings,
+    proto: &ProtocolDef,
+    renames: &mut Vec<String>,
+) {
+    let raw_name = field
+        .source_names
+        .get("scapy")
+        .map(|s| s.as_str())
+        .unwrap_or(&field.name);
+    let scapy_name = scapy_sanitized_name(raw_name, seen_names);
+    if scapy_name != raw_name {
+        renames.push(format!("{} → {}", raw_name, scapy_name));
+    }
+
+    // Enum dicts (plan 1.4): dispatch entries for this field become
+    // symbolic dict entries instead of `{}`
+    let enum_entries: Vec<&DispatchEntry> = proto
+        .dispatch_table
+        .iter()
+        .filter(|e| proto.dispatch_field.as_deref() == Some(field.name.as_str()))
+        .collect();
+
+    let field_class = determine_scapy_class(
+        &field.field_type,
+        field.size_bits,
+        field.offset_bits,
+        &scapy_name,
+        &field.endian,
+        &field.flag_names,
+        mappings,
+    );
+    let field_str = format_scapy_field(
+        &field_class,
+        &scapy_name,
+        field.size_bits,
+        &field.field_type,
+        &field.default_value,
+        &field.flag_names,
+        &enum_entries,
+    );
     out.push_str(&format!("        {},\n", field_str));
 }
 
 /// Determine the Scapy field class for a given IR field.
+///
+/// Plan 1.1 — no silent quantization: when `(FieldType, size_bits)` has no
+/// entry in scapy_gen.toml the result is `BitField(name, default, bits)` with
+/// the *exact* bit count (see `format_scapy_field`), never the next
+/// byte-aligned class — a silent fallback corrupts every later field's
+/// offset (plan §2 class B, and class G for >64-bit sizes).
 fn determine_scapy_class(
     ft: &FieldType,
     bits: u32,
+    offset_bits: u32,
     name: &str,
     endian: &Endian,
     flag_names: &Option<Vec<String>>,
     mappings: &type_mapping::ScapyGenMappings,
 ) -> String {
-    // 1. Name overrides (e.g., src → SourceIPField)
+    // 1. Name overrides (e.g., src → SourceIPField) — size-checked: the
+    //    override table was written for IPv4-shaped protocols; applying
+    //    ShortField to an 8-bit RADIUS `id` corrupts the layout (the
+    //    override must agree with the field's actual size)
     if let Some(cls) = mappings.name_override(name) {
-        return cls.to_string();
+        if override_size_matches(cls, bits) {
+            return cls.to_string();
+        }
     }
 
     // 2. FlagsField with flag_names
@@ -201,25 +298,91 @@ fn determine_scapy_class(
         return "FlagsField".to_string();
     }
 
-    // 3. Generic (type, size) mapping
-    let base_class = mappings
-        .field_class(ft, bits)
-        .unwrap_or_else(|| {
-            if bits <= 8 { "ByteField" }
-            else if bits <= 16 { "ShortField" }
-            else if bits <= 32 { "IntField" }
-            else { "LongField" }
-        })
-        .to_string();
+    // 2.5 Fields at non-byte-aligned bit positions: Scapy's byte-aligned
+    // classes (IntField…) implicitly pad to the next byte boundary, which
+    // shifts every later field (NL_Diag_TCPInfo: tcpi_rto@bit 59 → 64).
+    // BitField keeps the exact bit position.
+    if bits > 8 && offset_bits % 8 != 0 {
+        return "BitField".to_string();
+    }
 
-    // 4. Apply LE prefix if little-endian (skip for 1-byte fields — no endianness)
-    if *endian == Endian::Little && bits > 8 {
-        if let Some(le) = mappings.le_variant(&base_class) {
-            return le.to_string();
+    // 3. Exact (type, size) mapping
+    let base_class = match mappings.field_class(ft, bits) {
+        Some(cls) => cls.to_string(),
+        None => {
+            // Exact-bit fallback: unmapped sizes emit BitField with the
+            // exact bit count (12-bit vid, 56-bit _un21_27, 128-bit GUIDs…)
+            return "BitField".to_string();
+        }
+    };
+
+    // 4. Endianness: multi-byte fields use the LE class variant; sub-byte
+    //    BitFields use LEBitField (plan 1.3 — [le_prefixes] previously
+    //    covered byte-aligned classes only, plan §2 class C)
+    if *endian == Endian::Little {
+        if bits > 8 {
+            if let Some(le) = mappings.le_variant(&base_class) {
+                return le.to_string();
+            }
+        } else if bits < 8 && base_class == "BitField" {
+            return "LEBitField".to_string();
         }
     }
 
     base_class
+}
+
+/// A numeric default that round-trips: keep decimal / hex / binary integer
+/// literals, replace anything else (empty strings, symbolic names the
+/// generated module never defines — the `name 'KHA' is not defined` class)
+/// with 0. Empty defaults previously emitted `BitField("flags", , 3)` —
+/// invalid Python (the `python` triage bucket).
+fn safe_numeric_default(default: &Option<String>) -> String {
+    match default.as_deref().map(str::trim) {
+        Some(s) if !s.is_empty() => {
+            let parse_radix = |t: &str, radix: u32| {
+                u64::from_str_radix(t, radix).is_ok() || i64::from_str_radix(t, radix).is_ok()
+            };
+            let hex = s.strip_prefix("0x").map(|t| parse_radix(t, 16));
+            let bin = s.strip_prefix("0b").map(|t| parse_radix(t, 2));
+            let neg_hex = s.strip_prefix('-').and_then(|t| {
+                t.strip_prefix("0x").map(|t2| parse_radix(t2, 16))
+            });
+            let ok = s.parse::<i64>().is_ok()
+                || s.parse::<u64>().is_ok()
+                || hex == Some(true)
+                || bin == Some(true)
+                || neg_hex == Some(true);
+            if ok {
+                s.to_string()
+            } else {
+                "0".to_string()
+            }
+        }
+        _ => "0".to_string(),
+    }
+}
+
+/// The rendered size of a Scapy field class in bits (None = variable).
+/// Used to size-check [name_overrides] entries so a cosmetic override
+/// never silently changes the layout.
+fn scapy_class_size_bits(class: &str) -> Option<u32> {
+    match class {
+        "ByteField" | "XByteField" | "SignedByteField" | "ByteEnumField" => Some(8),
+        "ShortField" | "XShortField" | "LEShortField" | "SignedShortField"
+        | "ShortEnumField" => Some(16),
+        "IntField" | "XIntField" | "LEIntField" | "SignedIntField" | "IntEnumField" => Some(32),
+        "LongField" | "XLongField" | "LELongField" => Some(64),
+        "IPField" | "SourceIPField" | "DestIPField" => Some(32),
+        "IP6Field" | "SourceIP6Field" | "DestIP6Field" => Some(128),
+        "MACField" => Some(48),
+        _ => None,
+    }
+}
+
+/// A name override applies only when its class renders exactly `bits` bits.
+fn override_size_matches(class: &str, bits: u32) -> bool {
+    scapy_class_size_bits(class) == Some(bits)
 }
 
 /// Format a Scapy field constructor string.
@@ -230,24 +393,36 @@ fn format_scapy_field(
     ft: &FieldType,
     default: &Option<String>,
     flag_names: &Option<Vec<String>>,
+    enum_entries: &[&DispatchEntry],
 ) -> String {
     match class {
-        "BitField" => {
+        "BitField" | "LEBitField" => {
             format!(
-                "BitField(\"{}\", {}, {})",
+                "{}(\"{}\", {}, {})",
+                class,
                 name,
-                default.as_deref().unwrap_or("0"),
+                safe_numeric_default(default),
                 bits
             )
         }
         c if c.ends_with("EnumField") => {
-            // EnumField types need an enum dict as 3rd arg; use empty dict
-            // if no dispatch values are available (common for OMI fields).
+            // Enum dicts (plan 1.4): dispatch-table entries become symbolic
+            // values; empty only when the IR genuinely carries none
+            let dict = if enum_entries.is_empty() {
+                "{}".to_string()
+            } else {
+                let items: Vec<String> = enum_entries
+                    .iter()
+                    .map(|e| format!("{}: \"{}\"", format_value(e.value), e.protocol))
+                    .collect();
+                format!("{{{}}}", items.join(", "))
+            };
             format!(
-                "{}(\"{}\", {}, {{}})",
+                "{}(\"{}\", {}, {})",
                 c,
                 name,
-                default.as_deref().unwrap_or("0")
+                safe_numeric_default(default),
+                dict
             )
         }
         "FlagsField" => {
@@ -256,7 +431,7 @@ fn format_scapy_field(
                 format!(
                     "FlagsField(\"{}\", {}, {}, [{}])",
                     name,
-                    default.as_deref().unwrap_or("0"),
+                    safe_numeric_default(default),
                     bits,
                     names_str.join(", ")
                 )
@@ -265,7 +440,7 @@ fn format_scapy_field(
                 format!(
                     "BitField(\"{}\", {}, {})",
                     name,
-                    default.as_deref().unwrap_or("0"),
+                    safe_numeric_default(default),
                     bits
                 )
             }
@@ -278,17 +453,14 @@ fn format_scapy_field(
             format!("DestIPField(\"{}\", \"127.0.0.1\")", name)
         }
         _ => {
-            if let Some(ref d) = default {
-                format!("{}(\"{}\", {})", class, name, d)
-            } else {
-                let default_val = match ft {
-                    FieldType::Ipv4Addr => "\"0.0.0.0\"",
-                    FieldType::Ipv6Addr => "\"::\"",
-                    FieldType::MacAddr => "\"00:00:00:00:00:00\"",
-                    _ => "0",
-                };
-                format!("{}(\"{}\", {})", class, name, default_val)
-            }
+            // Address fields carry string defaults; everything else numeric
+            let default_val = match ft {
+                FieldType::Ipv4Addr => format!("\"{}\"", default.as_deref().unwrap_or("0.0.0.0").trim_matches('"')),
+                FieldType::Ipv6Addr => format!("\"{}\"", default.as_deref().unwrap_or("::").trim_matches('"')),
+                FieldType::MacAddr => format!("\"{}\"", default.as_deref().unwrap_or("00:00:00:00:00:00").trim_matches('"')),
+                _ => safe_numeric_default(default),
+            };
+            format!("{}(\"{}\", {})", class, name, default_val)
         }
     }
 }
@@ -360,6 +532,150 @@ mod tests {
         assert!(output.contains("fields_desc = ["));
         assert!(output.contains("\"sport\", 53"));
         assert!(output.contains("XShortField(\"chksum\""));
+    }
+
+    /// Plan 1.1 — no silent quantization: every (Uint, size) missing from
+    /// scapy_gen.toml emits BitField(name, default, bits) with the EXACT bit
+    /// count, never the next byte-aligned class. VLAN's 12-bit vid emitted
+    /// ShortField (16 bits) — corrupting every later field's offset.
+    #[test]
+    fn test_exact_bit_fallback_every_size() {
+        let mappings = type_mapping::load_scapy_gen_mappings(None).unwrap();
+        for bits in 1u32..=64 {
+            let proto = ProtocolDef::new("T", 0).with_fields(vec![FieldDef::new(
+                "f", 0, bits, FieldType::Uint,
+            )]);
+            let output = generate_scapy(&proto);
+            if mappings.field_class(&FieldType::Uint, bits).is_some() {
+                continue; // mapped sizes use the mapped class
+            }
+            let expected = format!("BitField(\"f\", 0, {})", bits);
+            assert!(
+                output.contains(&expected),
+                "size {} must emit exact-bit {} — got:\n{}",
+                bits, expected, output
+            );
+        }
+    }
+
+    /// Plan 1.1 — wide sizes too (> 64 bits collapsed to LongField before)
+    #[test]
+    fn test_exact_bit_fallback_wide_sizes() {
+        for bits in [80u32, 96, 128, 160, 256] {
+            let proto = ProtocolDef::new("T", 0).with_fields(vec![FieldDef::new(
+                "guid", 0, bits, FieldType::Uint,
+            )]);
+            let output = generate_scapy(&proto);
+            assert!(
+                output.contains(&format!("BitField(\"guid\", 0, {})", bits)),
+                "wide size {} must emit exact-bit BitField — got:\n{}",
+                bits, output
+            );
+        }
+    }
+
+    /// Plan 1.2 — the class-name contract: the canonical name resolves the
+    /// generated class via the PROTOCOL_NAME alias (UDP-Lite → UDPLite)
+    #[test]
+    fn test_protocol_name_alias() {
+        let proto = ProtocolDef::new("UDP-Lite", 32).with_fields(vec![
+            FieldDef::new("src_port", 0, 16, FieldType::Uint),
+            FieldDef::new("dst_port", 16, 16, FieldType::Uint),
+        ]);
+        let output = generate_scapy(&proto);
+        assert!(output.contains("class UDPLite(Packet)"));
+        assert!(output.contains("PROTOCOL_NAME = \"UDP-Lite\""));
+    }
+
+    /// The `python` triage bucket root causes: an empty or symbolic default
+    /// must never emit invalid Python (BitField("flags", , 3) crashed module
+    /// loads; name 'KHA' is not defined)
+    #[test]
+    fn test_safe_defaults() {
+        let proto = ProtocolDef::new("T", 0).with_fields(vec![
+            FieldDef::new("flags", 0, 3, FieldType::Flags).with_default_value(""),
+            FieldDef::new("magic", 8, 8, FieldType::Uint).with_default_value("KHA"),
+            FieldDef::new("val", 16, 16, FieldType::Uint).with_default_value("0x1F"),
+        ]);
+        let output = generate_scapy(&proto);
+        assert!(output.contains("BitField(\"flags\", 0, 3)"));
+        assert!(output.contains("ByteField(\"magic\", 0)"));
+        assert!(output.contains("ShortField(\"val\", 0x1F)"));
+    }
+
+    /// Unaligned bit positions must not be silently byte-padded (Scapy's
+    /// byte-aligned classes pad to the next byte boundary): a 32-bit field
+    /// at bit 59 emits BitField(32), preserving the exact position
+    #[test]
+    fn test_unaligned_offset_emits_bitfield() {
+        let proto = ProtocolDef::new("T", 0).with_fields(vec![
+            FieldDef::new("lead", 0, 59, FieldType::Uint),
+            FieldDef::new("rto", 59, 32, FieldType::Uint),
+        ]);
+        let output = generate_scapy(&proto);
+        assert!(output.contains("BitField(\"rto\", 0, 32)"));
+    }
+
+    /// Name overrides must respect the field size (RADIUS `id` is 8 bits;
+    /// the `id → ShortField` override corrupted the layout)
+    #[test]
+    fn test_name_overrides_size_checked() {
+        let proto = ProtocolDef::new("T", 0).with_fields(vec![
+            FieldDef::new("id", 0, 8, FieldType::Uint),
+        ]);
+        let output = generate_scapy(&proto);
+        assert!(output.contains("ByteField(\"id\", 0)"));
+        assert!(!output.contains("ShortField(\"id\""));
+    }
+
+    /// IR gaps (kernel bitfield padding) must become explicit pad BitFields
+    /// — Scapy chains fields implicitly, so a silent gap shifts everything
+    #[test]
+    fn test_gap_preserved_as_pad() {
+        let proto = ProtocolDef::new("T", 0).with_fields(vec![
+            FieldDef::new("a", 0, 3, FieldType::Uint),
+            // 5-bit pad [3,8)
+            FieldDef::new("b", 8, 8, FieldType::Uint),
+            FieldDef::new("c", 16, 16, FieldType::Uint),
+        ]);
+        let output = generate_scapy(&proto);
+        assert!(output.contains("BitField(\"_pad0\", 0, 5)"));
+        assert!(output.contains("ByteField(\"b\", 0)"));
+        assert!(output.contains("ShortField(\"c\", 0)"));
+    }
+
+    /// Plan 1.3 — sub-byte little-endian fields emit LEBitField
+    #[test]
+    fn test_subbyte_le_emits_lebitfield() {
+        let proto = ProtocolDef::new("T", 0).with_fields(vec![
+            FieldDef::new("panid_compress", 0, 1, FieldType::Uint)
+                .with_endian(Endian::Little),
+        ]);
+        let output = generate_scapy(&proto);
+        assert!(output.contains("LEBitField(\"panid_compress\", 0, 1)"));
+    }
+
+    /// Plan 1.4 — enum dicts populate from the IR dispatch table
+    #[test]
+    fn test_enum_dict_from_dispatch_table() {
+        let proto = sample_ipv4_rich();
+        let output = generate_scapy(&proto);
+        assert!(
+            output.contains("ByteEnumField(\"proto\", 0, {6: \"TCP\", 17: \"UDP\"})")
+                || output.contains("ByteEnumField(\"proto\", 0, {17: \"UDP\", 6: \"TCP\"})"),
+            "enum dict must carry dispatch values — got:\n{}",
+            output
+        );
+    }
+
+    /// Plan 1.5 — renames are recorded in a comment header
+    #[test]
+    fn test_renames_recorded() {
+        let proto = ProtocolDef::new("T", 0).with_fields(vec![
+            FieldDef::new("a-b/c d", 0, 8, FieldType::Uint),
+        ]);
+        let output = generate_scapy(&proto);
+        assert!(output.contains("Sanitized IR field names: a-b/c d → a_b_c_d"));
     }
 
     #[test]

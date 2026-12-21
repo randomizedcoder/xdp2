@@ -116,6 +116,10 @@
         # ByteExact ratchet floor for the round-trip gate (roundtrip_baseline)
         roundtripBaselineMin =
           lib.toInt (lib.fileContents ./samples/proto_audit/roundtrip_baseline);
+        # Scapy cross-gen pass-count ratchet floor (scapy-generation-plan
+        # Phase 0.5). Update upward as generator fixes land.
+        scapyCrossgenBaselineMin =
+          lib.toInt (lib.fileContents ./samples/proto_audit/scapy_crossgen_baseline);
         pcapCoverageMaxMissing = lib.toInt (lib.fileContents ./samples/proto_audit/pcap_coverage_baseline);
         proto-audit-bin = import ./nix/proto-audit.nix {
           inherit pkgs protoAuditSources;
@@ -144,6 +148,7 @@
             export PROTO_AUDIT_PCAP="''${PROTO_AUDIT_PCAP:-${test-pcap}/combo.pcap}"
             export PROTO_AUDIT_VALIDATION_CACHE="''${PROTO_AUDIT_VALIDATION_CACHE:-${./samples/proto_audit/validation_cache.json}}"
             export PROTO_AUDIT_ROUNDTRIP_CACHE="''${PROTO_AUDIT_ROUNDTRIP_CACHE:-${./samples/proto_audit/roundtrip_cache.json}}"
+            export PROTO_AUDIT_SCAPY_CROSSGEN_CACHE="''${PROTO_AUDIT_SCAPY_CROSSGEN_CACHE:-${./samples/proto_audit/scapy_crossgen_cache.json}}"
             export PROTO_AUDIT_ETHERPARSE_SRC="''${PROTO_AUDIT_ETHERPARSE_SRC:-${protoAuditSources.etherparseSrc}}"
             export PROTO_AUDIT_LIBPCAP_SRC="''${PROTO_AUDIT_LIBPCAP_SRC:-${protoAuditSources.libpcapSrc}}"
             export PROTO_AUDIT_TSHARK_REGISTRY="''${PROTO_AUDIT_TSHARK_REGISTRY:-${protoAuditSources.tsharkRegistry}/tshark_registry.json}"
@@ -821,6 +826,46 @@
           ls -la $out/
         '';
 
+        # Scapy cross-gen gate (scapy-generation-plan.md Phase 0.5): run
+        # `cross-gen --proto all --target scapy` in a store sandbox and fail
+        # on (a) a passing count below the checked-in scapy_crossgen_baseline
+        # ratchet, or (b) any per-protocol regression vs the checked-in
+        # scapy_crossgen_cache.json (--no-regressions). Improvements print in
+        # the build log — land them by committing the refreshed cache +
+        # baseline (cross-gen --proto all --target scapy --update-cache
+        # locally). The triage report lands in $out for inspection.
+        proto-audit-scapy-crossgen = pkgs.runCommand "proto-audit-scapy-crossgen" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+            protoAuditSources.tshark
+          ];
+        } ''
+          mkdir -p $out
+
+          # The env vars (helper, python, registries, and the baseline
+          # scapy_crossgen_cache.json itself) come pre-set from the
+          # proto-audit wrapper.
+          set +e
+          proto-audit cross-gen --proto all --target scapy --tier curated \
+            --min-pass ${toString scapyCrossgenBaselineMin} \
+            --no-regressions \
+            --report $out/scapy-crossgen.txt \
+            --json > $out/scapy-crossgen.json 2>$out/scapy-crossgen.log
+          status=$?
+          set -e
+          cat $out/scapy-crossgen.log >&2
+          sed -n '1,10p' $out/scapy-crossgen.txt >&2 || true
+
+          if [ $status -ne 0 ]; then
+            echo "scapy cross-gen regression gate FAILED (see the log above)" >&2
+            exit $status
+          fi
+
+          echo "Scapy cross-gen gate passed; report in $out"
+          ls -la $out/
+        '';
+
         # Wireshark Lua plugin pack (wireshark-upstream-plan Phase 1 —
         # docs/wireshark-upstream-plan.md): the 15 dissectors (39 protocols,
         # 16 families) that stock Wireshark 4.6 has no dissector for,
@@ -966,7 +1011,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-wireshark-plugin proto-audit-falcon-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-wireshark-plugin proto-audit-falcon-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

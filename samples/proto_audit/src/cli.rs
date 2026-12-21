@@ -539,6 +539,34 @@ pub(crate) enum Commands {
         #[arg(long, default_value = "all")]
         target: String,
 
+        /// Tier filter for --proto all (curated|discovered|all)
+        #[arg(long, default_value = "curated")]
+        tier: String,
+
+        /// Write the triage report to this path (a .json sibling is
+        /// written too); buckets every scapy failure into classes A–G
+        /// (scapy-generation-plan.md §2) + other
+        #[arg(long)]
+        report: Option<PathBuf>,
+
+        /// Ratchet floor: minimum fully-passing protocol count for
+        /// --proto all to exit 0 (0 = skip; the checked-in
+        /// scapy_crossgen_baseline)
+        #[arg(long, default_value = "0")]
+        min_pass: usize,
+
+        /// Write per-protocol results to the scapy crossgen cache
+        /// (PROTO_AUDIT_SCAPY_CROSSGEN_CACHE, default
+        /// scapy_crossgen_cache.json)
+        #[arg(long)]
+        update_cache: bool,
+
+        /// Regression gate: fail when any protocol measured worse than the
+        /// checked-in scapy crossgen cache (the baseline is read BEFORE
+        /// --update-cache can overwrite it)
+        #[arg(long)]
+        no_regressions: bool,
+
         #[command(flatten)]
         paths: SourcePaths,
 

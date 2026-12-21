@@ -111,7 +111,13 @@ def get_packet_class(name):
     # Recursive search through all subclasses
     def search(cls):
         for sub in cls.__subclasses__():
+            # Class-name contract (scapy-generation-plan.md 1.2): generated
+            # classes carry PROTOCOL_NAME = "<canonical>" — resolve it so
+            # the canonical name (UDP-Lite) finds the class (UDPLite) even
+            # when canonical_to_pascal strips separators
             if sub.__name__ == name:
+                return sub
+            if getattr(sub, 'PROTOCOL_NAME', None) == name:
                 return sub
             found = search(sub)
             if found is not None:
