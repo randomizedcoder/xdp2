@@ -120,6 +120,12 @@
         # Phase 0.5). Update upward as generator fixes land.
         scapyCrossgenBaselineMin =
           lib.toInt (lib.fileContents ./samples/proto_audit/scapy_crossgen_baseline);
+        # Scapy stack-chaining ratchet floor (scapy-generation-plan
+        # Phase 2): minimum protocols whose synthesized native-parent stack
+        # (Ether→IP→UDP→proto…) builds AND dissects back through the
+        # generated class. Update upward as routes/classes land.
+        scapyStackBaselineMin =
+          lib.toInt (lib.fileContents ./samples/proto_audit/scapy_stack_baseline);
         pcapCoverageMaxMissing = lib.toInt (lib.fileContents ./samples/proto_audit/pcap_coverage_baseline);
         proto-audit-bin = import ./nix/proto-audit.nix {
           inherit pkgs protoAuditSources;
@@ -866,6 +872,41 @@
           ls -la $out/
         '';
 
+        # Phase 2 acceptance gate (scapy-generation-plan.md §Phase 2): for
+        # every curated protocol with a native-parent stack route, build the
+        # synthesized stack through the generated class and dissect it back
+        # — the leaf must re-appear with its fields (chained). Outcome
+        # buckets: chained / native_shadowed (scapy's own bindings claim the
+        # dispatch value first — §3.1 namespace policy) / raw (broken
+        # chaining) / no-route/no-IR/0-byte. The ratchet counts chained.
+        proto-audit-scapy-stack = pkgs.runCommand "proto-audit-scapy-stack" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+            protoAuditSources.tshark
+          ];
+        } ''
+          mkdir -p $out
+
+          set +e
+          proto-audit cross-gen --proto all --target scapy-stack --tier curated \
+            --min-pass ${toString scapyStackBaselineMin} \
+            --report $out/scapy-stack.txt \
+            --json > $out/scapy-stack.json 2>$out/scapy-stack.log
+          status=$?
+          set -e
+          cat $out/scapy-stack.log >&2
+          tail -n 4 $out/scapy-stack.txt >&2 || true
+
+          if [ $status -ne 0 ]; then
+            echo "scapy stack-chaining gate FAILED (see the log above)" >&2
+            exit $status
+          fi
+
+          echo "Scapy stack gate passed; report in $out"
+          ls -la $out/
+        '';
+
         # Wireshark Lua plugin pack (wireshark-upstream-plan Phase 1 —
         # docs/wireshark-upstream-plan.md): the 15 dissectors (39 protocols,
         # 16 families) that stock Wireshark 4.6 has no dissector for,
@@ -1011,7 +1052,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-wireshark-plugin proto-audit-falcon-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-wireshark-plugin proto-audit-falcon-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation
