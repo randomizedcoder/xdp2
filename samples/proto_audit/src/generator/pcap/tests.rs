@@ -2249,3 +2249,57 @@ fn test_wireshark_plugin_init_families_complete() {
         "init.lua FAMILIES list does not match wireshark-plugin/dissectors/ contents"
     );
 }
+
+/// wireshark-c/packet-falcon.c (wireshark-upstream-plan Phase 2,
+/// packet 1) is the C port of lua/falcon.lua. The nix gate
+/// (`nix build .#proto-audit-falcon-plugin`) asserts full PDML
+/// equality against the Lua at build time; this static check catches
+/// layer-registration drift cheaply in cargo test: every Falcon
+/// protocol in the name table with a .tshark() name must be a
+/// registered layer in the C port (proto_register_protocol abbrev +
+/// register_dissector), including the dispatcher itself.
+#[test]
+fn test_wireshark_c_falcon_layers_match_name_table() {
+    let csrc = std::fs::read_to_string("wireshark-c/packet-falcon.c")
+        .expect("wireshark-c/packet-falcon.c (run from the crate root)");
+
+    // The dispatcher is registered by handle, not by name; assert the
+    // UDP-port handoff references it.
+    assert!(
+        csrc.contains("dissect_falcon, proto_falcon"),
+        "falcon dispatcher missing from packet-falcon.c"
+    );
+
+    let mut falcon_layers = vec![];
+    for pn in crate::name_mapping::protocol_table() {
+        if let Some(tshark) = pn.tshark {
+            if tshark.starts_with("falcon.") {
+                falcon_layers.push((pn.canonical, tshark));
+            }
+        }
+    }
+    // 9 protocols in the table carry falcon.* layer names
+    // (Falcon-Base-Hdr models the shared preamble and has no layer
+    // of its own).
+    assert_eq!(
+        falcon_layers.len(),
+        9,
+        "expected 9 falcon.* layers in the name table"
+    );
+    for (canonical, tshark) in falcon_layers {
+        let quoted = format!("\"{}\"", tshark);
+        assert!(
+            csrc.contains(&quoted),
+            "packet-falcon.c does not register layer {} ({})",
+            tshark,
+            canonical
+        );
+        // message layers + switch-header views are chained by name
+        // via register_dissector / find_dissector
+        assert!(
+            csrc.contains(&format!("register_dissector(\"{}\"", tshark)),
+            "packet-falcon.c does not register_dissector({})",
+            tshark
+        );
+    }
+}

@@ -166,7 +166,12 @@ end
 local push_data, psf = msg_proto("falcon.push_data", "Falcon Push Data")
 psf.psn = ProtoField.uint32("falcon.push_data.psn", "PSN", base.DEC)
 psf.req_seqno = ProtoField.uint32("falcon.push_data.req_seqno", "Request sequence number", base.DEC)
-psf.rsvd = ProtoField.uint16("falcon.push_data.rsvd", "Reserved", base.HEX)
+-- NOTE: the abbrev is the same as the preamble rsvd (the IR model
+-- names both reserved fields "rsvd"); the VARIABLE must differ or the
+-- tail assignment clobbers the preamble field object and add_base
+-- would display the tail uint16 over byte 0 (found by the Phase 2 C
+-- port PDML comparison).
+psf.tail_rsvd = ProtoField.uint16("falcon.push_data.rsvd", "Reserved", base.HEX)
 psf.req_length = ProtoField.uint16("falcon.push_data.req_length", "Request length", base.DEC)
 psf.payload = ProtoField.bytes("falcon.push_data.payload", "Payload")
 
@@ -175,7 +180,7 @@ function push_data.dissector(tvb, pinfo, tree)
     pinfo.cols.info = "Falcon Push Data"
     local t = tree:add(push_data, tvb())
     add_base(t, tvb, psf, "psn", "req_seqno")
-    t:add(psf.rsvd, tvb(24, 2))
+    t:add(psf.tail_rsvd, tvb(24, 2))
     t:add(psf.req_length, tvb(26, 2))
     if tvb:len() > 28 then
         t:add(psf.payload, tvb(28))
