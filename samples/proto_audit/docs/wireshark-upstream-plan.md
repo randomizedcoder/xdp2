@@ -127,6 +127,65 @@ lua_script:wireshark-plugin/init.lua -T pdml`).
 
 ### Phase 2 — Upstream C dissectors, family by family (weeks–months, the real project) ⬜
 
+**Packet 1 (Falcon) is ported and gated** — `wireshark-c/packet-falcon.c`
+(upstream in-tree style: GLib conventions, `proto_register_falcon` /
+`proto_handoff_falcon`, hf[]/ett[]/expert arrays, value_string tables)
+plus `wireshark-c/falcon-plugin.c` (loadable-plugin glue, the
+`doc/plugins.example/hello.c` pattern from the Wireshark tree). The
+§3 acceptance test is implemented as the nix gate
+`nix build .#proto-audit-falcon-plugin`:
+
+- compiles the plugin against the **same pinned wireshark-cli 4.6.4**
+  the audit uses (the `.dev` output; in-tree-style includes resolve
+  via both `-I…/include` and `-I…/include/wireshark`, an empty
+  `wireshark-c/config.h` stubs the in-tree `config.h`);
+- loads it into stock tshark via `WIRESHARK_PLUGIN_DIR` (the loader
+  scans `<dir>/4.6/epan/*.so`; plugin ABI = `plugin_want_major/minor`
+  = 4/6 from the installed headers — no Wireshark rebuild needed);
+- drops `lua/falcon.lua` from `PROTO_AUDIT_LUA_DIR` and requires all
+  9 Falcon protocols to stay validate **Gold** and the 7
+  template-backed ones roundtrip **byte_exact** (`--no-regressions`
+  against the committed baseline); the two switch-header views
+  (Version-OV, Packet-Type-OV) stay among the no_template protocols,
+  as in the baseline;
+- asserts **PDML equality with the Lua** on all 7 family captures
+  (layer trees, field names, values, positions byte-identical).
+
+Result at port time: 9/9 Gold, 7/7 byte_exact, 7/7 PDML-identical,
+plus one real bug found by the PDML diff: `lua/falcon.lua`'s push-data
+tail field assignment `psf.rsvd` had clobbered the preamble rsvd
+field variable, so the preamble slot displayed the tail's uint16 over
+byte 0 (unmasked 0x10 instead of the masked 0x00) — fixed with a
+distinct `psf.tail_rsvd` variable (same wire abbrev; the IR model
+names both reserved fields "rsvd"). A cargo test
+(`test_wireshark_c_falcon_layers_match_name_table`) guards the layer
+registrations against the name table.
+
+Porting notes for the next packets (from the Falcon port):
+
+- Lua masked ProtoFields auto-shift exactly like C
+  `proto_tree_add_item` masks — identical hf masks reproduce the PDML
+  bit-for-bit, including the `0001 .... =` bitfield showname format;
+- each `tree:add(p, tvb())` layer must become
+  `proto_tree_add_item` + `proto_item_add_subtree` (fields nest under
+  the layer node in PDML);
+- `proto_register_field_array` may register every field under the
+  family's main proto (filter names are global; the Lua's per-Proto
+  ownership is invisible in PDML);
+- C dissectors MUST add explicit length guards where the Lua relied
+  on out-of-range adds failing silently (upstream fuzzes every
+  submission — `falcon_msg_start`'s too-short expert info is the
+  pattern); the acceptance gates then still pass because templates
+  are well-formed;
+- `dissector_add_uint_with_preference` (not plain `add_uint`) when
+  the port is not IANA-assigned — reviewers ask for it.
+
+Remaining work for this packet (upstream process, not code): Gerrit
+account, `git-review` submission against
+<https://gitlab.com/wireshark/wireshark>, sample capture attached
+(one of `pcap_templates/falcon_*.pcap` — exported_pdu/GUE-style fake
+stacks may need re-encapsulation as plain UDP), review rounds.
+
 Work packets in priority order. Each packet:
 C port of the Lua (GLib conventions per `doc/README.dissector`),
 correct registration, sample capture from our templates, Gerrit
@@ -134,7 +193,7 @@ submission, review rounds, then the §3 acceptance test.
 
 | # | Family | Protos | Registration upstream | Spec / licensing | Notes & risks |
 |---|--------|--------|----------------------|------------------|---------------|
-| 1 | **Falcon** | 9 | `udp.port 7777` dispatcher + per-message sub-layers | OCP-NET Falcon Rev 0.9 (public) | Highest value: nothing on earth dissects it. Check IANA port 7777 (unassigned? cite allocation) before claiming default port; consider decode-as-only registration |
+| 1 | **Falcon** | 9 | `udp.port 7777` dispatcher + per-message sub-layers — **C port done** (`wireshark-c/packet-falcon.c`, §3 gate `nix build .#proto-audit-falcon-plugin`: 9/9 Gold, 7/7 byte_exact, PDML ≡ Lua; port registered as a changeable preference since IANA has not assigned 7777) | OCP-NET Falcon Rev 0.9 (public) | Highest value: nothing on earth dissects it. Check IANA port 7777 (unassigned? cite allocation) before claiming default port; consider decode-as-only registration |
 | 2 | **DSA/EDSA** | 2 | EDSA: `ethertype` 0xDADA; DSA: exported_pdu name (an original-mode DSA frame has *no* ethertype — the tag occupies the slot; that discussion point goes in the commit message) | Linux `net/dsa/tag_dsa.c` (GPL-2.0 → Wireshark GPLv2-compatible, attribute) | Real kernel DSA is DLT-less; upstream may want a dedicated encap. Our 10-byte model vs kernel 8-byte EDSA documented in `specs/dsa.md` |
 | 3 | **SRP** | 10 | **filter-name collision**: stock `srp` belongs to an unrelated protocol → likely `scsi.srp` (Wireshark convention: dotted sub-protocol names); registration is a review topic — SRP is an RDMA transport, reached via IB CM private data the way our NVMe_RDMA_CM templates chain it | T10 SRP r16a (not redistributable — implement-not-copy, exactly like existing Wireshark T10 dissectors) | 10 message types all dissect from one capture via our opcode defaults; templates cover the whole family |
 | 4 | **SSP/SAS/ATA** | 8 | SCSI/SAS tables; same collision for `ssp` → `scsi.ssp` / `sas` | T10 SAS-3, T13 Serial ATA (implement-not-copy) | ATA FIS is a natural packet-ata.c fit |
@@ -227,7 +286,8 @@ or a documented IR/defect fix in this repo.
 
 1. ✅ Phase 1.1–1.4: build and smoke-test the Lua plugin dir (done —
    see Phase 1 notes).
-2. Open the Falcon C port (packet-falcon.c) against
-   `lua/falcon.lua` + `specs/falcon.md` + `pcap_templates/falcon*.pcap`.
+2. ✅ ~~Open the Falcon C port (packet-falcon.c)~~ (done —
+   `wireshark-c/packet-falcon.c` + `nix build .#proto-audit-falcon-plugin`;
+   next: Gerrit submission, see Phase 2 notes)
 3. File the gsm_ipa/4222 port-squatting question upstream
    (unblocks NATS).

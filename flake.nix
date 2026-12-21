@@ -831,6 +831,17 @@
           inherit pkgs protoAuditSources proto-audit-bin;
         };
 
+        # Wireshark C dissector plugin for Falcon (wireshark-upstream-plan
+        # Phase 2, packet 1): packet-falcon.c compiled as a loadable plugin
+        # against the pinned wireshark-cli 4.6.4, gate-checked at build
+        # time by the plan's §3 acceptance test (Lua dropped: all 9 Falcon
+        # protocols must stay validate Gold + roundtrip byte_exact, and the
+        # PDML must be byte-identical to lua/falcon.lua on every family
+        # capture).
+        proto-audit-falcon-plugin = import ./nix/proto-audit-falcon-plugin.nix {
+          inherit pkgs protoAuditSources proto-audit-bin proto-audit;
+        };
+
         # Import development shell module
         devshell = import ./nix/devshell.nix {
           inherit pkgs lib llvmConfig compilerConfig envVars;
@@ -955,7 +966,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-wireshark-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-wireshark-plugin proto-audit-falcon-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation
