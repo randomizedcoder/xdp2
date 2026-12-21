@@ -39,6 +39,16 @@ point covering validate, framing, crosscheck, and the batch gates. The
 nix build installs `lua/` into the proto-audit output and the wrapper
 plus the validate-all gate export the variable.
 
+The same 15 dissectors also ship as a **standalone plugin pack** —
+[wireshark-plugin/](../wireshark-plugin/) with a guarded `init.lua`
+loader, byte-identical `dissectors/` copies (cargo-test enforced), and
+all 39 family sample captures. Drop-in copy into a personal plugin
+directory or one-shot via `-X lua_script:…/init.lua`; the smoke gate
+(`wireshark-plugin/smoke.sh`, also run inside
+`nix build .#proto-audit-wireshark-plugin`) asserts every family
+dissects in stock tshark with no harness env vars. See
+[wireshark-upstream-plan.md](wireshark-upstream-plan.md) Phase 1.
+
 Three registration patterns cover all families:
 
 1. **exported_pdu name** — UpperPDU templates and synthesized captures

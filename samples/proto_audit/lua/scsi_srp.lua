@@ -14,6 +14,15 @@
 -- packet-exported_pdu.c resolves here and tshark dissects the SRP layer.
 -- Stock Wireshark 4.6 has no SRP dissector (packet-srp.c is H.324 SRP).
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_scsi_srp"] then return end
+_G["_proto_audit_pack_scsi_srp"] = true
 local p = Proto("scsi.srp", "SCSI RDMA Protocol")
 
 local OPCODES = {

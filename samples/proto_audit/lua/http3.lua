@@ -16,6 +16,15 @@
 -- QUIC conversation to dissect, so the exported_pdu DISSECTOR_NAME
 -- points here instead. The name-table .tshark() slot matches.
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_http3"] then return end
+_G["_proto_audit_pack_http3"] = true
 local p = Proto("http3.frames", "HTTP/3 frames (RFC 9114)")
 
 local FRAME_TYPES = {

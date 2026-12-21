@@ -15,6 +15,15 @@
 -- Stock Wireshark 4.6 has no OPC-DA dissector (its DCE-RPC dissector
 -- registers only in the TCP 135 conversation, never by name).
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_opc_da"] then return end
+_G["_proto_audit_pack_opc_da"] = true
 local p = Proto("opc-da", "OPC Data Access (DCE RPC bind)")
 
 local PACKET_TYPES = {

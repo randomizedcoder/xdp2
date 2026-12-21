@@ -3,8 +3,8 @@
 **Companion to:** [dissectors.md](dissectors.md) (the Lua framework),
 [validation.md](validation.md) (the round-trip oracle),
 [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md)
-**Status:** proposal — not started
-**Last updated:** 2026-12-20 (after inc 20: validate-all 460/460, roundtrip 464/411/88.6%)
+**Status:** Phase 1 done (plugin pack, nix-gated); Phases 2–4 not started
+**Last updated:** 2026-12-21 (plugin pack landed: 39/39 smoke, `nix build .#proto-audit-wireshark-plugin`)
 
 The question this plan answers: *we now have a large number of
 bit-verified packet parsers in this repo — can we build new
@@ -68,26 +68,62 @@ long-term fix.
 
 **Status legend:** ⬜ not started · 🟨 in progress · ✅ done · ⏸ deferred · 🚫 blocked · 🚫 not a goal
 
-### Phase 1 — Lua plugin pack (days) ⬜
+### Phase 1 — Lua plugin pack (days) ✅
 
-Ship the 15 Lua dissectors (16 families; `sas_ssp.lua` and
-`dsa_edsa.lua` each cover two) as a drop-in Wireshark Lua plugin
-directory — immediate value with zero upstream process.
+Landed as `wireshark-plugin/` in the crate (source of truth:
+[lua/](../lua/); the pack's `dissectors/` are byte-identical copies,
+enforced by the cargo test `test_wireshark_plugin_pack_in_sync` and by
+`cmp` inside the nix output).
 
-1. `mkdir -p plugins/4.6/proto-audit` (or a `wireshark-plugin/` dir
-   in this repo) and copy `lua/*.lua`.
-2. Smoke test **without any `PROTO_AUDIT_*` harness**: for each gap
-   family's template(s), run
-   `tshark -r pcap_templates/<x>.pcap -X lua_script:plugins/4.6/proto-audit -T pdml`
-   and assert the family layer and its fields appear.
-3. Record per-family field counts; diff against the counts
-   `validate` produces with the harness (they must match — same Lua,
-   different invocation path).
-4. Package: a small README (what it dissects, why, spec links) and a
-   release tarball or flake output (`nix build .#proto-audit-wireshark-plugin`).
+1. ✅ `wireshark-plugin/` with `init.lua` (guarded loader — locates its
+   own directory via `debug.getinfo`, `dofile`s the 15 family files, and
+   is a no-op if the pack was already auto-loaded by a plugin folder),
+   `dissectors/` (the 15 copies), `captures/` (the 3 synthesized samples
+   not in the template set: `gue.pcap`, `falcon_version_ov.pcap`,
+   `falcon_packet_type_ov.pcap`), `smoke.sh`, and a `README.md`.
+   Each family file also gained a 2-line idempotence guard — re-execution
+   in one Lua state is a no-op instead of the fatal
+   "there cannot be two protocols with the same name".
+2. ✅ Smoke test without any `PROTO_AUDIT_*` harness: `wireshark-plugin/smoke.sh`
+   runs all 39 gap-protocol captures through **both** invocation paths
+   (`-X lua_script:…/init.lua` and one `-X lua_script:` per family file —
+   exactly how the harness loads them), asserts the family layer appears,
+   and diffs the field counts. **Result: 39/39, counts identical on every
+   capture.** Per-capture field counts are recorded in `smoke.sh` output
+   (e.g. srp_login_req 36, ssp_frame_hdr 15, falcon_base_ack 108, phonet
+   30, http3.frames 28).
+3. ✅ The count diff *is* step 3 of smoke.sh — same Lua, different
+   invocation path, identical counts.
+4. ✅ Packaging: `nix build .#proto-audit-wireshark-plugin` assembles the
+   pack (dissectors + init + README + smoke + all 39 captures — 36 from
+   the committed template set), asserts `dissectors/` ≡ `lua/` with
+   `cmp`, **runs the smoke gate at build time** (the build fails if any
+   family fails in stock tshark), and emits an unpacked tree plus a
+   release tarball (`proto-audit-wireshark-plugin.tar.zst`).
+
+Two latent defects surfaced by Phase 1.2 (the first P1 runs ever performed
+on every family template directly):
+
+- **The 5 SSP templates carried a dead exported_pdu name.**
+  `pcap_templates/ssp_*.pcap` embedded DISSECTOR_NAME `"sas"` — a name
+  that resolves to no dissector (stock or Lua). `synthesize_fixtures_mode`
+  preserved the April-2026 stubs' as-authored name because
+  `UPPER_PDU_DISSECTORS` had no SSP entries at that time; validate later
+  exercised the *synthetic* path (correct per-protocol names) and
+  roundtrip only measures P2, so nothing ever ran P1 on the templates.
+  Fixed: the preambles now carry the real names (`ssp.frame_hdr`,
+  `ssp.command_iu`, `ssp.response_iu`, `ssp.xfer_rdy_iu`, `ssp.tmf_iu`);
+  all 5 re-measure **byte_exact** with identical field-value counts
+  (15/7/7/3/6) — no regression.
+- **`tshark -X lua_script:<directory>` silently loads nothing** — the
+  original Phase-1.2 sketch assumed directory support. The pack uses the
+  `init.lua` loader instead (personal-plugin-folder auto-load *is*
+  recursive — verified).
 
 **Acceptance:** all 16 families dissect their templates in stock
-`tshark` with no env vars; documented one-command usage.
+`tshark` with no env vars; documented one-command usage. **Met**
+(39/39 captures, 2 invocation paths; `tshark -r x.pcap -X
+lua_script:wireshark-plugin/init.lua -T pdml`).
 
 ### Phase 2 — Upstream C dissectors, family by family (weeks–months, the real project) ⬜
 
@@ -173,7 +209,7 @@ or a documented IR/defect fix in this repo.
 
 | Milestone | Metric |
 |---|---|
-| M1 (Phase 1) | 16 families dissect in stock tshark from a plugin dir; packaged & documented |
+| M1 (Phase 1) | 16 families dissect in stock tshark from a plugin dir; packaged & documented — **met**: `wireshark-plugin/`, `nix build .#proto-audit-wireshark-plugin` (smoke-gated), smoke 39/39 |
 | M2 | First family upstreamed (Falcon) — validated by §3 test on stock build |
 | M3 | 5 families upstreamed; `dissectors.md` rows re-classified |
 | M4 | Scaffold generator used for ≥ 3 ports |
@@ -189,7 +225,8 @@ or a documented IR/defect fix in this repo.
 
 ## 7. First steps (in order)
 
-1. Phase 1.1–1.3: build and smoke-test the Lua plugin dir.
+1. ✅ Phase 1.1–1.4: build and smoke-test the Lua plugin dir (done —
+   see Phase 1 notes).
 2. Open the Falcon C port (packet-falcon.c) against
    `lua/falcon.lua` + `specs/falcon.md` + `pcap_templates/falcon*.pcap`.
 3. File the gsm_ipa/4222 port-squatting question upstream

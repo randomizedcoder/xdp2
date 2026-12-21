@@ -2159,3 +2159,93 @@ fn test_generate_pcap_falcon_base_ack_overlay_collapse() {
     // packet_type 9 (BACK) at byte 7 bits 4-1 → 9 << 1
     assert_eq!(payload[7], 9 << 1);
 }
+
+// ── wireshark-plugin/ pack sync (wireshark-upstream-plan Phase 1) ──
+//
+// The plugin pack ships byte-identical copies of lua/*.lua so it can be
+// dropped into a personal plugin directory wholesale. These tests keep
+// the copies honest: every lua/*.lua has exactly one byte-identical twin
+// in wireshark-plugin/dissectors/, with no extras or strays.
+
+#[test]
+fn test_wireshark_plugin_pack_in_sync() {
+    let lua_dir = std::path::Path::new("lua");
+    let pack_dir = std::path::Path::new("wireshark-plugin/dissectors");
+
+    let read_sorted = |dir: &std::path::Path| -> Vec<(String, std::vec::Vec<u8>)> {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .unwrap_or_else(|e| panic!("reading {}: {}", dir.display(), e))
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().map(|x| x == "lua").unwrap_or(false))
+            .collect();
+        entries.sort();
+        entries
+            .into_iter()
+            .map(|p| {
+                let name = p.file_name().unwrap().to_string_lossy().into_owned();
+                let bytes = std::fs::read(&p)
+                    .unwrap_or_else(|e| panic!("reading {}: {}", p.display(), e));
+                (name, bytes)
+            })
+            .collect()
+    };
+
+    let lua_files = read_sorted(lua_dir);
+    let pack_files = read_sorted(pack_dir);
+
+    assert!(
+        !lua_files.is_empty(),
+        "lua/ unexpectedly empty — run from the crate root?"
+    );
+
+    let lua_names: Vec<&str> = lua_files.iter().map(|(n, _)| n.as_str()).collect();
+    let pack_names: Vec<&str> = pack_files.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(&lua_names, &pack_names, "lua/ and wireshark-plugin/dissectors/ file sets differ (copy any new/changed file: cp lua/*.lua wireshark-plugin/dissectors/)");
+
+    for ((lua_name, lua_bytes), (_, pack_bytes)) in lua_files.iter().zip(pack_files.iter()) {
+        assert_eq!(
+            lua_bytes, pack_bytes,
+            "lua/{0} and wireshark-plugin/dissectors/{0} differ (copy it: cp lua/{0} wireshark-plugin/dissectors/)",
+            lua_name
+        );
+    }
+}
+
+/// init.lua's FAMILIES list must enumerate exactly the dissectors/ files:
+/// the loader would skip an unlisted family (or error on a renamed one).
+#[test]
+fn test_wireshark_plugin_init_families_complete() {
+    let init = std::fs::read_to_string("wireshark-plugin/init.lua")
+        .expect("wireshark-plugin/init.lua (run from the crate root)");
+    let block: String = init
+        .lines()
+        .skip_while(|l| !l.contains("FAMILIES = {"))
+        .take_while(|l| !l.trim_start().starts_with('}'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let listed: Vec<&str> = block
+        .split(|c: char| c == '"' || c == ',')
+        .map(str::trim)
+        .filter(|s| {
+            !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        })
+        .collect();
+
+    let mut pack: Vec<String> = std::fs::read_dir("wireshark-plugin/dissectors")
+        .expect("wireshark-plugin/dissectors")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().map(|x| x == "lua").unwrap_or(false))
+        .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
+        .collect();
+    pack.sort();
+
+    let mut listed_sorted = listed.to_vec();
+    listed_sorted.sort();
+    assert_eq!(
+        listed_sorted, pack,
+        "init.lua FAMILIES list does not match wireshark-plugin/dissectors/ contents"
+    );
+}

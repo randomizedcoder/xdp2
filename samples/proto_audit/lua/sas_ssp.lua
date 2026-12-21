@@ -15,6 +15,15 @@
 -- [media] metadata? — no, none exists at all).
 
 -- ── SSP frame header (24 bytes, struct ssp_frame_hdr) ──
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_sas_ssp"] then return end
+_G["_proto_audit_pack_sas_ssp"] = true
 local frame_hdr = Proto("ssp.frame_hdr", "SSP Frame Header")
 local fh = frame_hdr.fields
 fh.frame_type = ProtoField.uint8("ssp.frame_hdr.frame_type", "Frame type", base.HEX, {

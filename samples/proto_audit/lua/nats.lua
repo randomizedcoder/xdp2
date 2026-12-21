@@ -16,6 +16,15 @@
 -- The Proto name is "nats" — the name-table .tshark("nats") entry — so
 -- validate's PDML layer lookup finds it.
 
+
+-- Idempotence guard: this file can be executed twice in one Lua
+-- state (plugin-folder auto-load plus wireshark-plugin/init.lua
+-- dofile, or an explicit -X lua_script: alongside an installed
+-- pack). A second Proto() registration of the same name is fatal
+-- ("there cannot be two protocols with the same name"), so
+-- re-execution must be a no-op.
+if _G["_proto_audit_pack_nats"] then return end
+_G["_proto_audit_pack_nats"] = true
 local p = Proto("nats", "NATS Message Protocol")
 
 local OPS = {
