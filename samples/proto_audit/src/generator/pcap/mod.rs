@@ -14,7 +14,10 @@ mod tests;
 // Public API (what external callers already use)
 pub use embedded::embedded_proto;
 pub use routing::{is_root, load_pcap_template, stack_route_for, template_filename_candidates, upper_pdu_dissectors, PcapTemplate};
-pub use serialize::{generate_pcap, generate_pcap_with_discovery, hex_dump, ipv4_checksum, pack_field, serialize_header, PcapOutput};
+pub use serialize::{
+    generate_pcap, generate_pcap_with_discovery, hex_dump, ipv4_checksum, pack_field,
+    serialize_header, serialize_header_build_reference, PcapOutput,
+};
 pub(crate) use routing::upper_pdu_preamble;
 
 #[cfg(test)]

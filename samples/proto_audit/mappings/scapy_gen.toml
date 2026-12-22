@@ -59,10 +59,12 @@
 
 [name_overrides]
 # Field name → class override (takes priority over type+size mapping)
-src = "SourceIPField"
-dst = "DestIPField"
-src_addr = "SourceIPField"
-dst_addr = "DestIPField"
+#
+# src/dst/src_addr/dst_addr deliberately NOT mapped to SourceIPField/
+# DestIPField (Phase 3): SourceIPField's default is route-derived — bytes
+# built from it are environment-dependent — and DestIPField forced
+# "127.0.0.1". Both fall through to Ipv4Addr:32 → IPField with the
+# deterministic serializer-aligned defaults (10.0.0.1 / 10.0.0.2).
 src_mac = "SourceMACField"
 dst_mac = "DestMACField"
 chksum = "XShortField"

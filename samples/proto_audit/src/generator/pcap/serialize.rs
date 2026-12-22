@@ -206,6 +206,86 @@ pub fn serialize_header(proto: &ProtocolDef, overrides: &BTreeMap<String, u64>) 
     buf
 }
 
+/// The scapy build reference (scapy-generation-plan.md §Phase 3, build
+/// direction): `serialize_header` packed from the def defaults, then the
+/// same header-length rule the generated class's `post_build` applies —
+/// `packet_parser::KNOWN_HEADER_LENGTH_FIELDS` semantics: a length field
+/// in N-byte units stores (header - skipped-octets)/N, a plain one stores
+/// the whole layer length. Both packers (Rust here, scapy there) apply
+/// the identical rule, so the byte-exact comparison checks the packers,
+/// not the rule. Returns (bytes, Some((field_name, rule_value))) — the
+/// patched length field is reported so callers can name it.
+pub fn serialize_header_build_reference(
+    proto: &ProtocolDef,
+) -> (Vec<u8>, Option<(&str, u64)>) {
+    let mut buf = serialize_header(proto, &BTreeMap::new());
+    let patched = apply_header_length_rule(&mut buf, proto);
+    (buf, patched.map(|(name, v)| (name, v)))
+}
+
+/// The header-length rule shared with the scapy generator's post_build
+/// (generator/scapy.rs) and the native parser
+/// (packet_parser::KNOWN_HEADER_LENGTH_FIELDS): find the length field,
+/// recompute it from the built header, patch it in place.
+fn apply_header_length_rule<'a>(
+    buf: &mut [u8],
+    proto: &'a ProtocolDef,
+) -> Option<(&'a str, u64)> {
+    let len_field = proto
+        .fields
+        .iter()
+        .filter(|f| f.offset_bits + f.size_bits <= proto.min_header_bits)
+        .find_map(|f| {
+            if f.is_length {
+                Some((f, f.length_multiplier.unwrap_or(1), 0u32))
+            } else {
+                match f.name.as_str() {
+                    "ihl" | "doff" | "dataofs" | "data_offset" => Some((f, 4, 0)),
+                    "hdr_ext_len" => Some((f, 8, 8)),
+                    _ => None,
+                }
+            }
+        })?;
+    let (f, mult, add) = len_field;
+    // Same byte-alignment gate as the generator: a length field spanning
+    // byte boundaries cannot be patched in place
+    let byte_ok = (f.offset_bits % 8 == 0 && f.size_bits % 8 == 0 && f.size_bits >= 8)
+        || (f.size_bits <= 8 && f.offset_bits % 8 + f.size_bits <= 8);
+    if !byte_ok {
+        return None;
+    }
+    let header_len = buf.len() as u64;
+    let v: u64 = if mult > 1 {
+        header_len.saturating_sub(add as u64) / mult as u64
+    } else {
+        // the generated post_build adds the (empty) payload; the build
+        // reference has no payload
+        header_len
+    };
+    let byte = (f.offset_bits / 8) as usize;
+    if f.offset_bits % 8 == 0 && f.size_bits % 8 == 0 && f.size_bits >= 8 {
+        let n = (f.size_bits / 8) as usize;
+        // v.to_bytes(n, bo) — the low n bytes of the wide encoding
+        let bytes = if f.endian == crate::ir::Endian::Little {
+            v.to_le_bytes()
+        } else {
+            v.to_be_bytes()
+        };
+        let src = if f.endian == crate::ir::Endian::Little {
+            &bytes[..n]
+        } else {
+            &bytes[8 - n..]
+        };
+        buf[byte..byte + n].copy_from_slice(src);
+    } else {
+        // sub-byte field within one byte: masked patch
+        let shift = 8 - (f.offset_bits % 8) - f.size_bits;
+        let mask: u8 = ((1u32 << f.size_bits) - 1) as u8;
+        buf[byte] = (buf[byte] & !((mask) << shift)) | (((v as u8) & mask) << shift);
+    }
+    Some((f.name.as_str(), v))
+}
+
 /// Choose a value for a field: override > default_value > type-based default > 0.
 pub(super) fn select_field_value(field: &FieldDef, overrides: &BTreeMap<String, u64>) -> u64 {
     // Check overrides (match by field name or any source name)
@@ -228,6 +308,15 @@ pub(super) fn select_field_value(field: &FieldDef, overrides: &BTreeMap<String, 
     // Type-based defaults
     match field.field_type {
         FieldType::Ipv4Addr => {
+            // Honor a dotted-quad default (ICMPv4 gw "0.0.0.0"): the
+            // generated scapy class emits it verbatim, so both packers
+            // must derive the same bytes from the same string
+            // (scapy-generation-plan.md Phase 3 build parity)
+            if let Some(ref dv) = field.default_value {
+                if let Some(v) = parse_ipv4_addr(dv) {
+                    return u64::from(v);
+                }
+            }
             let name_lower = field.name.to_lowercase();
             if name_lower.contains("src") || name_lower.contains("source") {
                 // 10.0.0.1
@@ -242,6 +331,12 @@ pub(super) fn select_field_value(field: &FieldDef, overrides: &BTreeMap<String, 
             0
         }
         FieldType::MacAddr => {
+            // Honor a colon-separated default, same rule as Ipv4Addr
+            if let Some(ref dv) = field.default_value {
+                if let Some(v) = parse_mac_addr(dv) {
+                    return v;
+                }
+            }
             let name_lower = field.name.to_lowercase();
             if name_lower.contains("src") || name_lower.contains("source") {
                 // 02:00:00:00:00:01
@@ -262,6 +357,37 @@ pub(super) fn select_field_value(field: &FieldDef, overrides: &BTreeMap<String, 
         FieldType::Flags | FieldType::Pad => 0,
         _ => 0,
     }
+}
+
+/// Parse a dotted-quad IPv4 address default ("0.0.0.0", "10.0.0.1") →
+/// its big-endian u32. Phase 3 build parity: the generated scapy class
+/// emits the string verbatim; both packers must agree on its bytes.
+fn parse_ipv4_addr(s: &str) -> Option<u32> {
+    let s = s.trim().trim_matches('"');
+    let parts: Vec<&str> = s.split('.').collect();
+    if parts.len() != 4 {
+        return None;
+    }
+    let mut bytes = [0u8; 4];
+    for (i, p) in parts.iter().enumerate() {
+        bytes[i] = p.parse::<u8>().ok()?;
+    }
+    Some(u32::from_be_bytes(bytes))
+}
+
+/// Parse a colon-separated MAC address default ("02:00:00:00:00:01") →
+/// its 48-bit big-endian value. Same rule as parse_ipv4_addr.
+fn parse_mac_addr(s: &str) -> Option<u64> {
+    let s = s.trim().trim_matches('"');
+    let parts: Vec<&str> = s.split(':').collect();
+    if parts.len() != 6 {
+        return None;
+    }
+    let mut v: u64 = 0;
+    for p in &parts {
+        v = (v << 8) | u64::from(u8::from_str_radix(p, 16).ok()?);
+    }
+    Some(v)
 }
 
 /// Parse an integer from a string (supports decimal, 0x hex, 0b binary).
@@ -306,9 +432,20 @@ pub fn pack_field(buf: &mut [u8], field: &FieldDef, value: u64) {
         let start_byte = offset / 8;
         let num_bytes = size / 8;
         if num_bytes <= 8 {
-            let be_bytes = value.to_be_bytes();
-            let src_start = 8 - num_bytes;
-            buf[start_byte..start_byte + num_bytes].copy_from_slice(&be_bytes[src_start..]);
+            // Endian::Little: the semantic value is little-endian on the
+            // wire (SocketCAN can_id — the scapy class emits
+            // LEIntField). Na/Big keep network order: preserve-mode
+            // re-packs raw wire bits through a Na FieldDef, so it is
+            // unaffected either way.
+            let le = field.endian == crate::ir::Endian::Little;
+            let enc = if le {
+                value.to_le_bytes()
+            } else {
+                value.to_be_bytes()
+            };
+            let src_start = if le { 0 } else { 8 - num_bytes };
+            buf[start_byte..start_byte + num_bytes]
+                .copy_from_slice(&enc[src_start..src_start + num_bytes]);
         } else {
             // Large field (>64 bits): zero-fill, write low 8 bytes at the end
             let end = start_byte + num_bytes;

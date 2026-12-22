@@ -5,8 +5,8 @@
 [wireshark-upstream-plan.md](wireshark-upstream-plan.md) (the sibling plan for
 tshark/Wireshark), [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md) (the
 byte-exact acceptance model this plan reuses)
-**Status:** Phase 0 complete — Phase 1 complete — Phase 2 complete
-**Last updated:** 2026-12-21 (Phase 1 measured: 418/567 = 73.7% overall, **418/419 = 99.8% of curated protocols with extractable IR** — 148 have no IR (not testable), Diameter is the one remaining failure, an IR def conflict (a 16-bit parent field overlapping its repeat group); buckets A 0 / B 0 / D 1 / G 0 / python 0)
+**Status:** Phase 0 complete — Phase 1 complete — Phase 2 complete — Phase 3 complete
+**Last updated:** 2026-12-21 (Phase 3 measured: **410/567 byte-exact** build parity via `cross-gen --target scapy-build` / the `proto-audit-scapy-build` gate — 0 first-diff, 5 length-mismatch (LLTD, NVMe_TCP_Data/R2T, S7COMM, WPA_EAPOL_Key), 148 no-IR, 4 no-fixed-IR; Phase 1 class-level 418/567 = 73.7% overall, **418/419 = 99.8% of curated protocols with extractable IR**; Phase 2 stack: 115/567 chained, 0 raw; serializer-alignment side effects: pcap Gold 333 → 482, validate-all 460/460 in-tree, discovery memoization: validate ~90 s → ~8 s per protocol)
 
 The question this plan answers: *we already generate Scapy packet classes
 from IR for some protocols (`generate --target scapy`, the OMI trading
@@ -241,29 +241,48 @@ natives-that-crash-on-skeleton-bytes as "raw" (scapy's
 `guess_payload_class` directly: LLTD/PPTP/DHCPv6/NVGRE are correctly
 native_shadowed).
 
-### Phase 3 — Packet-level verification: the byte-exact gate (2–3 weeks) ⬜
+### Phase 3 — Packet-level verification: the byte-exact gate (2–3 weeks) ✅
 
 The Scapy analogue of the pcap round-trip plan — this is what makes
 "generator" mean *correct*, not just *importable*.
 
-1. **Build direction**: IR field values (the same defaults the pcap
-   serializer uses) → generated class → `bytes(pkt)` must equal the
-   template/serialized record **byte-exact**.
-2. **Dissect direction**: template pcap record → scapy
-   `Packet(bytes)` through the generated class (and payload chains)
-   → field values must agree with P1 (tshark) / P2 (native parser),
-   reusing the roundtrip comparator with covered-split tolerance.
-3. Driver: extend `roundtrip` (or a sibling `scapy-roundtrip` stage)
-   with a scapy parser adapter; a nix gate with a byte-exact share
-   gate + count ratchet + no-regressions, exactly like
+1. **Build direction** (landed): `cross-gen --target scapy-build` —
+   `helpers/scapy_dump.py --build-test` instantiates the generated leaf
+   class from defaults and returns `bytes(pkt)`; the Rust side packs the
+   same IR through a mirrored build reference
+   (`serialize_header_build_reference`, including the ihl/doff/hdr_ext_len
+   length rules the generated `post_build` applies) and requires
+   **byte-exact** equality, naming the first differing IR field on
+   mismatch. **Landed: 410/567 byte-exact** (0 first-diff,
+   5 length-mismatch = honest IR-quality signals: LLTD, NVMe_TCP_Data,
+   NVMe_TCP_R2T, S7COMM, WPA_EAPOL_Key; 148 no-IR, 4 no-fixed-IR).
+2. **Dissect direction** (reporting, not gated): template pcap record →
+   `Packet(bytes)` — covered structurally by the Phase 2 stack test
+   (chained dissect through `bind_layers` bindings); a dedicated
+   field-value dissect ratchet vs P1/P2 remains future work.
+3. Driver: landed as the `scapy-build` cross-gen target + the
+   **`proto-audit-scapy-build`** nix gate (min-pass ratchet 410 +
+   no-regressions vs `scapy_build_cache.json`), exactly like
    `proto-audit-pcap-roundtrip`.
-4. Reuse: `scapy_dump.py` gains a `--build/--dissect` mode (it
-   already loads classes); the harness stays Python-thin, Rust-side
-   comparison.
+4. Reuse: `scapy_dump.py` gained `--build-test`; the harness stays
+   Python-thin, Rust-side comparison.
 
-**Acceptance:** a first ratchet on build-exact share; dissect
-agreement reported alongside the P1/P2 columns; every subsequent
-fix moves the number, regressions block.
+Generator/serializer alignment fixes this forced (defaults mirrored
+exactly): address fields default to dotted-quad/colon strings
+(10.0.0.1/2, fd00::1/2, 02:00:00:00:00:01/2), `pack_field` honors
+little-endian (CAN), `StrLenField` trailing values from IR defaults,
+end-mark sentinels (`_SentinelListField`), count-derived
+`PacketListField` instantiation, and a `_tailpad` BitField for IRs
+ending at unaligned bit offsets (IEEE 802.11). Side effect: the shared
+serializer fixes also upgraded the pcap round-trip Gold tier
+(333 → 482 Gold, none lost) and `proto-audit-validate-all`
+now measures **460/460 pass** in-tree. Discovery quadratic-scan
+memoization (`discovery::all_protocols`) cut single-protocol `validate`
+from ~90 s to ~8 s and the nix validate-all derivation from hours
+to ~17 min.
+
+**Acceptance:** ✅ `proto-audit-scapy-build` gate (410 ratchet, 0
+first-diff); regressions block via the cache.
 
 ### Phase 4 — Packaging + upstream (ongoing) ⬜
 
@@ -293,7 +312,7 @@ libpcap/etherparse/trading-patch workflow).
 | M1 (Phase 0) | ✅ Bucket table for all 390 failures; ratchet gate in CI (`proto-audit-scapy-crossgen`) |
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
 | M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) |
-| M4 (Phase 3) | First byte-exact build/dissect ratchet; share reported |
+| M4 (Phase 3) | ✅ First byte-exact build ratchet (410/567; `proto-audit-scapy-build` gate); 0 first-diff |
 | M5 (Phase 4) | Importable `scapy/proto_audit/` package + first upstream PR |
 
 ## 6. Non-goals
@@ -323,4 +342,9 @@ libpcap/etherparse/trading-patch workflow).
    parent imports), trailing-body `StrLenField`, name-fallback
    `post_build` — plus the `scapy-stack` acceptance target and gate
    (`scapy_stack_baseline`, 115/567 chained, 0 raw).
-6. ⬜ Phase 3: byte-exact build/dissect gate for the scapy-gap set.
+6. ✅ Phase 3: byte-exact build gate for the generated classes
+   (`scapy-build` target, `scapy_build_baseline` 410,
+   `proto-audit-scapy-build` nix gate, 0 first-diff; generator defaults
+   mirrored with the pcap serializer — address strings, LE fields,
+   end-mark sentinels, tailpad; discovery memoization as a bonus).
+7. ⬜ Phase 4: importable `scapy/proto_audit/` package + upstream PRs.
