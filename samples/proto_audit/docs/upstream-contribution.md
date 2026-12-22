@@ -112,12 +112,12 @@ scapy's contribution format from the public specification:
 5. Submit: fork secdev/scapy, copy module + test, run the in-tree test
    runner and flake8, open the PR.
 
-**Status:** the first kit — [eCPRI](../upstream/scapy/ecpri/)
-(spec at <https://www.ecpri.org/>, no scapy layer, high 5G fronthaul
-demand) — is complete and verified (15/15 UTscapy tests, tshark 4.6
-cross-dissection agreement). **Submitted:
-[secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365)**
-(commit carries their `AI-Assisted` disclosure tag per CONTRIBUTING.md).
+**Status:** two kits submitted — [eCPRI](../upstream/scapy/ecpri/)
+([#5365](https://github.com/secdev/scapy/pull/5365)) and
+[sFlow](../upstream/scapy/sflow/)
+([#5366](https://github.com/secdev/scapy/pull/5366)); the sFlow PR also
+fixes scapy's netflow claiming the IANA sFlow port 6343. Both commits
+carry their `AI-Assisted` disclosure tag per their CONTRIBUTING.md.
 
 ## Upstream Target: Kaitai Struct Formats
 

@@ -329,7 +329,7 @@ see `docs/upstream-contribution.md`.
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
 | M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) |
 | M4 (Phase 3) | ✅ First byte-exact build ratchet (410/567; `proto-audit-scapy-build` gate); 0 first-diff |
-| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (217 layers, drift + smoke gate); first upstream PR submitted ([secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365)) |
+| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (217 layers, drift + smoke gate); upstream PRs submitted — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366) |
 
 ## 6. Non-goals
 
@@ -365,6 +365,8 @@ see `docs/upstream-contribution.md`.
    end-mark sentinels, tailpad; discovery memoization as a bonus).
 7. ⬜→◐ Phase 4: importable `scapy/proto_audit/` package + upstream PRs
    — 4.1/4.2/4.4 done (`gen-scapy-pkg`, `proto-audit-scapy-pkg` drift +
-   smoke gate, docs); 4.3 first kit (eCPRI) verified and submitted —
-   [secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365);
+   smoke gate, docs); 4.3 kits verified and submitted — eCPRI
+   ([secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365)),
+   sFlow ([secdev/scapy#5366](https://github.com/secdev/scapy/pull/5366),
+   which also frees the IANA sFlow port 6343 from scapy's netflow bind);
    subsequent families follow `docs/upstream-contribution.md`.
