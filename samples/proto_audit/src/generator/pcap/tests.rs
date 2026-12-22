@@ -2403,3 +2403,46 @@ fn test_wireshark_c_dsa_edsa_layers_match_name_table() {
         "packet-dsa_edsa.c does not reference the EDSA ethertype 0xDADA"
     );
 }
+
+/// wireshark-c/packet-srp.c (wireshark-upstream-plan Phase 2,
+/// packet 3) is the C port of lua/scsi_srp.lua. The nix gate
+/// (`nix build .#proto-audit-srp-plugin`) asserts full PDML equality
+/// against the Lua at build time; this static check catches
+/// layer-registration drift cheaply in cargo test: all ten SRP IU
+/// protocols share the single `scsi.srp` layer (exported_pdu name),
+/// which must be registered by that exact name.
+#[test]
+fn test_wireshark_c_srp_layer_matches_name_table() {
+    let csrc = std::fs::read_to_string("wireshark-c/packet-srp.c")
+        .expect("wireshark-c/packet-srp.c (run from the crate root)");
+
+    let srp_protos: Vec<&str> = crate::name_mapping::protocol_table()
+        .iter()
+        .filter(|pn| pn.tshark == Some("scsi.srp"))
+        .map(|pn| pn.canonical)
+        .collect();
+    assert_eq!(
+        srp_protos.len(),
+        10,
+        "expected the ten SRP IU protocols in the name table to share the scsi.srp layer, got {:?}",
+        srp_protos
+    );
+    // The filter/abbrev registration (proto_register_protocol 3rd arg)
+    assert!(
+        csrc.contains("\"scsi.srp\""),
+        "packet-srp.c does not register the scsi.srp filter name"
+    );
+    // Reachable by name: register_dissector — exported_pdu's
+    // DISSECTOR_NAME tag and decode-as
+    assert!(
+        csrc.contains("register_dissector(\"scsi.srp\""),
+        "packet-srp.c does not register_dissector(scsi.srp)"
+    );
+    // The IU fields live under the srp.* prefix (stock Wireshark's
+    // srp.header/seqno/crc belong to the H.324 SRP dissector and must
+    // not be duplicated)
+    assert!(
+        csrc.contains("\"srp.opcode\""),
+        "packet-srp.c does not declare the srp.opcode field"
+    );
+}
