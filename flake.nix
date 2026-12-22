@@ -955,6 +955,56 @@
           ls -la $out/
         '';
 
+        # Phase 4 package gate (scapy-generation-plan.md): regenerate the
+        # importable scapy/proto_audit package from current IR and prove it
+        # works end to end — every module imports, every class instantiates
+        # and builds bytes. Fails on (a) drift vs the committed tree (the
+        # committed modules are the source for upstream PRs — regenerate
+        # with `nix run .#proto-audit -- gen-scapy-pkg` and commit) or
+        # (b) any smoke failure.
+        proto-audit-scapy-pkg = pkgs.runCommand "proto-audit-scapy-pkg" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+          ];
+          pkgSrc = ./samples/proto_audit/scapy/proto_audit;
+        } ''
+          mkdir -p $out
+
+          # Fresh generation from current IR
+          proto-audit gen-scapy-pkg --outdir $out/pkg/proto_audit 2>$out/generate.log
+          echo "generated $(ls $out/pkg/proto_audit | wc -l) files (modules + __init__.py)" >&2
+
+          # Drift gate: the committed tree must match a fresh generation
+          if ! diff -ru "$pkgSrc" "$out/pkg/proto_audit" > $out/drift.txt; then
+            echo "scapy/proto_audit drift vs committed tree (first 40 lines):" >&2
+            head -n 40 $out/drift.txt >&2
+            echo "regenerate: nix run .#proto-audit -- gen-scapy-pkg && git add samples/proto_audit/scapy" >&2
+            exit 1
+          fi
+
+          # Smoke test: import the whole tree, instantiate + build every class
+          python3 - "$out/pkg" <<'EOF'
+          import sys
+          sys.path.insert(0, sys.argv[1])
+          import proto_audit
+          ok = fail = 0
+          for cls_name in proto_audit.__all__:
+              cls = getattr(proto_audit, cls_name)
+              try:
+                  pkt = cls()
+                  bytes(pkt)
+                  ok += 1
+              except Exception as e:
+                  print(f"FAIL {cls_name}: {e!r}")
+                  fail += 1
+          print(f"proto_audit package smoke: {ok} classes import+instantiate+build, {fail} fail")
+          sys.exit(1 if fail else 0)
+          EOF
+
+          echo "scapy package gate passed; importable package in $out/pkg"
+        '';
+
         # Wireshark Lua plugin pack (wireshark-upstream-plan Phase 1 —
         # docs/wireshark-upstream-plan.md): the 15 dissectors (39 protocols,
         # 16 families) that stock Wireshark 4.6 has no dissector for,
@@ -1100,7 +1150,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-wireshark-plugin proto-audit-falcon-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

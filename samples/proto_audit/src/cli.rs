@@ -608,6 +608,25 @@ pub(crate) enum Commands {
         paths: SourcePaths,
     },
 
+    /// Generate the importable scapy/proto_audit package (Phase 4 of
+    /// scapy-generation-plan.md): one module per scapy-gap-set protocol plus
+    /// an __init__.py class registry, from in-tree IR. The committed tree is
+    /// the source for upstream PRs; the proto-audit-scapy-pkg nix gate fails
+    /// when it drifts from a fresh generation.
+    #[command(name = "gen-scapy-pkg")]
+    GenScapyPkg {
+        /// Output directory for the package (default: samples/proto_audit/scapy/proto_audit)
+        #[arg(long)]
+        outdir: Option<PathBuf>,
+
+        /// Print what would be written without touching the tree
+        #[arg(long)]
+        dry_run: bool,
+
+        #[command(flatten)]
+        paths: SourcePaths,
+    },
+
     /// Full pipeline: PCAP → IR → code → IR → PCAP → compare (PCAP-level verification)
     #[command(name = "pipeline")]
     Pipeline {
