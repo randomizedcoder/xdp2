@@ -13,6 +13,7 @@ compares to find layout disagreements, coverage gaps, and type differences.
 - **Trading protocol coverage** (ITCH v5, PITCH v2, SBE MDP3, EOBI, SoupBinTCP) sourced from Open Markets Initiative c-structs + Wireshark Lua dissectors
 - **Storage protocol coverage** (iSCSI, NVMe/TCP, NVMe/RDMA, FCP, SRP, FC ELS/CT/NS, SSP, ATA FIS, SAS)
 - **333 Gold-validated** protocols (round-trip IR → PCAP → tshark → IR with split-aware comparison)
+- **Importable Scapy package**: 217 generated layers for protocols scapy lacks, byte-exact-verified against the serializer (scapy-generation-plan.md)
 - **378 PCAP templates** with valid protocol content for round-trip validation
 - **529 Rust ProtocolOps** in xdp2-rs — 100% coverage of all Gold/Silver/Bronze tiers
 - Field-level comparison by wire bit offset — not name — catches real layout disagreements
@@ -133,7 +134,8 @@ both tshark and Scapy, comparing parsed field values at the value level.
 | `quality` | Validation quality analysis |
 | `generate-libpcap-patches` | Generate libpcap overlay patches from corpus PDML data |
 | `generate-etherparse-patches` | Generate etherparse Rust overlay patches from corpus PDML data |
-| `gen-patches --target T --source S` | Generate overlay patches from IR (targets: `libpcap`, `etherparse`; source: `omi`) |
+| `gen-patches --target T --source S` | Generate overlay patches from IR (targets: `libpcap`, `etherparse`, `scapy`, `kaitai`; source: `omi`) |
+| `gen-scapy-pkg` | Regenerate the importable `scapy/proto_audit/` package (217 gap-set modules + `__init__.py` registry) |
 
 All commands accept `--json` for machine-readable output.
 Filtering: `--protos P1,P2` and `--sources S1,S2` narrow scope on audit/matrix/findings.
@@ -219,7 +221,7 @@ See [Nix Packaging](docs/nix-packaging.md) for flake outputs and source pinning.
 | [Mapping Pipeline](docs/mapping-pipeline.md) | Bidirectional extraction/generation pipeline, per-source fidelity |
 | [Inconsistency Analysis](docs/inconsistency-analysis.md) | Root causes of cross-source disagreements, worked examples |
 | [IR as Standard](docs/ir-as-standard.md) | Positioning the IR as a universal protocol header format |
-| [Upstream Contribution](docs/upstream-contribution.md) | Trading protocol contribution guide (Scapy, Kaitai, Wireshark targets) |
+| [Upstream Contribution](docs/upstream-contribution.md) | Shipping to upstreams: overlay patches (libpcap/etherparse), scapy gap-set kits (`upstream/scapy/`), Wireshark dissectors |
 
 ## Project Layout
 
@@ -241,6 +243,7 @@ samples/proto_audit/
     scapy_dump.py          Python helper for Scapy introspection + PCAP dissection
     gen_pcap_templates.py  Generate 62 PCAP templates with valid protocol content
   mappings/                9 TOML files (7 extraction + 2 generation)
+  scapy/proto_audit/       217 importable Scapy modules + __init__.py class registry (gen-scapy-pkg; scapy-generation-plan Phase 4)
   patches/
     gen_fine_grained.py    Generator script for overlay struct patches
     etherparse/            332 per-protocol Rust overlay patches (incl. 27 trading_*.patch)

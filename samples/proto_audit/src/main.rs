@@ -141,9 +141,17 @@ fn main() -> Result<()> {
         Commands::CrossGen {
             proto,
             target,
+            tier,
+            report,
+            min_pass,
+            update_cache,
+            no_regressions,
             paths,
             json,
-        } => cmd_crossgen(&proto, &target, json, &paths),
+        } => cmd_crossgen(
+            &proto, &target, &tier, report.as_deref(), min_pass,
+            update_cache, no_regressions, json, &paths,
+        ),
         Commands::GenPatches {
             target,
             source,
@@ -152,6 +160,11 @@ fn main() -> Result<()> {
             dry_run,
             paths,
         } => cmd_gen_patches(&target, &source, protos.as_deref(), out, dry_run, &paths),
+        Commands::GenScapyPkg {
+            outdir,
+            dry_run,
+            paths,
+        } => cmd_gen_scapy_pkg(outdir, dry_run, &paths),
         Commands::Pipeline {
             proto,
             target,

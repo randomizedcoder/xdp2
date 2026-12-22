@@ -128,3 +128,37 @@ For each target, the command:
 
 9 cross-generator unit tests in `src/crossgen_tests.rs` verify etherparse
 and C round-trips for core protocols (IPv4, UDP, Ethernet, TCP, ARP).
+
+## The `scapy/proto_audit/` Package (Phase 4)
+
+The Scapy target extends beyond per-protocol generation to an
+**importable package** — one module per protocol of the scapy-gap set
+(curated protocols with no native scapy layer), plus an `__init__.py`
+exporting the class registry:
+
+```bash
+nix run .#proto-audit -- gen-scapy-pkg            # regenerate + commit
+nix build .#proto-audit-scapy-pkg                  # drift + import gate
+```
+
+- **Generation**: `gen-scapy-pkg` builds rich IR for every gap protocol
+  (339 today; 217 have extractable IR) and writes
+  `samples/proto_audit/scapy/proto_audit/<module>.py` per protocol —
+  the same modules `generate --target scapy` produces (payload chains
+  via `bind_layers`, `post_build` length fixups, end-mark sentinels),
+  each independently importable.
+- **Registry**: `__init__.py` is generated alongside — one
+  `from .module import Class` line and one `__all__` entry per module.
+- **Gate**: `proto-audit-scapy-pkg` regenerates from current IR,
+  **fails on drift** vs the committed tree (the modules are the source
+  for upstream PRs), and smoke-tests the fresh package: every module
+  imports, every class instantiates and builds bytes (217/217 today).
+- **Verification chain**: class-level layout parity (`crossgen --target
+  scapy`, 418/567), payload chaining (`scapy-stack`, 115), and
+  byte-exact build parity (`scapy-build`, 410) all exercise the same
+  generator the package is built from — see
+  [scapy-generation-plan.md](scapy-generation-plan.md).
+
+The overlay-patch delivery pattern for the trading protocols
+(`gen-patches --target scapy`) remains unchanged; the package covers the
+full gap set from in-tree IR.

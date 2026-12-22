@@ -28,7 +28,9 @@ pub fn route_key(name: &str) -> String {
 pub use kaitai::{generate_kaitai_ksy, generate_kaitai_patch};
 pub use omi::{generate_omi_struct, generate_omi_patch};
 pub use pcap::{generate_pcap, generate_pcap_with_discovery, is_root, load_pcap_template, stack_route_for, template_filename_candidates, PcapOutput};
-pub use scapy::{generate_scapy, generate_scapy_patch};
+pub use scapy::{generate_scapy, generate_scapy_patch, generate_scapy_pkg_init, stack_route_binding, stack_route_chain};
+// scapy-generation-plan.md Phase 0.3: triage class-F evidence (renames)
+pub(crate) use scapy::{scapy_field_renames, scapy_sanitized_name};
 pub use suricata::{generate_suricata_struct, generate_suricata_patch};
 pub use wireshark::{generate_wireshark_lua, generate_wireshark_lua_single};
 pub use xdp2_rs::{generate_xdp2_rs, generate_xdp2_rs_bundle};

@@ -116,6 +116,23 @@
         # ByteExact ratchet floor for the round-trip gate (roundtrip_baseline)
         roundtripBaselineMin =
           lib.toInt (lib.fileContents ./samples/proto_audit/roundtrip_baseline);
+        # Scapy cross-gen pass-count ratchet floor (scapy-generation-plan
+        # Phase 0.5). Update upward as generator fixes land.
+        scapyCrossgenBaselineMin =
+          lib.toInt (lib.fileContents ./samples/proto_audit/scapy_crossgen_baseline);
+        # Scapy stack-chaining ratchet floor (scapy-generation-plan
+        # Phase 2): minimum protocols whose synthesized native-parent stack
+        # (Ether→IP→UDP→proto…) builds AND dissects back through the
+        # generated class. Update upward as routes/classes land.
+        scapyStackBaselineMin =
+          lib.toInt (lib.fileContents ./samples/proto_audit/scapy_stack_baseline);
+        # Scapy build ratchet floor (scapy-generation-plan Phase 3):
+        # minimum protocols whose generated class builds byte-exact the
+        # same bytes the pcap serializer packs from the same IR defaults
+        # (serialize_header + the shared header-length rule). Update
+        # upward as generator/packer fixes land.
+        scapyBuildBaselineMin =
+          lib.toInt (lib.fileContents ./samples/proto_audit/scapy_build_baseline);
         pcapCoverageMaxMissing = lib.toInt (lib.fileContents ./samples/proto_audit/pcap_coverage_baseline);
         proto-audit-bin = import ./nix/proto-audit.nix {
           inherit pkgs protoAuditSources;
@@ -144,6 +161,8 @@
             export PROTO_AUDIT_PCAP="''${PROTO_AUDIT_PCAP:-${test-pcap}/combo.pcap}"
             export PROTO_AUDIT_VALIDATION_CACHE="''${PROTO_AUDIT_VALIDATION_CACHE:-${./samples/proto_audit/validation_cache.json}}"
             export PROTO_AUDIT_ROUNDTRIP_CACHE="''${PROTO_AUDIT_ROUNDTRIP_CACHE:-${./samples/proto_audit/roundtrip_cache.json}}"
+            export PROTO_AUDIT_SCAPY_CROSSGEN_CACHE="''${PROTO_AUDIT_SCAPY_CROSSGEN_CACHE:-${./samples/proto_audit/scapy_crossgen_cache.json}}"
+            export PROTO_AUDIT_SCAPY_BUILD_CACHE="''${PROTO_AUDIT_SCAPY_BUILD_CACHE:-${./samples/proto_audit/scapy_build_cache.json}}"
             export PROTO_AUDIT_ETHERPARSE_SRC="''${PROTO_AUDIT_ETHERPARSE_SRC:-${protoAuditSources.etherparseSrc}}"
             export PROTO_AUDIT_LIBPCAP_SRC="''${PROTO_AUDIT_LIBPCAP_SRC:-${protoAuditSources.libpcapSrc}}"
             export PROTO_AUDIT_TSHARK_REGISTRY="''${PROTO_AUDIT_TSHARK_REGISTRY:-${protoAuditSources.tsharkRegistry}/tshark_registry.json}"
@@ -821,6 +840,171 @@
           ls -la $out/
         '';
 
+        # Scapy cross-gen gate (scapy-generation-plan.md Phase 0.5): run
+        # `cross-gen --proto all --target scapy` in a store sandbox and fail
+        # on (a) a passing count below the checked-in scapy_crossgen_baseline
+        # ratchet, or (b) any per-protocol regression vs the checked-in
+        # scapy_crossgen_cache.json (--no-regressions). Improvements print in
+        # the build log — land them by committing the refreshed cache +
+        # baseline (cross-gen --proto all --target scapy --update-cache
+        # locally). The triage report lands in $out for inspection.
+        proto-audit-scapy-crossgen = pkgs.runCommand "proto-audit-scapy-crossgen" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+            protoAuditSources.tshark
+          ];
+        } ''
+          mkdir -p $out
+
+          # The env vars (helper, python, registries, and the baseline
+          # scapy_crossgen_cache.json itself) come pre-set from the
+          # proto-audit wrapper.
+          set +e
+          proto-audit cross-gen --proto all --target scapy --tier curated \
+            --min-pass ${toString scapyCrossgenBaselineMin} \
+            --no-regressions \
+            --report $out/scapy-crossgen.txt \
+            --json > $out/scapy-crossgen.json 2>$out/scapy-crossgen.log
+          status=$?
+          set -e
+          cat $out/scapy-crossgen.log >&2
+          sed -n '1,10p' $out/scapy-crossgen.txt >&2 || true
+
+          if [ $status -ne 0 ]; then
+            echo "scapy cross-gen regression gate FAILED (see the log above)" >&2
+            exit $status
+          fi
+
+          echo "Scapy cross-gen gate passed; report in $out"
+          ls -la $out/
+        '';
+
+        # Phase 2 acceptance gate (scapy-generation-plan.md §Phase 2): for
+        # every curated protocol with a native-parent stack route, build the
+        # synthesized stack through the generated class and dissect it back
+        # — the leaf must re-appear with its fields (chained). Outcome
+        # buckets: chained / native_shadowed (scapy's own bindings claim the
+        # dispatch value first — §3.1 namespace policy) / raw (broken
+        # chaining) / no-route/no-IR/0-byte. The ratchet counts chained.
+        proto-audit-scapy-stack = pkgs.runCommand "proto-audit-scapy-stack" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+            protoAuditSources.tshark
+          ];
+        } ''
+          mkdir -p $out
+
+          set +e
+          proto-audit cross-gen --proto all --target scapy-stack --tier curated \
+            --min-pass ${toString scapyStackBaselineMin} \
+            --report $out/scapy-stack.txt \
+            --json > $out/scapy-stack.json 2>$out/scapy-stack.log
+          status=$?
+          set -e
+          cat $out/scapy-stack.log >&2
+          tail -n 4 $out/scapy-stack.txt >&2 || true
+
+          if [ $status -ne 0 ]; then
+            echo "scapy stack-chaining gate FAILED (see the log above)" >&2
+            exit $status
+          fi
+
+          echo "Scapy stack gate passed; report in $out"
+          ls -la $out/
+        '';
+
+        # Phase 3 byte-exact build gate (scapy-generation-plan.md): every
+        # curated protocol's generated class builds bytes(leaf_cls()) from
+        # its defaults, and the pcap serializer packs the same IR defaults
+        # (serialize_header + the shared header-length rule both sides
+        # apply). Byte-exact = the two independent packers agree on every
+        # bit. Fails on (a) a byte-exact count below the checked-in
+        # scapy_build_baseline ratchet, or (b) any per-protocol regression
+        # vs the checked-in scapy_build_cache.json (--no-regressions).
+        # Improvements print in the build log — land them by committing the
+        # refreshed cache + baseline (cross-gen --proto all --target
+        # scapy-build --update-cache locally).
+        proto-audit-scapy-build = pkgs.runCommand "proto-audit-scapy-build" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+            protoAuditSources.tshark
+          ];
+        } ''
+          mkdir -p $out
+
+          set +e
+          proto-audit cross-gen --proto all --target scapy-build --tier curated \
+            --min-pass ${toString scapyBuildBaselineMin} \
+            --no-regressions \
+            --report $out/scapy-build.txt \
+            --json > $out/scapy-build.json 2>$out/scapy-build.log
+          status=$?
+          set -e
+          cat $out/scapy-build.log >&2
+          tail -n 2 $out/scapy-build.txt >&2 || true
+
+          if [ $status -ne 0 ]; then
+            echo "scapy byte-exact build gate FAILED (see the log above)" >&2
+            exit $status
+          fi
+
+          echo "Scapy build gate passed; report in $out"
+          ls -la $out/
+        '';
+
+        # Phase 4 package gate (scapy-generation-plan.md): regenerate the
+        # importable scapy/proto_audit package from current IR and prove it
+        # works end to end — every module imports, every class instantiates
+        # and builds bytes. Fails on (a) drift vs the committed tree (the
+        # committed modules are the source for upstream PRs — regenerate
+        # with `nix run .#proto-audit -- gen-scapy-pkg` and commit) or
+        # (b) any smoke failure.
+        proto-audit-scapy-pkg = pkgs.runCommand "proto-audit-scapy-pkg" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+          ];
+          pkgSrc = ./samples/proto_audit/scapy/proto_audit;
+        } ''
+          mkdir -p $out
+
+          # Fresh generation from current IR
+          proto-audit gen-scapy-pkg --outdir $out/pkg/proto_audit 2>$out/generate.log
+          echo "generated $(ls $out/pkg/proto_audit | wc -l) files (modules + __init__.py)" >&2
+
+          # Drift gate: the committed tree must match a fresh generation
+          if ! diff -ru "$pkgSrc" "$out/pkg/proto_audit" > $out/drift.txt; then
+            echo "scapy/proto_audit drift vs committed tree (first 40 lines):" >&2
+            head -n 40 $out/drift.txt >&2
+            echo "regenerate: nix run .#proto-audit -- gen-scapy-pkg && git add samples/proto_audit/scapy" >&2
+            exit 1
+          fi
+
+          # Smoke test: import the whole tree, instantiate + build every class
+          python3 - "$out/pkg" <<'EOF'
+          import sys
+          sys.path.insert(0, sys.argv[1])
+          import proto_audit
+          ok = fail = 0
+          for cls_name in proto_audit.__all__:
+              cls = getattr(proto_audit, cls_name)
+              try:
+                  pkt = cls()
+                  bytes(pkt)
+                  ok += 1
+              except Exception as e:
+                  print(f"FAIL {cls_name}: {e!r}")
+                  fail += 1
+          print(f"proto_audit package smoke: {ok} classes import+instantiate+build, {fail} fail")
+          sys.exit(1 if fail else 0)
+          EOF
+
+          echo "scapy package gate passed; importable package in $out/pkg"
+        '';
+
         # Wireshark Lua plugin pack (wireshark-upstream-plan Phase 1 —
         # docs/wireshark-upstream-plan.md): the 15 dissectors (39 protocols,
         # 16 families) that stock Wireshark 4.6 has no dissector for,
@@ -1010,7 +1194,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

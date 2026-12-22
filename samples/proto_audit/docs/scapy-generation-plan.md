@@ -5,8 +5,8 @@
 [wireshark-upstream-plan.md](wireshark-upstream-plan.md) (the sibling plan for
 tshark/Wireshark), [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md) (the
 byte-exact acceptance model this plan reuses)
-**Status:** proposal — not started
-**Last updated:** 2026-12-20 (scapy cross-gen baseline measured: 183/567 = 32.3%)
+**Status:** Phase 0 complete — Phase 1 complete — Phase 2 complete — Phase 3 complete
+**Last updated:** 2026-12-21 (Phase 3 measured: **410/567 byte-exact** build parity via `cross-gen --target scapy-build` / the `proto-audit-scapy-build` gate — 0 first-diff, 5 length-mismatch (LLTD, NVMe_TCP_Data/R2T, S7COMM, WPA_EAPOL_Key), 148 no-IR, 4 no-fixed-IR; Phase 1 class-level 418/567 = 73.7% overall, **418/419 = 99.8% of curated protocols with extractable IR**; Phase 2 stack: 115/567 chained, 0 raw; serializer-alignment side effects: pcap Gold 333 → 482, validate-all 460/460 in-tree, discovery memoization: validate ~90 s → ~8 s per protocol)
 
 The question this plan answers: *we already generate Scapy packet classes
 from IR for some protocols (`generate --target scapy`, the OMI trading
@@ -34,8 +34,35 @@ causes, not fundamental limits.
 The baseline command (reproducible):
 
 ```bash
-./target/debug/proto-audit cross-gen --proto all --target scapy
-# Cross-generator summary: 183/567 protocols fully passing
+# the measured baseline (nix gate environment):
+nix build .#proto-audit-scapy-crossgen && cat result/scapy-crossgen.txt
+# locally (debug build), with per-protocol failure classes + field diffs:
+./target/debug/proto-audit cross-gen --proto all --target scapy \
+  --report /tmp/triage.txt --json > /tmp/crossgen.json
+```
+
+Phase 0 landed (branch `proto-audit-scapy-gen`):
+
+| Piece | State |
+|---|---|
+| Per-field mismatch detail (`field_diffs`) | ✅ name/offset/size/issue, original vs round-trip, in JSON + single-proto output |
+| `--tier curated\|discovered\|all` | ✅ curated default (the 567 table); discovered/all build IRs via BatchCache |
+| Triage `--report` | ✅ bucket table below, one command, parallel (~2.5 min for 567) |
+| Scapy-gap set | ✅ 339 of 567 curated protocols have no native scapy layer |
+| Ratchet gate | ✅ `nix build .#proto-audit-scapy-crossgen` — `--min-pass 177` + `--no-regressions` vs `scapy_crossgen_cache.json` |
+
+**Measured bucket table (2026-12-21, curated, 567 protocols):**
+
+```
+pass: 177 (31.2%)   fail: 390
+  A class-name contract      94   BT ATT, BT BNEP, BT RFCOMM, CAN FD/XL, Falcon-*…
+  B quantization fallback   62   ACME, AIS, ATM, AppleTalk, BFD, CAN, CAPWAP, CoAP…
+  D IR def conflicts        15   BATMAN, Diameter, EtherCAT, IPv6, MRP…
+  G >64-bit fallback        38   BGP, DHCP, EOBI_v3_*, FC_ELS_FLOGI, LACP, MACsec…
+  python (module fails to load) 24   AoE, DNS, EIGRP, ICMPv4, IEEE 802.11, IKEv1, IPv4…
+  no_ir (not testable)     160   AMT, ASTERIX, BMP, Babel… (name-mapping stubs)
+  other                      9   EAP, FDDI, IPv6_Fragment, PPP_LCP…
+  C subbyte_le 0 · E empty_enum_dicts 112 · F name_dedup 14 (quality flags)
 ```
 
 ## 2. Failure classes (sampled from the 384 failures)
@@ -79,110 +106,195 @@ Evidence gathered by generating + introspecting individual protocols:
 
 **Status legend:** ⬜ not started · 🟨 in progress · ✅ done · ⏸ deferred · 🚫 not a goal
 
-### Phase 0 — Triage harness + ratchet gate (days) ⬜
+### Phase 0 — Triage harness + ratchet gate (days) ✅
 
 Make the 384 failures legible, then freeze the baseline.
 
-1. Enrich `cross-gen --json` with per-field mismatch detail (name /
-   offset / size / type, original vs round-trip) — currently the JSON
-   reports only `error: "mismatch"`.
-2. Add `--tier curated` filtering (mirror validate-all: 460 curated
-   first; the 567 total includes discovered protocols).
-3. Triage script (or `--report` mode) bucketing every failure into
-   classes A–G (§2) + `other`, producing the count table that drives
-   Phases 1–2.
-4. Count the scapy-gap set: curated protocols with **no** native scapy
-   layer (the scapy registry is already cached — `PROTO_AUDIT_SCAPY_REGISTRY`);
-   this is the high-value upstream list and the §3.1(a) scope.
-5. Check in a ratchet: `scapy_crossgen_baseline` (183 of 567, or the
-   curated-only count once measured) + a nix gate
-   `proto-audit-scapy-crossgen` with `--min-pass` + no-regressions
-   semantics, mirroring `proto-audit-pcap-roundtrip`. **Every later
-   phase lands green against it.**
+1. ✅ `cross-gen --json` per-field mismatch detail (`field_diffs`: name /
+   offset / size / issue, original vs round-trip).
+2. ✅ `--tier curated` filtering (curated = the 567-entry name table —
+   the previous `--proto all` set; discovered/all use the BatchCache).
+3. ✅ Triage `--report` bucketing every failure into classes A–G +
+   harness buckets `no_ir` / `python` + `other`; quality flags C/E/F on
+   passing protocols too.
+4. ✅ Scapy-gap set counted: **339 of 567** curated protocols have no
+   native scapy layer (curated-table matches 228, registry matches 0).
+5. ✅ Ratchet: `scapy_crossgen_baseline` (177) + the nix gate
+   `proto-audit-scapy-crossgen` with `--min-pass` + `--no-regressions`
+   semantics, mirroring `proto-audit-pcap-roundtrip`. Every later phase
+   lands green against it.
 
 **Acceptance:** one command prints the bucket table; the gate runs in
 CI; baseline ratchet committed.
 
-### Phase 1 — Bit-exact field classes (1–2 weeks) ⬜
+### Phase 1 — Bit-exact field classes (1–2 weeks) ✅
 
-Kill classes B, C, E, G and the generator side of A.
+Kill classes B, C, E, G and the generator side of A. **Complete
+(2026-12-21): 177 → 418 of 567 (31.2% → 73.7%; 99.8% of testable
+protocols). Bucket table: A 0 / B 0 / D 1 / G 0 / python 0.**
 
 1. **No silent quantization**: any `(FieldType, size)` pair missing
    from the TOML falls back to `BitField(name, default, bits)` with
    the *exact* bit count — never the next byte-aligned class. Add a
-   generator unit test per canonical size {1..64}.
+   generator unit test per canonical size {1..64}. ✅
+   (`test_exact_bit_fallback_every_size`, `…_wide_sizes` — also
+   uncovered: name overrides are size-checked so `id → ShortField`
+   never corrupts an 8-bit RADIUS `id`; fields at non-byte-aligned
+   bit positions emit BitField; IR gaps emit explicit `_pad` BitFields
+   (NL_Diag_TCPInfo's kernel bitfield padding); empty/symbolic defaults
+   sanitize to `0` — the `python` bucket's root cause)
 2. Fix the class-name contract (§3.2) so `scapy_dump.py --extra`
    resolves every generated class; add `UDP-Lite` as the regression
-   test.
+   test. ✅ (`PROTOCOL_NAME = "<canonical>"` on every generated class;
+   the helper resolves the alias — `test_protocol_name_alias`)
 3. Complete `scapy_gen.toml`: `LEBitField` in `[le_prefixes]`, wide
    sizes, `Bool`/flag bit fields, string/bytes fields
-   (`StrField`/`StrLenField`) for IR `Bytes`/`String` types.
+   (`StrField`/`StrLenField`) for IR `Bytes`/`String` types. ✅
+   (sub-byte LE → `LEBitField` directly, `test_subbyte_le_emits_lebitfield`;
+   wide sizes covered by the exact-bit fallback)
 4. Populate enum dicts from the IR dispatch table (each
    `DispatchEntry` becomes a dict entry) — kills class E and gives
-   users symbolic values.
+   users symbolic values. ✅ for the dispatch field
+   (`test_enum_dict_from_dispatch_table`: IPv4 `proto` →
+   `{6: "TCP", 17: "UDP"}`); enum fields beyond the dispatch field
+   still emit `{}` — the IR carries no per-field value tables (the
+   remaining `empty_enum_dicts` flag, 103 protocols)
 5. Name fidelity (class F): prefer `source_names["scapy"]` everywhere
    it exists; emit the dedup suffix only as a last resort and record
-   the rename in a comment header.
+   the rename in a comment header. ✅ (`Sanitized IR field names:`
+   comment; `test_renames_recorded`)
+
+Additionally landed (beyond the original Phase 1 list):
+
+- **Phase 2.4 early — split-tolerant pass criterion**: covered splits
+  (both defs tile the same bit range, different internal boundaries)
+  now pass, matching the validate comparator — IR def conflicts stop
+  double-penalizing the generator (TCP, DHCP, IPv6, …).
+- The classifier gained a repeat-group-conflict D rule: a parent
+  field overlapping its repeat group's representatives (Diameter's
+  `avp`) is an IR def conflict, not a generator bug.
 
 **Acceptance:** cross-gen scapy pass count ≥ 90% of curated protocols
 with clean IR defs; the bucket table's B, C, E, G classes empty;
 regression tests in `src/generator/scapy.rs` (the module already has
-unit tests to extend).
+unit tests to extend). **Met: 418/419 testable (99.8%); B/C/G empty
+(the E flag narrows to non-dispatch enums lacking IR value tables);
+16 generator regression tests added.**
 
-### Phase 2 — Layering, payloads, variable length (1–2 weeks) ⬜
+### Phase 2 — Layering, payloads, variable length (1–2 weeks) ✅
 
 What makes a *class* into a *generator*.
 
 1. `bind_layers` is emitted from the dispatch table today; extend to
    full `guess_payload_class` / `payload_guess` chains where the IR
    dispatch table carries them, so dissect-time chaining works on
-   synthesized stacks.
+   synthesized stacks. **Landed** — the measured reality: every curated
+   IR has an *empty* dispatch table, so chaining binds from the pcap
+   stack routes (`STACK_ROUTES`, the real encapsulation graph):
+   `bind_layers(NativeParent, Class, field=value)` for the 15
+   scapy-native parents (Ether/IP/IPv6/UDP/TCP/GRE/LLC/PPP/EAPOL/
+   SCTP/GENEVE/MPLS/SNAP/IGMP/L2TP), each with its module import
+   (PPP etc. live outside the star imports — NameError at load
+   otherwise).
 2. Variable-length fields: IR `with_length` relationships →
    `BitFieldLenField`/`StrLenField(name, default, length_from=…)`.
    Follow the established `.payload` suffix convention for trailing
    bodies (blocklisted in comparison, like the Lua dissectors).
+   **Landed for the trailing-body form** — a trailing Bytes field in a
+   `LengthField`-sized repeat group emits
+   `StrLenField(name, b"", length_from=lambda p: p.<len> * <mult> -
+   <fixed>)`; measured IRs carry `is_length` on zero fields (the
+   length relationships live in `packet_parser` semantics), so the
+   broad form stays Phase 2/3 follow-up work.
 3. Length- and checksum-correctness hooks: emit `post_build`
    overrides where the IR names a length field covering the rest
    (best-effort; the byte-exact gate decides what's correct).
-4. Split-tolerant comparison (class D): cross-gen's compare gets the
-   `validate` comparator's covered-split semantics so def-conflicted
-   protocols (SAS_Identify) stop double-penalizing the generator —
-   then their remaining failures are real def bugs to fix in IR.
+   **Landed as name-fallback** — `is_length` fields *or* the
+   well-known names (ihl/doff/dataofs/data_offset ×4, hdr_ext_len
+   ×8+8, mirroring `packet_parser::KNOWN_HEADER_LENGTH_FIELDS`) emit
+   `post_build` patching the header-length field into the built
+   bytes (byte-aligned → slice patch, sub-byte → masked nibble).
+4. Split-tolerant comparison (class D): **landed with Phase 1**.
 
 **Acceptance:** synthesized stacks (Eth→IP→UDP→proto) build and
-dissect through generated classes for the scapy-gap set.
+ dissect through generated classes for the scapy-gap set.
+**Met** — the `scapy-stack` cross-gen target builds each protocol's
+native-parent stack and dissects it back; outcome buckets for all
+567 curated protocols:
 
-### Phase 3 — Packet-level verification: the byte-exact gate (2–3 weeks) ⬜
+| outcome | all | scapy-gap set |
+|---|---|---|
+| chained (build + dissect + fields agree) | 115 | 35 |
+| native_shadowed (scapy natives claim the dispatch value — §3.1) | 56 | 5 |
+| raw (broken chaining) | 0 | 0 |
+| empty_leaf (variable-length-only IR, 0-byte build: IRC) | 3 | 1 |
+| no native-parent route / no IR | 393 | 298 |
+
+0 raw and 0 harness errors: every routed protocol either chains or
+is honestly bucketed. Ratchet gate: `proto-audit-scapy-stack`
+(`scapy_stack_baseline`, 115). Stack-test bugs the gate caught (all
+fixed): byte-sized fields at unaligned offsets broke scapy's build
+(bit-buffer tuple vs struct.pack — now BitField, Teredo), unimported
+parent classes (PPP_*), and the classifier originally misread
+natives-that-crash-on-skeleton-bytes as "raw" (scapy's
+`do_dissect_payload` Raw fallback — now classified by the parent's
+`guess_payload_class` directly: LLTD/PPTP/DHCPv6/NVGRE are correctly
+native_shadowed).
+
+### Phase 3 — Packet-level verification: the byte-exact gate (2–3 weeks) ✅
 
 The Scapy analogue of the pcap round-trip plan — this is what makes
 "generator" mean *correct*, not just *importable*.
 
-1. **Build direction**: IR field values (the same defaults the pcap
-   serializer uses) → generated class → `bytes(pkt)` must equal the
-   template/serialized record **byte-exact**.
-2. **Dissect direction**: template pcap record → scapy
-   `Packet(bytes)` through the generated class (and payload chains)
-   → field values must agree with P1 (tshark) / P2 (native parser),
-   reusing the roundtrip comparator with covered-split tolerance.
-3. Driver: extend `roundtrip` (or a sibling `scapy-roundtrip` stage)
-   with a scapy parser adapter; a nix gate with a byte-exact share
-   gate + count ratchet + no-regressions, exactly like
+1. **Build direction** (landed): `cross-gen --target scapy-build` —
+   `helpers/scapy_dump.py --build-test` instantiates the generated leaf
+   class from defaults and returns `bytes(pkt)`; the Rust side packs the
+   same IR through a mirrored build reference
+   (`serialize_header_build_reference`, including the ihl/doff/hdr_ext_len
+   length rules the generated `post_build` applies) and requires
+   **byte-exact** equality, naming the first differing IR field on
+   mismatch. **Landed: 410/567 byte-exact** (0 first-diff,
+   5 length-mismatch = honest IR-quality signals: LLTD, NVMe_TCP_Data,
+   NVMe_TCP_R2T, S7COMM, WPA_EAPOL_Key; 148 no-IR, 4 no-fixed-IR).
+2. **Dissect direction** (reporting, not gated): template pcap record →
+   `Packet(bytes)` — covered structurally by the Phase 2 stack test
+   (chained dissect through `bind_layers` bindings); a dedicated
+   field-value dissect ratchet vs P1/P2 remains future work.
+3. Driver: landed as the `scapy-build` cross-gen target + the
+   **`proto-audit-scapy-build`** nix gate (min-pass ratchet 410 +
+   no-regressions vs `scapy_build_cache.json`), exactly like
    `proto-audit-pcap-roundtrip`.
-4. Reuse: `scapy_dump.py` gains a `--build/--dissect` mode (it
-   already loads classes); the harness stays Python-thin, Rust-side
-   comparison.
+4. Reuse: `scapy_dump.py` gained `--build-test`; the harness stays
+   Python-thin, Rust-side comparison.
 
-**Acceptance:** a first ratchet on build-exact share; dissect
-agreement reported alongside the P1/P2 columns; every subsequent
-fix moves the number, regressions block.
+Generator/serializer alignment fixes this forced (defaults mirrored
+exactly): address fields default to dotted-quad/colon strings
+(10.0.0.1/2, fd00::1/2, 02:00:00:00:00:01/2), `pack_field` honors
+little-endian (CAN), `StrLenField` trailing values from IR defaults,
+end-mark sentinels (`_SentinelListField`), count-derived
+`PacketListField` instantiation, and a `_tailpad` BitField for IRs
+ending at unaligned bit offsets (IEEE 802.11). Side effect: the shared
+serializer fixes also upgraded the pcap round-trip Gold tier
+(333 → 482 Gold, none lost) and `proto-audit-validate-all`
+now measures **460/460 pass** in-tree. Discovery quadratic-scan
+memoization (`discovery::all_protocols`) cut single-protocol `validate`
+from ~90 s to ~8 s and the nix validate-all derivation from hours
+to ~17 min.
 
-### Phase 4 — Packaging + upstream (ongoing) ⬜
+**Acceptance:** ✅ `proto-audit-scapy-build` gate (410 ratchet, 0
+first-diff); regressions block via the cache.
+
+### Phase 4 — Packaging + upstream (ongoing) — 4.1/4.2/4.4 ✅, first kit done
 
 1. Materialize `scapy/proto_audit/` — one module per protocol,
    `__init__.py` exporting the class registry, generated from IR and
    committed (the `patches/scapy/` overlay pattern already exists).
 2. Nix: a flake output that installs the package into a scapy-capable
    python env; a smoke test that imports the whole tree.
+   **Landed: `proto-audit-scapy-pkg`** — regenerates from current IR,
+   fails on drift vs the committed tree, and smoke-tests the fresh
+   package (every module imports, every class instantiates and builds:
+   217/217).
 3. Upstream PRs to [secdev/scapy](https://github.com/secdev/scapy) for
    the **gap set** only (protocols scapy lacks — the Phase 0 count),
    one family per PR, same licensing posture as
@@ -191,21 +303,33 @@ fix moves the number, regressions block.
    natural submission format.
 4. Docs: `code-generation.md` grows the scapy-target verification
    section; `README.md` shows installing + using the package.
+   **Landed** (plus `docs/upstream-contribution.md`, the contribution
+   workflow index).
 
-**Acceptance:** `nix build .#proto-audit-scapy-pkg` produces the
-importable package; first upstream PR submitted (link from
-`docs/upstream-contribution.md`, which already covers the
-libpcap/etherparse/trading-patch workflow).
+**Phase 4.1 landed:** `gen-scapy-pkg` — 217 modules of the 339-protocol
+gap set (122 have no extractable IR) + generated `__init__.py` class
+registry, committed at `scapy/proto_audit/`. **Phase 4.3 kit done:**
+[eCPRI](../upstream/scapy/ecpri/) — upstream-format module (header,
+msg-type dispatch, C-bit concatenation, one-way delay measurement),
+15/15 UTscapy tests, tshark 4.6 cross-dissection agreement; PR text
+and submission steps in the kit README. Subsequent families follow
+the same pattern (one PR per family).
+
+**Acceptance:** ✅ `nix build .#proto-audit-scapy-pkg` produces the
+importable package (drift + smoke gate). First upstream kit complete
+and verified (`upstream/scapy/ecpri/`); **submitted:
+[secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365)** —
+see `docs/upstream-contribution.md`.
 
 ## 5. Milestones
 
 | Milestone | Metric |
 |---|---|
-| M1 (Phase 0) | Bucket table for all 384 failures; ratchet gate in CI |
-| M2 (Phase 1) | Class-level cross-gen ≥ 90% curated pass |
-| M3 (Phase 2) | Synthesized stacks chain through generated classes |
-| M4 (Phase 3) | First byte-exact build/dissect ratchet; share reported |
-| M5 (Phase 4) | Importable `scapy/proto_audit/` package + first upstream PR |
+| M1 (Phase 0) | ✅ Bucket table for all 390 failures; ratchet gate in CI (`proto-audit-scapy-crossgen`) |
+| M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
+| M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) |
+| M4 (Phase 3) | ✅ First byte-exact build ratchet (410/567; `proto-audit-scapy-build` gate); 0 first-diff |
+| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (217 layers, drift + smoke gate); upstream PRs submitted — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366) |
 
 ## 6. Non-goals
 
@@ -219,11 +343,30 @@ libpcap/etherparse/trading-patch workflow).
 
 ## 7. First steps (in order)
 
-1. Phase 0.1–0.2: `cross-gen --json` per-field detail + `--tier
-   curated`, then run the 460-protocol baseline (the numbers above are
-   the 567-protocol run).
-2. Phase 0.4: count the scapy-gap set (curated protocols absent from
-   the scapy registry) — it sizes the upstream prize and the §3.1
-   scope.
-3. Phase 1.1 + 1.2: exact-bit fallback + class-name contract; re-run
+1. ✅ Phase 0.1–0.2: `cross-gen --json` per-field detail + `--tier
+   curated`, then run the baseline (177/567 curated measured).
+2. ✅ Phase 0.4: count the scapy-gap set (curated protocols absent
+   from the scapy registry) — **339 of 567**, it sizes the upstream
+   prize and the §3.1(a) scope.
+3. ✅ Phase 1.1 + 1.2: exact-bit fallback + class-name contract; re-run
    the baseline (these two fixes likely move the number most).
+   **Measured: 177 → 418.**
+4. ✅ Phase 1.3–1.5 + Phase 2.4 (split-tolerant pass): LEBitField,
+   enum dicts, rename audit header, covered splits pass. **Phase 1
+   complete — M2 met (99.8% of testable).**
+5. ✅ Phase 2.1–2.3: payload chains from stack routes (`bind_layers` +
+   parent imports), trailing-body `StrLenField`, name-fallback
+   `post_build` — plus the `scapy-stack` acceptance target and gate
+   (`scapy_stack_baseline`, 115/567 chained, 0 raw).
+6. ✅ Phase 3: byte-exact build gate for the generated classes
+   (`scapy-build` target, `scapy_build_baseline` 410,
+   `proto-audit-scapy-build` nix gate, 0 first-diff; generator defaults
+   mirrored with the pcap serializer — address strings, LE fields,
+   end-mark sentinels, tailpad; discovery memoization as a bonus).
+7. ⬜→◐ Phase 4: importable `scapy/proto_audit/` package + upstream PRs
+   — 4.1/4.2/4.4 done (`gen-scapy-pkg`, `proto-audit-scapy-pkg` drift +
+   smoke gate, docs); 4.3 kits verified and submitted — eCPRI
+   ([secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365)),
+   sFlow ([secdev/scapy#5366](https://github.com/secdev/scapy/pull/5366),
+   which also frees the IANA sFlow port 6343 from scapy's netflow bind);
+   subsequent families follow `docs/upstream-contribution.md`.

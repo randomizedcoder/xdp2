@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     comparator,
-    discovery::{self, DiscoveryState},
+    discovery::{self, DiscoveryState, TierFilter},
     extractors, generator, ir, name_mapping, type_mapping, SourcePaths,
 };
 
@@ -189,6 +189,65 @@ struct CrossGenResult {
     fields_agree: u32,
     fields_mismatch: u32,
     error: Option<String>,
+    /// Split mismatches that are "covered" (both defs tile the same bit
+    /// range with different internal boundaries) — validate-style
+    /// split-tolerance evidence (scapy-generation-plan.md §2 class D).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    splits_covered: u32,
+    /// Per-field mismatch detail (name / offset / size / issue,
+    /// original vs round-trip) for failing protocols — the cross-gen
+    /// JSON used to report only `error: "mismatch"`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    field_diffs: Vec<CrossGenFieldDiff>,
+    /// Scapy-target failure bucket (A/B/D/G/other) —
+    /// scapy-generation-plan.md §2; set by crossgen_one's scapy arm
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failure_class: Option<String>,
+    /// Scapy-target output-quality flags (subbyte_le / empty_enum_dicts /
+    /// name_dedup — plan §2 classes C/E/F) on both passing and failing
+    /// protocols: they do not fail the class-level round trip but mark
+    /// generator-side weaknesses Phase 1 fixes
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    quality_flags: Vec<String>,
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+/// One per-field mismatch detail row for a failing cross-gen round trip.
+#[derive(Debug, serde::Serialize)]
+struct CrossGenFieldDiff {
+    /// IR field name at the mismatching slot
+    name: String,
+    offset_bits: u32,
+    size_bits: u32,
+    /// "split" | "field_type" | "endian" | "presence"
+    issue: String,
+    expected: String,
+    actual: String,
+}
+
+/// Derive per-field mismatch detail rows from an audit result.
+///
+/// The cross-gen JSON used to collapse these into `error: "mismatch"`;
+/// the scapy generation plan Phase 0.1 requires name/offset/size/type
+/// detail so failures are legible without re-running the generator by hand.
+fn crossgen_field_diffs(audit: &ir::AuditResult) -> Vec<CrossGenFieldDiff> {
+    let mut diffs = Vec::new();
+    for fc in &audit.field_comparisons {
+        for m in &fc.mismatches {
+            diffs.push(CrossGenFieldDiff {
+                name: fc.name.clone(),
+                offset_bits: fc.offset_bits,
+                size_bits: fc.size_bits,
+                issue: m.field.clone(),
+                expected: m.expected.clone(),
+                actual: m.actual.clone(),
+            });
+        }
+    }
+    diffs
 }
 
 /// Run cross-generator round-trip for a single protocol and target.
@@ -209,10 +268,24 @@ fn crossgen_one(
                 fields_agree: 0,
                 fields_mismatch: 0,
                 error: Some(format!("cannot build IR: {}", e)),
-            });
+                splits_covered: 0,
+                field_diffs: Vec::new(),
+                failure_class: None,
+                quality_flags: Vec::new(),});
         }
     };
 
+    crossgen_one_with_ir(proto, ir, target, paths)
+}
+
+/// Cross-gen with a pre-built IR (batch mode builds discovered-tier IRs
+/// through the BatchCache; curated IRs come from `crossgen_one`).
+fn crossgen_one_with_ir(
+    proto: &str,
+    ir: ir::ProtocolDef,
+    target: &str,
+    paths: &SourcePaths,
+) -> Option<CrossGenResult> {
     if ir.fields.is_empty() {
         return Some(CrossGenResult {
             target: target.to_string(),
@@ -222,7 +295,10 @@ fn crossgen_one(
             fields_agree: 0,
             fields_mismatch: 0,
             error: Some("IR has no fields".to_string()),
-        });
+            splits_covered: 0,
+            field_diffs: Vec::new(),
+            failure_class: None,
+            quality_flags: Vec::new(),});
     }
 
     match target {
@@ -250,7 +326,10 @@ fn crossgen_one(
                         fields_agree: audit.fields_agree,
                         fields_mismatch: audit.fields_mismatch,
                         error: None,
-                    })
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),})
                 }
                 Ok(None) => Some(CrossGenResult {
                     target: "etherparse".to_string(),
@@ -260,7 +339,10 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some("re-extraction found no struct".to_string()),
-                }),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}),
                 Err(e) => Some(CrossGenResult {
                     target: "etherparse".to_string(),
                     passed: false,
@@ -269,7 +351,10 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some(format!("re-extraction failed: {}", e)),
-                }),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}),
             }
         }
         "c" => {
@@ -298,7 +383,10 @@ fn crossgen_one(
                         fields_agree: audit.fields_agree,
                         fields_mismatch: audit.fields_mismatch,
                         error: None,
-                    })
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),})
                 }
                 Ok(None) => Some(CrossGenResult {
                     target: "c".to_string(),
@@ -308,7 +396,10 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some("re-extraction found no struct".to_string()),
-                }),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}),
                 Err(e) => Some(CrossGenResult {
                     target: "c".to_string(),
                     passed: false,
@@ -317,11 +408,33 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some(format!("re-extraction failed: {}", e)),
-                }),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}),
             }
         }
         "scapy" => {
-            // Scapy round-trip requires Python runtime with scapy_dump.py introspection
+            // Scapy round-trip requires Python runtime with scapy_dump.py introspection.
+            // Failures are bucketed into the scapy-generation-plan.md §2 classes
+            // (Phase 0.3) — evidence lives here where the IR is in hand.
+            let scapy_mappings = type_mapping::load_scapy_gen_mappings(None).ok()?;
+            let decorate = |mut r: CrossGenResult, ir: &ir::ProtocolDef| {
+                r.quality_flags = super::scapy_triage::quality_flags(ir, &scapy_mappings)
+                    .into_iter()
+                    .map(|s| s.to_string())
+                    .collect();
+                r.failure_class = super::scapy_triage::classify_failure(
+                    ir,
+                    r.passed,
+                    r.error.as_deref(),
+                    r.fields_mismatch,
+                    r.splits_covered,
+                    &scapy_mappings,
+                )
+                .map(|s| s.to_string());
+                r
+            };
             let generated = generator::generate_scapy(&ir);
             let helper = paths
                 .scapy_helper
@@ -336,7 +449,10 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some("scapy helper not available".to_string()),
-                });
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),});
             }
             // Write generated class to temp, then use scapy_dump.py --extra to introspect it
             let tmp_dir = std::env::temp_dir();
@@ -350,7 +466,10 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some("cannot write temp file".to_string()),
-                });
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),});
             }
             let result = std::process::Command::new(&paths.python)
                 .arg(&helper)
@@ -369,17 +488,39 @@ fn crossgen_one(
                                 &ir.name,
                                 &[("original", &ir), ("roundtrip", &roundtrip_def)],
                             );
-                            Some(CrossGenResult {
-                                target: "scapy".to_string(),
-                                passed: audit.fields_mismatch == 0,
-                                original_fields: ir.fields.len(),
-                                roundtrip_fields: roundtrip_def.fields.len(),
-                                fields_agree: audit.fields_agree,
-                                fields_mismatch: audit.fields_mismatch,
-                                error: None,
-                            })
+                            let splits_covered = comparator::count_covered_splits(
+                                &audit, &ir, &roundtrip_def,
+                            );
+                            let field_diffs = crossgen_field_diffs(&audit);
+                            // Phase 2.4 (scapy-generation-plan.md):
+                            // split-tolerant pass — every split covered
+                            // (both defs tile the same bit range, different
+                            // internal boundaries) passes, matching the
+                            // validate comparator's Gold-tier semantics so
+                            // IR def conflicts (SAS_Identify) stop
+                            // double-penalizing the generator. Uncovered
+                            // splits are real layout disagreements.
+                            let passed = audit.fields_mismatch == 0
+                                || splits_covered == audit.fields_mismatch;
+                            let decorate_pass = decorate(
+                                CrossGenResult {
+                                    target: "scapy".to_string(),
+                                    passed,
+                                    original_fields: ir.fields.len(),
+                                    roundtrip_fields: roundtrip_def.fields.len(),
+                                    fields_agree: audit.fields_agree,
+                                    fields_mismatch: audit.fields_mismatch,
+                                    error: None,
+                                    splits_covered,
+                                    field_diffs,
+                                    failure_class: None,
+                                    quality_flags: Vec::new(),
+                                },
+                                &ir,
+                            );
+                            Some(decorate_pass)
                         }
-                        Err(e) => Some(CrossGenResult {
+                        Err(e) => Some(decorate(CrossGenResult {
                             target: "scapy".to_string(),
                             passed: false,
                             original_fields: ir.fields.len(),
@@ -387,12 +528,15 @@ fn crossgen_one(
                             fields_agree: 0,
                             fields_mismatch: 0,
                             error: Some(format!("scapy JSON parse failed: {}", e)),
-                        }),
+                            splits_covered: 0,
+                            field_diffs: Vec::new(),
+                            failure_class: None,
+                            quality_flags: Vec::new(),}, &ir)),
                     }
                 }
                 Ok(output) => {
                     let stderr = String::from_utf8_lossy(&output.stderr);
-                    Some(CrossGenResult {
+                    Some(decorate(CrossGenResult {
                         target: "scapy".to_string(),
                         passed: false,
                         original_fields: ir.fields.len(),
@@ -400,9 +544,12 @@ fn crossgen_one(
                         fields_agree: 0,
                         fields_mismatch: 0,
                         error: Some(format!("scapy helper failed: {}", stderr.trim())),
-                    })
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),}, &ir))
                 }
-                Err(e) => Some(CrossGenResult {
+                Err(e) => Some(decorate(CrossGenResult {
                     target: "scapy".to_string(),
                     passed: false,
                     original_fields: ir.fields.len(),
@@ -410,7 +557,330 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some(format!("scapy round-trip failed: {}", e)),
-                }),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, &ir)),
+            }
+        }
+        "scapy-stack" => {
+            // Phase 2 acceptance driver (scapy-generation-plan.md): build a
+            // synthesized stack — scapy-native parents from the pcap stack
+            // routes + the generated leaf — then dissect the bytes back and
+            // check the chain lands on the generated class (its bind_layers
+            // payload_guess entry fired). Outcomes: chained (pass),
+            // native_shadowed (a scapy native claimed the dispatch value
+            // first — §3.1 namespace policy, not a generator failure), raw
+            // (broken chaining), error. Protocols without a native-parent
+            // route (UpperPDU fallbacks, `_always` overlay views, gap-set
+            // parents) are measured as failures and named in the report.
+            let legs = match generator::stack_route_chain(&ir.name) {
+                Some(l) => l,
+                None => {
+                    return Some(CrossGenResult {
+                        target: "scapy-stack".to_string(),
+                        passed: false,
+                        original_fields: ir.fields.len(),
+                        roundtrip_fields: 0,
+                        fields_agree: 0,
+                        fields_mismatch: 0,
+                        error: Some("stack: no native-parent route".to_string()),
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),
+                    });
+                }
+            };
+            let helper = paths
+                .scapy_helper
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("helpers/scapy_dump.py"));
+            if !helper.exists() {
+                return Some(CrossGenResult {
+                    target: "scapy-stack".to_string(),
+                    passed: false,
+                    original_fields: ir.fields.len(),
+                    roundtrip_fields: 0,
+                    fields_agree: 0,
+                    fields_mismatch: 0,
+                    error: Some("scapy helper not available".to_string()),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                });
+            }
+            let generated = generator::generate_scapy(&ir);
+            let tmp_file = std::env::temp_dir().join(format!("stack_{}.py", ir.name.to_lowercase()));
+            let legs_json = serde_json::to_string(
+                &legs
+                    .iter()
+                    .map(|(class, field, value)| {
+                        serde_json::json!({"class": class, "field": field, "value": value})
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap_or_default();
+            if std::fs::write(&tmp_file, &generated).is_err() {
+                return Some(CrossGenResult {
+                    target: "scapy-stack".to_string(),
+                    passed: false,
+                    original_fields: ir.fields.len(),
+                    roundtrip_fields: 0,
+                    fields_agree: 0,
+                    fields_mismatch: 0,
+                    error: Some("cannot write temp file".to_string()),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                });
+            }
+            let result = std::process::Command::new(&paths.python)
+                .arg(&helper)
+                .arg("--stack-test")
+                .arg(&tmp_file)
+                .arg(&ir.name)
+                .arg("--legs")
+                .arg(&legs_json)
+                .output();
+            let _ = std::fs::remove_file(&tmp_file);
+            let make = |passed: bool,
+                       roundtrip_fields: usize,
+                       fields_agree: u32,
+                       error: Option<String>| {
+                Some(CrossGenResult {
+                    target: "scapy-stack".to_string(),
+                    passed,
+                    original_fields: ir.fields.len(),
+                    roundtrip_fields,
+                    fields_agree,
+                    fields_mismatch: (roundtrip_fields as u32).saturating_sub(fields_agree),
+                    error,
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                })
+            };
+            match result {
+                Ok(output) if output.status.success() => {
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    match serde_json::from_str::<serde_json::Value>(stdout.trim()) {
+                        Ok(v) => {
+                            let chained = v.get("ok").and_then(|b| b.as_bool()).unwrap_or(false);
+                            let outcome = v
+                                .get("outcome")
+                                .and_then(|s| s.as_str())
+                                .unwrap_or("?")
+                                .to_string();
+                            let agree = v.get("fields_agree").and_then(|n| n.as_u64()).unwrap_or(0) as u32;
+                            let total = v.get("fields_total").and_then(|n| n.as_u64()).unwrap_or(0) as u32;
+                            let error = if chained {
+                                None
+                            } else if outcome == "empty_leaf" {
+                                Some(
+                                    "stack: empty_leaf (variable-length-only IR, 0-byte build)"
+                                        .to_string(),
+                                )
+                            } else {
+                                Some(format!(
+                                    "stack: {}{}",
+                                    outcome,
+                                    v.get("shadowed_by")
+                                        .and_then(|s| s.as_str())
+                                        .map(|s| format!(" by {}", s))
+                                        .unwrap_or_default()
+                                ))
+                            };
+                            make(chained, total as usize, agree, error)
+                        }
+                        Err(e) => make(
+                            false,
+                            0,
+                            0,
+                            Some(format!("stack JSON parse failed: {}", e)),
+                        ),
+                    }
+                }
+                Ok(output) => {
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    make(
+                        false,
+                        0,
+                        0,
+                        Some(format!("stack helper failed: {}", stderr.trim())),
+                    )
+                }
+                Err(e) => make(false, 0, 0, Some(format!("stack test failed: {}", e))),
+            }
+        }
+        "scapy-build" => {
+            // Phase 3 build direction (scapy-generation-plan.md): the
+            // generated class builds from its defaults — bytes(leaf_cls())
+            // — and the pcap serializer packs the same IR defaults
+            // (serialize_header + the shared header-length rule). Byte-exact
+            // means the two independent packers agree on every bit of the
+            // IR. Outcomes: pass (byte-exact), fail (first-diff site named),
+            // error (helper/module/build crash).
+            let helper = paths
+                .scapy_helper
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("helpers/scapy_dump.py"));
+            if !helper.exists() {
+                return Some(CrossGenResult {
+                    target: "scapy-build".to_string(),
+                    passed: false,
+                    original_fields: ir.fields.len(),
+                    roundtrip_fields: 0,
+                    fields_agree: 0,
+                    fields_mismatch: 0,
+                    error: Some("scapy helper not available".to_string()),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                });
+            }
+            let generated = generator::generate_scapy(&ir);
+            let tmp_file =
+                std::env::temp_dir().join(format!("scapybuild_{}.py", ir.name.to_lowercase()));
+            if std::fs::write(&tmp_file, &generated).is_err() {
+                return Some(CrossGenResult {
+                    target: "scapy-build".to_string(),
+                    passed: false,
+                    original_fields: ir.fields.len(),
+                    roundtrip_fields: 0,
+                    fields_agree: 0,
+                    fields_mismatch: 0,
+                    error: Some("cannot write temp file".to_string()),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                });
+            }
+            let result = std::process::Command::new(&paths.python)
+                .arg(&helper)
+                .arg("--build-test")
+                .arg(&tmp_file)
+                .arg(&ir.name)
+                .output();
+            let _ = std::fs::remove_file(&tmp_file);
+            // The pcap-serializer reference: same IR, same defaults, the
+            // shared header-length rule both sides apply
+            let (reference, len_field) =
+                generator::pcap::serialize_header_build_reference(&ir);
+            let make = |passed: bool,
+                        agree: u32,
+                        error: Option<String>| {
+                Some(CrossGenResult {
+                    target: "scapy-build".to_string(),
+                    passed,
+                    original_fields: ir.fields.len(),
+                    // byte-level accounting: total = reference length,
+                    // agree = matching prefix (the report's agree/total)
+                    roundtrip_fields: reference.len(),
+                    fields_agree: agree,
+                    fields_mismatch: (reference.len() as u32).saturating_sub(agree),
+                    error,
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                })
+            };
+            if reference.is_empty() {
+                return make(
+                    false,
+                    0,
+                    Some("build: empty reference (no fixed IR fields)".to_string()),
+                );
+            }
+            match result {
+                Ok(output) if output.status.success() => {
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    match serde_json::from_str::<serde_json::Value>(stdout.trim()) {
+                        Ok(v) => {
+                            if !v.get("ok").and_then(|b| b.as_bool()).unwrap_or(false) {
+                                let err = v
+                                    .get("error")
+                                    .and_then(|s| s.as_str())
+                                    .unwrap_or("unknown")
+                                    .to_string();
+                                return make(false, 0, Some(format!("build: {}", err)));
+                            }
+                            let hex = v
+                                .get("hex")
+                                .and_then(|s| s.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let built = hex_to_bytes(&hex).unwrap_or_default();
+                            if built.len() != reference.len() {
+                                return make(
+                                    false,
+                                    built
+                                        .iter()
+                                        .zip(reference.iter())
+                                        .take_while(|(a, b)| a == b)
+                                        .count() as u32,
+                                    Some(format!(
+                                        "build: length mismatch (scapy {} bytes, serializer {})",
+                                        built.len(),
+                                        reference.len()
+                                    )),
+                                );
+                            }
+                            let diff = built.iter().zip(reference.iter()).position(|(a, b)| a != b);
+                            match diff {
+                                None => make(true, reference.len() as u32, None),
+                                Some(i) => {
+                                    // Name the IR field covering the diff byte
+                                    let bit = (i * 8) as u32;
+                                    let field = ir
+                                        .fields
+                                        .iter()
+                                        .find(|f| {
+                                            f.offset_bits <= bit
+                                                && bit < f.offset_bits + f.size_bits.max(1)
+                                        })
+                                        .map(|f| f.name.clone())
+                                        .unwrap_or_else(|| "-".to_string());
+                                    let patched = len_field
+                                        .map(|(n, _)| format!(" (length field {} patched)", n))
+                                        .unwrap_or_default();
+                                    make(
+                                        false,
+                                        i as u32,
+                                        Some(format!(
+                                            "build: byte {} differs (field {}) — scapy {:02x?} vs serializer {:02x?}{}",
+                                            i,
+                                            field,
+                                            built.get(i).copied().unwrap_or(0),
+                                            reference[i],
+                                            patched
+                                        )),
+                                    )
+                                }
+                            }
+                        }
+                        Err(e) => make(
+                            false,
+                            0,
+                            Some(format!("build: JSON parse failed: {}", e)),
+                        ),
+                    }
+                }
+                Ok(output) => {
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    make(
+                        false,
+                        0,
+                        Some(format!("build: helper failed: {}", stderr.trim())),
+                    )
+                }
+                Err(e) => make(false, 0, Some(format!("build test failed: {}", e))),
             }
         }
         "pcap" => {
@@ -428,7 +898,10 @@ fn crossgen_one(
                         fields_agree: 0,
                         fields_mismatch: 0,
                         error: Some(format!("PCAP generation failed: {}", e)),
-                    });
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),});
                 }
             };
             let tmp = std::env::temp_dir().join(format!(
@@ -444,7 +917,10 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some("cannot write temp PCAP".to_string()),
-                });
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),});
             }
             let xml = extractors::tshark::run_tshark(&tmp, &paths.tshark_bin, 1).ok();
             let _ = std::fs::remove_file(&tmp);
@@ -459,7 +935,10 @@ fn crossgen_one(
                         fields_agree: 0,
                         fields_mismatch: 0,
                         error: Some("tshark failed".to_string()),
-                    });
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),});
                 }
             };
             let packets = extractors::tshark::parse_pdml(&xml).ok()?;
@@ -483,7 +962,10 @@ fn crossgen_one(
                         fields_agree: audit.fields_agree,
                         fields_mismatch: audit.fields_mismatch,
                         error: None,
-                    })
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),})
                 }
                 None => Some(CrossGenResult {
                     target: "pcap".to_string(),
@@ -493,7 +975,10 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some("tshark did not dissect target protocol".to_string()),
-                }),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}),
             }
         }
         "kaitai" => {
@@ -512,7 +997,10 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some("cannot write temp .ksy file".to_string()),
-                });
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),});
             }
             let result = extractors::kaitai::extract_from_ksy(&tmp);
             let _ = std::fs::remove_file(&tmp);
@@ -530,7 +1018,10 @@ fn crossgen_one(
                         fields_agree: audit.fields_agree,
                         fields_mismatch: audit.fields_mismatch,
                         error: None,
-                    })
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),})
                 }
                 Ok(None) => Some(CrossGenResult {
                     target: "kaitai".to_string(),
@@ -540,7 +1031,10 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some("kaitai re-extraction found no fields".to_string()),
-                }),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}),
                 Err(e) => Some(CrossGenResult {
                     target: "kaitai".to_string(),
                     passed: false,
@@ -549,7 +1043,10 @@ fn crossgen_one(
                     fields_agree: 0,
                     fields_mismatch: 0,
                     error: Some(format!("kaitai re-extraction failed: {}", e)),
-                }),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}),
             }
         }
         _ => None,
@@ -599,7 +1096,10 @@ fn crossgen_with_ir(
             fields_agree: 0,
             fields_mismatch: 0,
             error: Some("IR has no fields".to_string()),
-        }, None);
+            splits_covered: 0,
+            field_diffs: Vec::new(),
+            failure_class: None,
+            quality_flags: Vec::new(),}, None);
     }
 
     match target {
@@ -614,7 +1114,10 @@ fn crossgen_with_ir(
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some(format!("mappings: {}", e)),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             };
             match extractors::etherparse::parse_etherparse_struct(&generated, &struct_name) {
                 Ok(Some(es)) => {
@@ -631,20 +1134,29 @@ fn crossgen_with_ir(
                         fields_agree: audit.fields_agree,
                         fields_mismatch: audit.fields_mismatch,
                         error: None,
-                    }, Some(roundtrip_def))
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),}, Some(roundtrip_def))
                 }
                 Ok(None) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some("re-extraction found no struct".to_string()),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
                 Err(e) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some(format!("re-extraction failed: {}", e)),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             }
         }
         "c" => {
@@ -660,7 +1172,10 @@ fn crossgen_with_ir(
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some(format!("mappings: {}", e)),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             };
             match extractors::kernel::parse_kernel_struct(&generated, &struct_name) {
                 Ok(Some(ks)) => {
@@ -677,20 +1192,29 @@ fn crossgen_with_ir(
                         fields_agree: audit.fields_agree,
                         fields_mismatch: audit.fields_mismatch,
                         error: None,
-                    }, Some(roundtrip_def))
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),}, Some(roundtrip_def))
                 }
                 Ok(None) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some("re-extraction found no struct".to_string()),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
                 Err(e) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some(format!("re-extraction failed: {}", e)),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             }
         }
         "scapy" => {
@@ -703,7 +1227,10 @@ fn crossgen_with_ir(
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some("scapy helper not available".to_string()),
-                }, None);
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None);
             }
             let tmp_dir = std::env::temp_dir();
             let tmp_file = tmp_dir.join(format!("pipeline_{}.py", ir.name.to_lowercase()));
@@ -713,7 +1240,10 @@ fn crossgen_with_ir(
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some("cannot write temp file".to_string()),
-                }, None);
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None);
             }
             let result = std::process::Command::new(&paths.python)
                 .arg(&helper)
@@ -737,14 +1267,20 @@ fn crossgen_with_ir(
                                 fields_agree: audit.fields_agree,
                                 fields_mismatch: audit.fields_mismatch,
                                 error: None,
-                            }, Some(roundtrip_def))
+                                splits_covered: 0,
+                                field_diffs: Vec::new(),
+                                failure_class: None,
+                                quality_flags: Vec::new(),}, Some(roundtrip_def))
                         }
                         Err(e) => (CrossGenResult {
                             target: target.to_string(), passed: false,
                             original_fields: ir.fields.len(), roundtrip_fields: 0,
                             fields_agree: 0, fields_mismatch: 0,
                             error: Some(format!("scapy JSON parse failed: {}", e)),
-                        }, None),
+                            splits_covered: 0,
+                            field_diffs: Vec::new(),
+                            failure_class: None,
+                            quality_flags: Vec::new(),}, None),
                     }
                 }
                 Ok(output) => {
@@ -754,14 +1290,20 @@ fn crossgen_with_ir(
                         original_fields: ir.fields.len(), roundtrip_fields: 0,
                         fields_agree: 0, fields_mismatch: 0,
                         error: Some(format!("scapy helper failed: {}", stderr.trim())),
-                    }, None)
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),}, None)
                 }
                 Err(e) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some(format!("scapy round-trip failed: {}", e)),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             }
         }
         "kaitai" => {
@@ -773,7 +1315,10 @@ fn crossgen_with_ir(
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some("cannot write temp .ksy file".to_string()),
-                }, None);
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None);
             }
             let result = extractors::kaitai::extract_from_ksy(&tmp);
             let _ = std::fs::remove_file(&tmp);
@@ -788,20 +1333,29 @@ fn crossgen_with_ir(
                         fields_agree: audit.fields_agree,
                         fields_mismatch: audit.fields_mismatch,
                         error: None,
-                    }, Some(roundtrip_def))
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),}, Some(roundtrip_def))
                 }
                 Ok(None) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some("kaitai re-extraction found no fields".to_string()),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
                 Err(e) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some(format!("kaitai re-extraction failed: {}", e)),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             }
         }
         "omi" => {
@@ -814,7 +1368,10 @@ fn crossgen_with_ir(
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some(format!("omi mappings: {}", e)),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             };
             match extractors::omi::parse_omi_struct(&generated, &struct_name) {
                 Ok(Some(os)) => {
@@ -835,20 +1392,29 @@ fn crossgen_with_ir(
                         fields_agree: audit.fields_agree,
                         fields_mismatch: audit.fields_mismatch,
                         error: None,
-                    }, Some(roundtrip_def))
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),}, Some(roundtrip_def))
                 }
                 Ok(None) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some("omi re-extraction found no struct".to_string()),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
                 Err(e) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some(format!("omi re-extraction failed: {}", e)),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             }
         }
         "suricata" => {
@@ -860,7 +1426,10 @@ fn crossgen_with_ir(
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some("cannot write temp .rs file".to_string()),
-                }, None);
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None);
             }
             let result = extractors::suricata::extract_from_file(&tmp, &ir.name.to_lowercase());
             let _ = std::fs::remove_file(&tmp);
@@ -876,20 +1445,29 @@ fn crossgen_with_ir(
                         fields_agree: audit.fields_agree,
                         fields_mismatch: audit.fields_mismatch,
                         error: None,
-                    }, Some(roundtrip_def))
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),}, Some(roundtrip_def))
                 }
                 Ok(_) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some("suricata re-extraction found no struct".to_string()),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
                 Err(e) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some(format!("suricata re-extraction failed: {}", e)),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             }
         }
         "libpcap" => {
@@ -900,7 +1478,10 @@ fn crossgen_with_ir(
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some("libpcap patch generation produced nothing".to_string()),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             };
             // Extract the C header body from the patch (strip patch metadata lines)
             let header: String = patch.lines()
@@ -917,7 +1498,10 @@ fn crossgen_with_ir(
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some(format!("mappings: {}", e)),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             };
             match extractors::kernel::parse_kernel_struct(&header, &struct_name) {
                 Ok(Some(ks)) => {
@@ -934,20 +1518,29 @@ fn crossgen_with_ir(
                         fields_agree: audit.fields_agree,
                         fields_mismatch: audit.fields_mismatch,
                         error: None,
-                    }, Some(roundtrip_def))
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: None,
+                        quality_flags: Vec::new(),}, Some(roundtrip_def))
                 }
                 Ok(None) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some("re-extraction found no struct".to_string()),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
                 Err(e) => (CrossGenResult {
                     target: target.to_string(), passed: false,
                     original_fields: ir.fields.len(), roundtrip_fields: 0,
                     fields_agree: 0, fields_mismatch: 0,
                     error: Some(format!("re-extraction failed: {}", e)),
-                }, None),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),}, None),
             }
         }
         "pcap" => {
@@ -962,14 +1555,20 @@ fn crossgen_with_ir(
                 fields_agree: ir.fields.len() as u32,
                 fields_mismatch: 0,
                 error: None,
-            }, Some(ir.clone()))
+                splits_covered: 0,
+                field_diffs: Vec::new(),
+                failure_class: None,
+                quality_flags: Vec::new(),}, Some(ir.clone()))
         }
         _ => (CrossGenResult {
             target: target.to_string(), passed: false,
             original_fields: ir.fields.len(), roundtrip_fields: 0,
             fields_agree: 0, fields_mismatch: 0,
             error: Some(format!("unknown target: {}", target)),
-        }, None),
+            splits_covered: 0,
+            field_diffs: Vec::new(),
+            failure_class: None,
+            quality_flags: Vec::new(),}, None),
     }
 }
 
@@ -1422,6 +2021,11 @@ pub(crate) fn cmd_pipeline_matrix(
 pub(crate) fn cmd_crossgen(
     proto: &str,
     target: &str,
+    tier: &str,
+    report: Option<&Path>,
+    min_pass: usize,
+    update_cache: bool,
+    no_regressions: bool,
     json_output: bool,
     paths: &SourcePaths,
 ) -> Result<()> {
@@ -1432,60 +2036,9 @@ pub(crate) fn cmd_crossgen(
     };
 
     if proto == "all" {
-        // Batch mode: run all curated protocols
-        let table = name_mapping::protocol_table();
-        let mut all_results: Vec<serde_json::Value> = Vec::new();
-
-        for pn in &table {
-            let mut proto_results = Vec::new();
-            for &t in &targets {
-                if let Some(r) = crossgen_one(pn.canonical, t, paths) {
-                    proto_results.push(r);
-                }
-            }
-            if !proto_results.is_empty() {
-                let passed = proto_results.iter().filter(|r| r.passed).count();
-                let total = proto_results.len();
-                if !json_output {
-                    let detail: Vec<String> = proto_results
-                        .iter()
-                        .map(|r| {
-                            let s = if r.passed { "ok" } else { "FAIL" };
-                            format!("{}:{}", r.target, s)
-                        })
-                        .collect();
-                    println!(
-                        "  {} {:20} [{}/{}] {}",
-                        if passed == total { "✓" } else { "✗" },
-                        pn.canonical,
-                        passed,
-                        total,
-                        detail.join(" "),
-                    );
-                }
-                all_results.push(serde_json::json!({
-                    "protocol": pn.canonical,
-                    "passed": passed,
-                    "total": total,
-                    "results": proto_results,
-                }));
-            }
-        }
-
-        if json_output {
-            println!("{}", serde_json::to_string_pretty(&all_results)?);
-        } else {
-            let total_protos = all_results.len();
-            let fully_passed = all_results
-                .iter()
-                .filter(|r| r["passed"] == r["total"])
-                .count();
-            println!(
-                "\nCross-generator summary: {}/{} protocols fully passing",
-                fully_passed, total_protos
-            );
-        }
-        return Ok(());
+        return crossgen_batch(
+            &targets, tier, report, min_pass, update_cache, no_regressions, json_output, paths,
+        );
     }
 
     // Single protocol mode
@@ -1517,13 +2070,537 @@ pub(crate) fn cmd_crossgen(
             if r.fields_mismatch > 0 {
                 print!(", mismatch: {}", r.fields_mismatch);
             }
+            if let Some(ref class) = r.failure_class {
+                print!(", class: {}", class);
+            }
+            if !r.quality_flags.is_empty() {
+                print!(", flags: {}", r.quality_flags.join("+"));
+            }
             if let Some(ref e) = r.error {
                 print!(", error: {}", e);
             }
             println!(") [{}]", status);
+            // Phase 0.1: per-field mismatch detail
+            for d in &r.field_diffs {
+                println!(
+                    "        {:24} @bit {:<4} {:<3}b  {:<10} expected={} actual={}",
+                    d.name, d.offset_bits, d.size_bits, d.issue, d.expected, d.actual
+                );
+            }
         }
     }
 
     Ok(())
 }
 
+/// The scapy crossgen cache entry (no-regressions baseline).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ScapyCrossgenCacheEntry {
+    passed: bool,
+    /// failure bucket (A/B/D/G/other) — a change is a regression only
+    /// when pass flips to fail, so buckets are advisory
+    failure_class: Option<String>,
+    timestamp: String,
+}
+
+/// Path of the scapy crossgen cache (PROTO_AUDIT_SCAPY_CROSSGEN_CACHE,
+/// default scapy_crossgen_cache.json beside the binary / in the workdir).
+fn scapy_crossgen_cache_path() -> PathBuf {
+    PathBuf::from(
+        std::env::var("PROTO_AUDIT_SCAPY_CROSSGEN_CACHE")
+            .unwrap_or_else(|_| "scapy_crossgen_cache.json".to_string()),
+    )
+}
+
+/// Path of the scapy-build cache (PROTO_AUDIT_SCAPY_BUILD_CACHE, default
+/// scapy_build_cache.json) — the Phase 3 byte-exact build gate's
+/// no-regressions baseline. Separate from the class-level scapy cache: a
+/// build regression must not read as a class regression (and vice versa).
+fn scapy_build_cache_path() -> PathBuf {
+    PathBuf::from(
+        std::env::var("PROTO_AUDIT_SCAPY_BUILD_CACHE")
+            .unwrap_or_else(|_| "scapy_build_cache.json".to_string()),
+    )
+}
+
+/// Batch mode: run every protocol in the selected tier across all targets.
+///
+/// Phase 0 of the scapy generation plan:
+/// - `--tier curated|discovered|all` protocol selection (curated default)
+/// - parallel execution (each scapy protocol is a python subprocess)
+/// - per-protocol failure bucketing (A/B/D/G + quality flags C/E/F)
+/// - the scapy-gap set count (§3.1(a) upstream scope)
+/// - ratchet (`--min-pass`) + per-protocol no-regressions gates, mirroring
+///   `roundtrip --proto all --gate/--min-byte-exact/--no-regressions`
+fn crossgen_batch(
+    targets: &[&str],
+    tier: &str,
+    report: Option<&Path>,
+    min_pass: usize,
+    update_cache: bool,
+    no_regressions: bool,
+    json_output: bool,
+    paths: &SourcePaths,
+) -> Result<()> {
+    use rayon::prelude::*;
+
+    // Regression baselines are read BEFORE --update-cache can overwrite
+    // them — each cache only when its target is running (a scapy-build-only
+    // run must not demand the class-level cache, and vice versa)
+    let wants_scapy = targets.contains(&"scapy");
+    let wants_build = targets.contains(&"scapy-build");
+    let load_baseline = |path: PathBuf, env: &str| {
+        let raw = std::fs::read_to_string(&path).with_context(|| {
+            format!(
+                "--no-regressions needs a readable baseline cache at {} (set {})",
+                path.display(),
+                env
+            )
+        })?;
+        serde_json::from_str(&raw)
+            .with_context(|| format!("parsing baseline cache {}", path.display()))
+    };
+    let baseline: Option<std::collections::BTreeMap<String, ScapyCrossgenCacheEntry>> =
+        if no_regressions && wants_scapy {
+            Some(load_baseline(
+                scapy_crossgen_cache_path(),
+                "PROTO_AUDIT_SCAPY_CROSSGEN_CACHE",
+            )?)
+        } else {
+            None
+        };
+    let build_baseline: Option<std::collections::BTreeMap<String, ScapyCrossgenCacheEntry>> =
+        if no_regressions && wants_build {
+            Some(load_baseline(
+                scapy_build_cache_path(),
+                "PROTO_AUDIT_SCAPY_BUILD_CACHE",
+            )?)
+        } else {
+            None
+        };
+
+    // Tier protocol selection (Phase 0.2). Curated = the name-mapping table
+    // (the default, and the ratchet set). Discovered protocols build IR
+    // through the batch cache (scapy --dump-all / tshark PDML).
+    let tier_filter = TierFilter::from_str(tier);
+    let table = name_mapping::protocol_table();
+    let mut protos: Vec<(String, Option<crate::discovery::DiscoveredProtocol>)> = table
+        .iter()
+        .filter(|_| tier_filter != TierFilter::Discovered)
+        .map(|p| (p.canonical.to_string(), None))
+        .collect();
+    if tier_filter != TierFilter::Curated {
+        let discovery_state = DiscoveryState::load_from_env();
+        let discovered = discovery::all_protocols(&discovery_state);
+        let mut extra: Vec<(String, Option<crate::discovery::DiscoveredProtocol>)> = discovered
+            .into_iter()
+            .filter(|(_, dp)| dp.tier == crate::discovery::Tier::Discovered)
+            .map(|(name, dp)| (name, Some(dp)))
+            .collect();
+        extra.sort_by(|a, b| a.0.cmp(&b.0));
+        protos.extend(extra);
+    }
+
+    eprintln!(
+        "cross-gen --proto all: {} protocols × {} targets (tier: {})",
+        protos.len(),
+        targets.len(),
+        tier
+    );
+
+    // The scapy-gap set (Phase 0.4) is computed once, not per protocol
+    let scapy_gap = super::scapy_triage::scapy_gap_set();
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(std::env::var("CROSSGEN_WORKERS")
+            .ok()
+            .and_then(|w| w.parse().ok())
+            .unwrap_or(8))
+        .build()
+        .expect("failed to build rayon thread pool");
+
+    let mut triage = super::scapy_triage::ScapyTriage::new();
+    let mut all_results: Vec<serde_json::Value> = Vec::new();
+    // Per-protocol scapy pass state for the no-regressions gate / cache
+    let mut scapy_pass: std::collections::BTreeMap<String, ScapyCrossgenCacheEntry> =
+        std::collections::BTreeMap::new();
+    // Phase 3 build-gate pass state (its own cache — see
+    // scapy_build_cache_path)
+    let mut scapy_build_pass: std::collections::BTreeMap<String, ScapyCrossgenCacheEntry> =
+        std::collections::BTreeMap::new();
+    let timestamp = chrono_timestamp();
+
+    let mut rows: Vec<(String, Vec<CrossGenResult>)> = pool.install(|| {
+        protos
+            .par_iter()
+            .filter_map(|(name, dp)| {
+                let mut proto_results = Vec::new();
+                for &t in targets {
+                    let r = match dp {
+                        Some(dp) => {
+                            // Discovered protocol: build IR via the batch cache
+                            let batch = super::helpers::BatchCache::load(paths, &DiscoveryState::load_from_env());
+                            match build_rich_ir_discovered(dp, &batch, paths) {
+                                Ok(ir) => crossgen_one_with_ir(name, ir, t, paths),
+                                Err(e) => Some(CrossGenResult {
+                                    target: t.to_string(),
+                                    passed: false,
+                                    original_fields: 0,
+                                    roundtrip_fields: 0,
+                                    fields_agree: 0,
+                                    fields_mismatch: 0,
+                                    error: Some(format!("cannot build IR: {}", e)),
+                                    splits_covered: 0,
+                                    field_diffs: Vec::new(),
+                                    failure_class: None,
+                                    quality_flags: Vec::new(),
+                                }),
+                            }
+                        }
+                        None => crossgen_one(name, t, paths),
+                    };
+                    if let Some(r) = r {
+                        proto_results.push(r);
+                    }
+                }
+                if proto_results.is_empty() {
+                    None
+                } else {
+                    Some((name.clone(), proto_results))
+                }
+            })
+            .collect()
+    });
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+
+    for (name, proto_results) in &rows {
+        let passed = proto_results.iter().filter(|r| r.passed).count();
+        let total = proto_results.len();
+        if !json_output {
+            let detail: Vec<String> = proto_results
+                .iter()
+                .map(|r| {
+                    let s = if r.passed { "ok" } else { "FAIL" };
+                    format!("{}:{}", r.target, s)
+                })
+                .collect();
+            println!(
+                "  {} {:20} [{}/{}] {}",
+                if passed == total { "✓" } else { "✗" },
+                name,
+                passed,
+                total,
+                detail.join(" "),
+            );
+        }
+        // Record the scapy triage row (failure_class is set only for the
+        // scapy target; passing scapy results record the quality flags too).
+        // IR-build errors escape the scapy arm's decorator — bucket them
+        // here so the table keeps §2 classes separate from no-IR protocols.
+        if let Some(sr) = proto_results.iter().find(|r| r.target == "scapy") {
+            let failure_class = sr.failure_class.as_deref().or_else(|| {
+                match sr.error.as_deref() {
+                    Some(e)
+                        if e.contains("IR has no fields") || e.contains("cannot build IR") =>
+                    {
+                        Some("no_ir")
+                    }
+                    _ => None,
+                }
+            });
+            triage.record(name, sr.passed, failure_class, &sr.quality_flags);
+            scapy_pass.insert(
+                name.clone(),
+                ScapyCrossgenCacheEntry {
+                    passed: sr.passed,
+                    failure_class: failure_class.map(|s| s.to_string()),
+                    timestamp: timestamp.clone(),
+                },
+            );
+        }
+        // Phase 3 build gate state (own cache)
+        if let Some(br) = proto_results.iter().find(|r| r.target == "scapy-build") {
+            scapy_build_pass.insert(
+                name.clone(),
+                ScapyCrossgenCacheEntry {
+                    passed: br.passed,
+                    failure_class: None,
+                    timestamp: timestamp.clone(),
+                },
+            );
+        }
+        all_results.push(serde_json::json!({
+            "protocol": name,
+            "passed": passed,
+            "total": total,
+            "results": proto_results,
+        }));
+    }
+
+    // --update-cache writes the refreshed per-protocol baseline — only
+    // the caches whose target ran (a build-only run would otherwise wipe
+    // the class-level cache with an empty map)
+    if update_cache {
+        if wants_scapy {
+            let path = scapy_crossgen_cache_path();
+            std::fs::write(&path, serde_json::to_string_pretty(&scapy_pass)?)
+                .with_context(|| format!("writing {}", path.display()))?;
+            eprintln!("  scapy crossgen cache written to {}", path.display());
+        }
+        if wants_build {
+            let path = scapy_build_cache_path();
+            std::fs::write(&path, serde_json::to_string_pretty(&scapy_build_pass)?)
+                .with_context(|| format!("writing {}", path.display()))?;
+            eprintln!("  scapy build cache written to {}", path.display());
+        }
+    }
+
+    let fully_passed = all_results
+        .iter()
+        .filter(|r| r["passed"] == r["total"])
+        .count();
+
+    // The triage bucket table (Phase 0 acceptance artifact) + scapy-gap set
+    let triage_text = triage.render(tier, &scapy_gap);
+    let report_json = serde_json::json!({
+        "summary": {
+            "protocols": all_results.len(),
+            "fully_passing": fully_passed,
+        },
+        "scapy_triage": triage,
+        "scapy_gap": scapy_gap,
+    });
+    // Phase 2 acceptance driver outcome summary — the stack target's
+    // pass/fail triage (chained / native_shadowed / raw / no route);
+    // lands in stdout and at the end of the --report file
+    let stack_summary = if targets.contains(&"scapy-stack") {
+        let mut chained = 0;
+        let mut shadowed = 0;
+        let mut raw = 0;
+        let mut no_route = 0;
+        let mut other = 0;
+        for row in &all_results {
+            let Some(r) = row["results"]
+                .as_array()
+                .and_then(|rs| rs.iter().find(|r| r["target"] == "scapy-stack"))
+            else {
+                continue;
+            };
+            let err = r["error"].as_str().unwrap_or("");
+            if r["passed"].as_bool().unwrap_or(false) {
+                chained += 1;
+            } else if err.contains("native_shadowed") {
+                shadowed += 1;
+            } else if err.contains("stack: raw") {
+                raw += 1;
+            } else if err.contains("no native-parent route")
+                || err.contains("IR has no fields")
+                || err.contains("empty_leaf")
+            {
+                no_route += 1;
+            } else {
+                other += 1;
+            }
+        }
+        Some(format!(
+            "scapy-stack outcomes (scapy-generation-plan.md Phase 2): \
+             chained {} · native_shadowed {} · raw {} · no-route/no-IR/0-byte {} · other {}\n",
+            chained, shadowed, raw, no_route, other
+        ))
+    } else {
+        None
+    };
+
+    // Phase 3 build-gate outcome summary — byte-exact / first-diff /
+    // length-mismatch / helper-error buckets, printed and appended to the
+    // --report file
+    let build_summary = if targets.contains(&"scapy-build") {
+        let mut exact = 0;
+        let mut length = 0;
+        let mut diff = 0;
+        let mut errors = 0;
+        let mut no_ir = 0;
+        for row in &all_results {
+            let Some(r) = row["results"]
+                .as_array()
+                .and_then(|rs| rs.iter().find(|r| r["target"] == "scapy-build"))
+            else {
+                continue;
+            };
+            let err = r["error"].as_str().unwrap_or("");
+            if r["passed"].as_bool().unwrap_or(false) {
+                exact += 1;
+            } else if err.contains("empty reference") {
+                no_ir += 1;
+            } else if err.contains("length mismatch") {
+                length += 1;
+            } else if err.contains("byte ") || err.contains("differs") {
+                diff += 1;
+            } else {
+                errors += 1;
+            }
+        }
+        Some(format!(
+            "scapy-build outcomes (scapy-generation-plan.md Phase 3): \
+             byte-exact {} · first-diff {} · length-mismatch {} · errors {} · no-fixed-IR {}
+",
+            exact, diff, length, errors, no_ir
+        ))
+    } else {
+        None
+    };
+
+    if let Some(path) = report {
+        // The scapy triage table only exists on scapy-target runs —
+        // stack-only runs would print an empty 0/0 table
+        let mut text = String::new();
+        if targets.contains(&"scapy") {
+            text.push_str(&triage_text);
+        }
+        if let Some(ref s) = stack_summary {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(s);
+        }
+        if let Some(ref s) = build_summary {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(s);
+        }
+        std::fs::write(path, &text)?;
+        let mut jp = path.as_os_str().to_os_string();
+        jp.push(".json");
+        std::fs::write(PathBuf::from(jp), serde_json::to_string_pretty(&report_json)?)?;
+        eprintln!("  triage report written to {}", path.display());
+    }
+
+    if json_output {
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+            "summary": {
+                "protocols": all_results.len(),
+                "fully_passing": fully_passed,
+            },
+            "scapy_triage": triage,
+            "scapy_gap": super::scapy_triage::scapy_gap_set(),
+            "results": all_results,
+        }))?);
+    } else {
+        println!(
+            "\nCross-generator summary: {}/{} protocols fully passing",
+            fully_passed,
+            all_results.len()
+        );
+        // The bucket table is the Phase 0 deliverable — print it on
+        // scapy runs (and always to the --report file)
+        if targets.contains(&"scapy") {
+            println!();
+            print!("{}", triage_text);
+        }
+        // Phase 2 acceptance driver outcome summary
+        if let Some(ref s) = stack_summary {
+            println!("\n{}", s.trim_end());
+        }
+        // Phase 3 build-gate outcome summary
+        if let Some(ref s) = build_summary {
+            println!("\n{}", s.trim_end());
+        }
+    }
+
+    // Phase 0.5: per-protocol regression gate vs the checked-in baseline
+    if let Some(baseline) = &baseline {
+        let mut regressions = Vec::new();
+        let mut improvements = Vec::new();
+        for (name, entry) in baseline.iter() {
+            match scapy_pass.get(name) {
+                Some(now) => {
+                    if !now.passed && entry.passed {
+                        regressions.push(name.clone());
+                    } else if now.passed && !entry.passed {
+                        improvements.push(name.clone());
+                    }
+                }
+                // Protocols missing from the current run (tier change,
+                // renamed) do not gate — only measured-worse does
+                None => {}
+            }
+        }
+        for name in &improvements {
+            eprintln!(
+                "  improvement: {} now passing (commit the refreshed cache)",
+                name
+            );
+        }
+        if !regressions.is_empty() {
+            anyhow::bail!(
+                "SCAPY CROSSGEN REGRESSION GATE FAILED: {} protocol(s) worse than the baseline cache: {}",
+                regressions.len(),
+                regressions.join(", ")
+            );
+        }
+    }
+
+    // Phase 3 build gate: same per-protocol regression contract, own cache
+    if let Some(build_baseline) = &build_baseline {
+        let mut regressions = Vec::new();
+        let mut improvements = Vec::new();
+        for (name, entry) in build_baseline.iter() {
+            match scapy_build_pass.get(name) {
+                Some(now) => {
+                    if !now.passed && entry.passed {
+                        regressions.push(name.clone());
+                    } else if now.passed && !entry.passed {
+                        improvements.push(name.clone());
+                    }
+                }
+                None => {}
+            }
+        }
+        for name in &improvements {
+            eprintln!(
+                "  build improvement: {} now byte-exact (commit the refreshed cache)",
+                name
+            );
+        }
+        if !regressions.is_empty() {
+            anyhow::bail!(
+                "SCAPY BUILD REGRESSION GATE FAILED: {} protocol(s) worse than the baseline cache: {}",
+                regressions.len(),
+                regressions.join(", ")
+            );
+        }
+    }
+
+    // Ratchet: at least `min_pass` scapy protocols passing (the checked-in
+    // scapy_crossgen_baseline). The stack target runs single-target: its
+    // own ratchet counts fully_passed (all rows pass == the stack pass)
+    if min_pass > 0 {
+        let passing = if targets.contains(&"scapy") {
+            triage.counts.pass
+        } else {
+            fully_passed
+        };
+        if passing < min_pass {
+            anyhow::bail!(
+                "SCAPY CROSSGEN RATCHET FAILED: {} passing < baseline {}",
+                passing,
+                min_pass
+            );
+        }
+    }
+
+    Ok(())
+}
+
+/// Decode a hex string (from the scapy helper's `--build-test` output) to
+/// bytes; odd-length or non-hex input returns None.
+fn hex_to_bytes(s: &str) -> Option<Vec<u8>> {
+    let s = s.trim();
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok())
+        .collect()
+}

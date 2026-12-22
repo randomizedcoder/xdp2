@@ -341,7 +341,7 @@ impl ProtocolDef {
                 cursor += step.max(1);
             }
             // Append the terminator field, if any, after the last element.
-            if let RepeatTerm::EndMark { size_bits, .. } = &group.terminator {
+            if let RepeatTerm::EndMark { size_bits, value } = &group.terminator {
                 out.push(
                     FieldDef::new(
                         format!("{}_end_mark", group.name),
@@ -349,7 +349,11 @@ impl ProtocolDef {
                         *size_bits,
                         FieldType::Uint,
                     )
-                    .with_endian(Endian::Big),
+                    .with_endian(Endian::Big)
+                    // the sentinel value is a DEFAULT (both packers — the
+                    // pcap serializer here, the generated scapy class's
+                    // end-mark field — read it from this same definition)
+                    .with_default_value(value.to_string()),
                 );
             }
         }

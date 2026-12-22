@@ -46,6 +46,9 @@ StrField = "Bytes"
 StrFixedLenField = "Bytes"
 PacketField = "Bytes"
 PacketListField = "Bytes"
+# Generated module's EndMark list field (scapy-generation-plan.md Phase 3):
+# same accounting as PacketListField (Bytes, inherited sz/fmt)
+_SentinelListField = "Bytes"
 
 # Signed integer types
 SignedByteField = "Sint"

@@ -535,9 +535,37 @@ pub(crate) enum Commands {
         #[arg(long)]
         proto: String,
 
-        /// Target: etherparse, c, scapy, pcap, or all
+        /// Target: etherparse, c, scapy, scapy-stack, scapy-build, pcap, or all
         #[arg(long, default_value = "all")]
         target: String,
+
+        /// Tier filter for --proto all (curated|discovered|all)
+        #[arg(long, default_value = "curated")]
+        tier: String,
+
+        /// Write the triage report to this path (a .json sibling is
+        /// written too); buckets every scapy failure into classes A–G
+        /// (scapy-generation-plan.md §2) + other
+        #[arg(long)]
+        report: Option<PathBuf>,
+
+        /// Ratchet floor: minimum fully-passing protocol count for
+        /// --proto all to exit 0 (0 = skip; the checked-in
+        /// scapy_crossgen_baseline)
+        #[arg(long, default_value = "0")]
+        min_pass: usize,
+
+        /// Write per-protocol results to the scapy crossgen cache
+        /// (PROTO_AUDIT_SCAPY_CROSSGEN_CACHE, default
+        /// scapy_crossgen_cache.json)
+        #[arg(long)]
+        update_cache: bool,
+
+        /// Regression gate: fail when any protocol measured worse than the
+        /// checked-in scapy crossgen cache (the baseline is read BEFORE
+        /// --update-cache can overwrite it)
+        #[arg(long)]
+        no_regressions: bool,
 
         #[command(flatten)]
         paths: SourcePaths,
@@ -573,6 +601,25 @@ pub(crate) enum Commands {
         out: Option<PathBuf>,
 
         /// Print to stdout without writing files
+        #[arg(long)]
+        dry_run: bool,
+
+        #[command(flatten)]
+        paths: SourcePaths,
+    },
+
+    /// Generate the importable scapy/proto_audit package (Phase 4 of
+    /// scapy-generation-plan.md): one module per scapy-gap-set protocol plus
+    /// an __init__.py class registry, from in-tree IR. The committed tree is
+    /// the source for upstream PRs; the proto-audit-scapy-pkg nix gate fails
+    /// when it drifts from a fresh generation.
+    #[command(name = "gen-scapy-pkg")]
+    GenScapyPkg {
+        /// Output directory for the package (default: samples/proto_audit/scapy/proto_audit)
+        #[arg(long)]
+        outdir: Option<PathBuf>,
+
+        /// Print what would be written without touching the tree
         #[arg(long)]
         dry_run: bool,
 
