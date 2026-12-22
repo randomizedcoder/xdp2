@@ -127,13 +127,21 @@ lua_script:wireshark-plugin/init.lua -T pdml`).
 
 ### Phase 2 — Upstream C dissectors, family by family (weeks–months, the real project) ⬜
 
-**Packet 1 (Falcon) is ported and gated** — `wireshark-c/packet-falcon.c`
+**Packet 1 (Falcon) and packet 2 (DSA/EDSA) are ported and gated.**
+The §3 acceptance test is a generic per-family nix gate,
+`nix/proto-audit-c-plugin.nix` (instantiated per family in flake.nix —
+`nix build .#proto-audit-falcon-plugin`,
+`nix build .#proto-audit-dsa-plugin`, …). Each instantiation lists the
+family's C sources, the Lua file(s) the port replaces, the protocols
+that must stay Gold, the template-backed subset that must stay
+byte_exact, and the captures whose PDML must match the Lua reference.
+
+**Packet 1 (Falcon)** — `wireshark-c/packet-falcon.c`
 (upstream in-tree style: GLib conventions, `proto_register_falcon` /
 `proto_handoff_falcon`, hf[]/ett[]/expert arrays, value_string tables)
 plus `wireshark-c/falcon-plugin.c` (loadable-plugin glue, the
 `doc/plugins.example/hello.c` pattern from the Wireshark tree). The
-§3 acceptance test is implemented as the nix gate
-`nix build .#proto-audit-falcon-plugin`:
+gate:
 
 - compiles the plugin against the **same pinned wireshark-cli 4.6.4**
   the audit uses (the `.dev` output; in-tree-style includes resolve
@@ -186,6 +194,30 @@ account, `git-review` submission against
 (one of `pcap_templates/falcon_*.pcap` — exported_pdu/GUE-style fake
 stacks may need re-encapsulation as plain UDP), review rounds.
 
+**Packet 2 (DSA/EDSA) is ported and gated** —
+`wireshark-c/packet-dsa_edsa.c` + `wireshark-c/dsa-plugin.c`, gate
+`nix build .#proto-audit-dsa-plugin`:
+
+- `dsa` (the 4-byte tag; no ethertype — reachable by name only,
+  packet-exported_pdu's DISSECTOR_NAME or decode-as) and `edsa`
+  (EtherType 0xDADA, the kernel's ETH_P_EDSA) in one file, mirroring
+  the Lua's two protos;
+- EDSA chains the inner ethertype through the ethertype dissector
+  table, exactly like the Lua's `DissectorTable.get("ethertype"):try`;
+- both layers use custom item labels ("Marvell DSA tag" / "Marvell
+  EDSA tag") reproduced in C via `proto_item_set_text` — the first
+  ports to need it (Falcon's layers use the default proto names);
+- result: DSA/EDSA **Gold** (2/4, 2/6), **byte_exact**, PDML
+  byte-identical on `dsa.pcap` + `edsa.pcap` — first-compile clean,
+  no Lua bugs found this time.
+
+Gerrit discussion points recorded for this packet: the kernel-side
+attribution (Linux `net/dsa/tag_dsa.c` is the authoritative wire
+format — GPLv2, compatible), and that a regular-DSA frame has no
+ethertype a table could match, so DSA can only be reached by name
+(an upstream reviewer may ask for a dedicated DLT/encap instead —
+cite `specs/dsa.md`'s modeling notes).
+
 Work packets in priority order. Each packet:
 C port of the Lua (GLib conventions per `doc/README.dissector`),
 correct registration, sample capture from our templates, Gerrit
@@ -194,7 +226,7 @@ submission, review rounds, then the §3 acceptance test.
 | # | Family | Protos | Registration upstream | Spec / licensing | Notes & risks |
 |---|--------|--------|----------------------|------------------|---------------|
 | 1 | **Falcon** | 9 | `udp.port 7777` dispatcher + per-message sub-layers — **C port done** (`wireshark-c/packet-falcon.c`, §3 gate `nix build .#proto-audit-falcon-plugin`: 9/9 Gold, 7/7 byte_exact, PDML ≡ Lua; port registered as a changeable preference since IANA has not assigned 7777) | OCP-NET Falcon Rev 0.9 (public) | Highest value: nothing on earth dissects it. Check IANA port 7777 (unassigned? cite allocation) before claiming default port; consider decode-as-only registration |
-| 2 | **DSA/EDSA** | 2 | EDSA: `ethertype` 0xDADA; DSA: exported_pdu name (an original-mode DSA frame has *no* ethertype — the tag occupies the slot; that discussion point goes in the commit message) | Linux `net/dsa/tag_dsa.c` (GPL-2.0 → Wireshark GPLv2-compatible, attribute) | Real kernel DSA is DLT-less; upstream may want a dedicated encap. Our 10-byte model vs kernel 8-byte EDSA documented in `specs/dsa.md` |
+| 2 | **DSA/EDSA** | 2 | EDSA: `ethertype` 0xDADA; DSA: exported_pdu name (an original-mode DSA frame has *no* ethertype — the tag occupies the slot; that discussion point goes in the commit message) — **C port done** (`wireshark-c/packet-dsa_edsa.c`, §3 gate `nix build .#proto-audit-dsa-plugin`: DSA/EDSA Gold, byte_exact, PDML ≡ Lua) | Linux `net/dsa/tag_dsa.c` (GPL-2.0 → Wireshark GPLv2-compatible, attribute) | Real kernel DSA is DLT-less; upstream may want a dedicated encap. Our 10-byte model vs kernel 8-byte EDSA documented in `specs/dsa.md` |
 | 3 | **SRP** | 10 | **filter-name collision**: stock `srp` belongs to an unrelated protocol → likely `scsi.srp` (Wireshark convention: dotted sub-protocol names); registration is a review topic — SRP is an RDMA transport, reached via IB CM private data the way our NVMe_RDMA_CM templates chain it | T10 SRP r16a (not redistributable — implement-not-copy, exactly like existing Wireshark T10 dissectors) | 10 message types all dissect from one capture via our opcode defaults; templates cover the whole family |
 | 4 | **SSP/SAS/ATA** | 8 | SCSI/SAS tables; same collision for `ssp` → `scsi.ssp` / `sas` | T10 SAS-3, T13 Serial ATA (implement-not-copy) | ATA FIS is a natural packet-ata.c fit |
 | 5 | **GUE** | 1 | `udp.port 6080` (RFC-assigned) + inner-IP chain by class/ctype | RFC 8926 + draft vendored in `specs/` | Straightforward; our covered-split lessons (hlen flags → varint) already encode the subtleties |
@@ -289,5 +321,8 @@ or a documented IR/defect fix in this repo.
 2. ✅ ~~Open the Falcon C port (packet-falcon.c)~~ (done —
    `wireshark-c/packet-falcon.c` + `nix build .#proto-audit-falcon-plugin`;
    next: Gerrit submission, see Phase 2 notes)
+2b. ✅ ~~DSA/EDSA C port (packet 2)~~ (done —
+   `wireshark-c/packet-dsa_edsa.c` + `nix build .#proto-audit-dsa-plugin`,
+   the generic per-family gate `nix/proto-audit-c-plugin.nix`)
 3. File the gsm_ipa/4222 port-squatting question upstream
    (unblocks NATS).
