@@ -284,13 +284,17 @@ to ~17 min.
 **Acceptance:** ✅ `proto-audit-scapy-build` gate (410 ratchet, 0
 first-diff); regressions block via the cache.
 
-### Phase 4 — Packaging + upstream (ongoing) ⬜
+### Phase 4 — Packaging + upstream (ongoing) — 4.1/4.2/4.4 ✅, first kit done
 
 1. Materialize `scapy/proto_audit/` — one module per protocol,
    `__init__.py` exporting the class registry, generated from IR and
    committed (the `patches/scapy/` overlay pattern already exists).
 2. Nix: a flake output that installs the package into a scapy-capable
    python env; a smoke test that imports the whole tree.
+   **Landed: `proto-audit-scapy-pkg`** — regenerates from current IR,
+   fails on drift vs the committed tree, and smoke-tests the fresh
+   package (every module imports, every class instantiates and builds:
+   217/217).
 3. Upstream PRs to [secdev/scapy](https://github.com/secdev/scapy) for
    the **gap set** only (protocols scapy lacks — the Phase 0 count),
    one family per PR, same licensing posture as
@@ -299,11 +303,22 @@ first-diff); regressions block via the cache.
    natural submission format.
 4. Docs: `code-generation.md` grows the scapy-target verification
    section; `README.md` shows installing + using the package.
+   **Landed** (plus `docs/upstream-contribution.md`, the contribution
+   workflow index).
 
-**Acceptance:** `nix build .#proto-audit-scapy-pkg` produces the
-importable package; first upstream PR submitted (link from
-`docs/upstream-contribution.md`, which already covers the
-libpcap/etherparse/trading-patch workflow).
+**Phase 4.1 landed:** `gen-scapy-pkg` — 217 modules of the 339-protocol
+gap set (122 have no extractable IR) + generated `__init__.py` class
+registry, committed at `scapy/proto_audit/`. **Phase 4.3 kit done:**
+[eCPRI](../upstream/scapy/ecpri/) — upstream-format module (header,
+msg-type dispatch, C-bit concatenation, one-way delay measurement),
+15/15 UTscapy tests, tshark 4.6 cross-dissection agreement; PR text
+and submission steps in the kit README. Subsequent families follow
+the same pattern (one PR per family).
+
+**Acceptance:** ✅ `nix build .#proto-audit-scapy-pkg` produces the
+importable package (drift + smoke gate). First upstream kit complete
+and verified (`upstream/scapy/ecpri/`); PR to secdev/scapy pending —
+see `docs/upstream-contribution.md`.
 
 ## 5. Milestones
 
@@ -313,7 +328,7 @@ libpcap/etherparse/trading-patch workflow).
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
 | M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) |
 | M4 (Phase 3) | ✅ First byte-exact build ratchet (410/567; `proto-audit-scapy-build` gate); 0 first-diff |
-| M5 (Phase 4) | Importable `scapy/proto_audit/` package + first upstream PR |
+| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (217 layers, drift + smoke gate); first upstream kit (eCPRI) verified — PR pending |
 
 ## 6. Non-goals
 
@@ -347,4 +362,7 @@ libpcap/etherparse/trading-patch workflow).
    `proto-audit-scapy-build` nix gate, 0 first-diff; generator defaults
    mirrored with the pcap serializer — address strings, LE fields,
    end-mark sentinels, tailpad; discovery memoization as a bonus).
-7. ⬜ Phase 4: importable `scapy/proto_audit/` package + upstream PRs.
+7. ⬜→◐ Phase 4: importable `scapy/proto_audit/` package + upstream PRs
+   — 4.1/4.2/4.4 done (`gen-scapy-pkg`, `proto-audit-scapy-pkg` drift +
+   smoke gate, docs); 4.3 first kit (eCPRI) verified, PR pending;
+   subsequent families follow `docs/upstream-contribution.md`.

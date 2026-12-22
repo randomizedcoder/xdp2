@@ -15,6 +15,8 @@ Key targets:
 - `nix build .#proto-audit-scapy-crossgen` — scapy class-level cross-gen gate (ratchet `scapy_crossgen_baseline`, currently 418)
 - `nix build .#proto-audit-scapy-stack` — scapy payload-chain gate: generated classes chain through `bind_layers` (ratchet `scapy_stack_baseline`, currently 115)
 - `nix build .#proto-audit-scapy-build` — scapy byte-exact build gate: `bytes(pkt)` from generated defaults must equal the serializer-packed IR (ratchet `scapy_build_baseline`, currently 410)
+- `nix build .#proto-audit-scapy-pkg` — scapy package gate: regenerates the committed `scapy/proto_audit/` tree (217 gap-set modules) from IR, fails on drift, smoke-tests import+build of every class
+- `nix run .#proto-audit -- gen-scapy-pkg` — regenerate the importable scapy/proto_audit package (commit after IR/generator changes; the pkg gate fails on drift)
 - `nix run .#proto-audit -- <subcommand>` — run proto-audit interactively
 - `nix develop --command cargo test` — run Rust tests (from samples/proto_audit/)
 

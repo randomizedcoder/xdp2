@@ -1,9 +1,17 @@
-# Upstream Contribution Guide for Trading Protocols
+# Upstream Contribution Guide for Trading Protocols (and the Scapy Gap Set)
 
 proto-audit generates trading-protocol definitions from OMI (Open Markets
 Initiative) c-structs and can emit artifacts suitable for upstream
 contribution to multiple open-source projects. This document describes the
 contribution targets, generated artifacts, and submission workflow for each.
+
+Beyond the trading set, the **scapy gap-set campaign** (curated protocols
+with no native scapy layer — see
+[scapy-generation-plan.md](scapy-generation-plan.md) Phase 4 and
+[patching.md](patching.md) for the overlay-patch architecture) ships
+through the same posture: **implement-not-copy** (public specs only,
+cross-verified against tshark), one family per PR — see
+[Scapy Gap-Set Contributions](#scapy-gap-set-contributions) below.
 
 ## Source Coverage
 
@@ -81,6 +89,33 @@ A contrib module (e.g., `scapy/contrib/itch_v5.py`) containing:
 4. Add `bind_layers()` for SoupBinTCP → ITCH message type dispatch
 5. Write tests using `scapy.utils.rdpcap()` with OMI sample PCAPs
 6. Submit PR to secdev/scapy following their contribution guide
+
+## Scapy Gap-Set Contributions
+
+The scapy-gap set (339 of 567 curated protocols have no native scapy
+layer, contrib included) is what `scapy/proto_audit/` is generated from
+(`gen-scapy-pkg`; the `proto-audit-scapy-pkg` gate proves the package
+imports, instantiates and builds every class, and fails on drift).
+Actual submissions are **one family per PR**, hand-finished into
+scapy's contribution format from the public specification:
+
+1. Pick a gap-set family; confirm absence in scapy (including
+   `scapy.contrib.*`).
+2. Implement the module in scapy contrib format
+   (`scapy.contrib.description`/`status` headers, module docstring with
+   usage, GPL-2.0-only SPDX header).
+3. Verify: UTscapy campaign in `test/contrib/<name>.uts`, plus
+   cross-dissection of module-built packets against tshark (the
+   proto-audit discipline — field-level agreement, not eyeballing).
+4. Kit it under `upstream/scapy/<family>/` (module, `.uts`, local
+   driver, README with submission steps + PR description draft).
+5. Submit: fork secdev/scapy, copy module + test, run the in-tree test
+   runner and flake8, open the PR.
+
+**Status:** the first kit — [eCPRI](../upstream/scapy/ecpri/)
+(spec at <https://www.ecpri.org/>, no scapy layer, high 5G fronthaul
+demand) — is complete and verified (15/15 UTscapy tests, tshark 4.6
+cross-dissection agreement). PR to secdev/scapy pending.
 
 ## Upstream Target: Kaitai Struct Formats
 

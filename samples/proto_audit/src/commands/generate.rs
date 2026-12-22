@@ -780,6 +780,113 @@ pub(crate) fn cmd_gen_patches(
     Ok(())
 }
 
+/// Generate the importable `scapy/proto_audit/` package (Phase 4.1 of
+/// scapy-generation-plan.md): one module per scapy-gap protocol with
+/// extractable IR, plus an `__init__.py` exporting the class registry.
+/// The committed tree is the source for upstream PRs; regenerate with
+/// this command whenever IR or the generator changes (the
+/// `proto-audit-scapy-pkg` nix gate fails on drift).
+pub(crate) fn cmd_gen_scapy_pkg(
+    out_dir: Option<PathBuf>,
+    dry_run: bool,
+    paths: &SourcePaths,
+) -> Result<()> {
+    use rayon::prelude::*;
+
+    let gap = super::scapy_triage::scapy_gap_set();
+    eprintln!(
+        "gen-scapy-pkg: scapy-gap set is {} of {} curated protocols",
+        gap.gap.len(),
+        gap.total
+    );
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(
+            std::env::var("CROSSGEN_WORKERS")
+                .ok()
+                .and_then(|w| w.parse().ok())
+                .unwrap_or(8),
+        )
+        .build()
+        .context("failed to build rayon thread pool")?;
+
+    // (module name, class name, module source) — skip gap protocols with
+    // no extractable IR (or IR with no fields, e.g. variable-length-only)
+    let mut built: Vec<(String, String, String)> = pool.install(|| {
+        gap.gap
+            .par_iter()
+            .filter_map(|name| {
+                let ir = build_rich_ir(name, paths).ok()?;
+                if ir.fields.is_empty() {
+                    return None;
+                }
+                let class = generator::canonical_to_pascal(&ir.name);
+                let module = generator::generate_scapy(&ir);
+                Some((generator::canonical_to_snake(&ir.name), class, module))
+            })
+            .collect()
+    });
+    built.sort_by(|a, b| a.0.cmp(&b.0));
+
+    // A shadowed import or duplicated class name makes the registry
+    // silently wrong — fail loudly instead.
+    for pair in built.windows(2) {
+        if pair[0].0 == pair[1].0 {
+            anyhow::bail!(
+                "module name collision: {} ({} and {})",
+                pair[0].0,
+                pair[0].1,
+                pair[1].1
+            );
+        }
+        if pair[0].1 == pair[1].1 {
+            anyhow::bail!(
+                "class name collision: {} (modules {} and {})",
+                pair[0].1,
+                pair[0].0,
+                pair[1].0
+            );
+        }
+    }
+
+    let registry: Vec<(String, String)> = built
+        .iter()
+        .map(|(m, c, _)| (m.clone(), c.clone()))
+        .collect();
+    let init = generator::generate_scapy_pkg_init(&registry);
+
+    let out_dir =
+        out_dir.unwrap_or_else(|| PathBuf::from("samples/proto_audit/scapy/proto_audit"));
+
+    if dry_run {
+        println!("would write {} to:", out_dir.display());
+        for (module, class, _) in &built {
+            println!("  {}.py ({})", module, class);
+        }
+        println!("  __init__.py ({} classes)", built.len());
+        return Ok(());
+    }
+
+    std::fs::create_dir_all(&out_dir)
+        .with_context(|| format!("creating {}", out_dir.display()))?;
+    for (module, _, source) in &built {
+        let path = out_dir.join(format!("{}.py", module));
+        std::fs::write(&path, source)
+            .with_context(|| format!("writing {}", path.display()))?;
+    }
+    let init_path = out_dir.join("__init__.py");
+    std::fs::write(&init_path, &init)
+        .with_context(|| format!("writing {}", init_path.display()))?;
+
+    eprintln!(
+        "\nWrote {} modules + __init__.py to {} ({} gap protocols had no extractable IR)",
+        built.len(),
+        out_dir.display(),
+        gap.gap.len() - built.len()
+    );
+    Ok(())
+}
+
 /// Generate etherparse Rust struct patches from corpus PDML data.
 ///
 /// For each protocol that has tshark PDML data in the corpus but no existing
