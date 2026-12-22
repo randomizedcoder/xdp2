@@ -317,7 +317,8 @@ the same pattern (one PR per family).
 
 **Acceptance:** ✅ `nix build .#proto-audit-scapy-pkg` produces the
 importable package (drift + smoke gate). First upstream kit complete
-and verified (`upstream/scapy/ecpri/`); PR to secdev/scapy pending —
+and verified (`upstream/scapy/ecpri/`); **submitted:
+[secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365)** —
 see `docs/upstream-contribution.md`.
 
 ## 5. Milestones
@@ -328,7 +329,7 @@ see `docs/upstream-contribution.md`.
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
 | M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) |
 | M4 (Phase 3) | ✅ First byte-exact build ratchet (410/567; `proto-audit-scapy-build` gate); 0 first-diff |
-| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (217 layers, drift + smoke gate); first upstream kit (eCPRI) verified — PR pending |
+| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (217 layers, drift + smoke gate); first upstream PR submitted ([secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365)) |
 
 ## 6. Non-goals
 
@@ -364,5 +365,6 @@ see `docs/upstream-contribution.md`.
    end-mark sentinels, tailpad; discovery memoization as a bonus).
 7. ⬜→◐ Phase 4: importable `scapy/proto_audit/` package + upstream PRs
    — 4.1/4.2/4.4 done (`gen-scapy-pkg`, `proto-audit-scapy-pkg` drift +
-   smoke gate, docs); 4.3 first kit (eCPRI) verified, PR pending;
+   smoke gate, docs); 4.3 first kit (eCPRI) verified and submitted —
+   [secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365);
    subsequent families follow `docs/upstream-contribution.md`.

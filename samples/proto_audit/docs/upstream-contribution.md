@@ -115,7 +115,9 @@ scapy's contribution format from the public specification:
 **Status:** the first kit — [eCPRI](../upstream/scapy/ecpri/)
 (spec at <https://www.ecpri.org/>, no scapy layer, high 5G fronthaul
 demand) — is complete and verified (15/15 UTscapy tests, tshark 4.6
-cross-dissection agreement). PR to secdev/scapy pending.
+cross-dissection agreement). **Submitted:
+[secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365)**
+(commit carries their `AI-Assisted` disclosure tag per CONTRIBUTING.md).
 
 ## Upstream Target: Kaitai Struct Formats
 

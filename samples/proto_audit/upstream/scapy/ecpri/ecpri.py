@@ -29,7 +29,6 @@ The Payload Size is derived from the body on build.
 
 from scapy.config import conf
 from scapy.error import warning
-from scapy.packet import Packet, bind_layers
 from scapy.fields import (
     BitField,
     ByteEnumField,
@@ -40,6 +39,7 @@ from scapy.fields import (
     XLongField,
 )
 from scapy.layers.l2 import Ether
+from scapy.packet import Packet, bind_layers
 
 _ecpri_revision = 1
 
