@@ -218,6 +218,39 @@ ethertype a table could match, so DSA can only be reached by name
 (an upstream reviewer may ask for a dedicated DLT/encap instead —
 cite `specs/dsa.md`'s modeling notes).
 
+**Packet 3 (SRP) is ported and gated** —
+`wireshark-c/packet-srp.c` + `wireshark-c/srp-plugin.c`, gate
+`nix build .#proto-audit-srp-plugin`:
+
+- one flat layer, exactly like the Lua's single `Proto`: all ten IU
+  layouts (login req/rsp/rej, cmd, rsp, tsk_mgmt, i/t_logout,
+  cred req/rsp) dispatched off byte 0, every field directly under
+  the `scsi.srp` item — no sub-trees at all;
+- the short-name collision is real and bit immediately: stock
+  Wireshark's H.324 SRP (packet-srp.c) already claims short name
+  `SRP` and filter `srp`, so the C port registers as
+  name `SCSI RDMA Protocol`, short name `SCSI RDMA`, filter
+  `scsi.srp` (the column still reads "SRP" via the explicit
+  `col_set_str`, byte-identical to the Lua's
+  `pinfo.cols.protocol`). Field names don't collide: stock owns
+  `srp.header/seqno/crc/crc_bad`, ours are `srp.opcode` etc.;
+- truncated IUs: the Lua silently drops out-of-range `tree:add`s, so
+  a short frame shows exactly the fields that fit — reproduced in C
+  with a guarded `srp_add_item` helper (bounds-check every offset,
+  add only what's fully present) instead of the usual
+  thrown-exception truncation story, keeping PDML byte-identical on
+  the audit's degenerate templates while still fuzz-safe;
+- result: **10/10 Gold, 10/10 byte_exact, 10/10 PDML-identical** —
+  first-compile clean.
+
+Gerrit discussion points recorded for this packet: the `scsi.srp`
+vs `srp` naming review topic (the plan table's original flag — now
+with the concrete resolution), the register-by-name-only handoff
+(SRP has no port/ethertype to key on; exported_pdu's DISSECTOR_NAME
+tag resolves it, and live traffic uses decode-as on the RDMA
+transport), and that T10 r16a is implement-not-copy like the
+existing in-tree T10 dissectors.
+
 Work packets in priority order. Each packet:
 C port of the Lua (GLib conventions per `doc/README.dissector`),
 correct registration, sample capture from our templates, Gerrit
@@ -227,7 +260,7 @@ submission, review rounds, then the §3 acceptance test.
 |---|--------|--------|----------------------|------------------|---------------|
 | 1 | **Falcon** | 9 | `udp.port 7777` dispatcher + per-message sub-layers — **C port done** (`wireshark-c/packet-falcon.c`, §3 gate `nix build .#proto-audit-falcon-plugin`: 9/9 Gold, 7/7 byte_exact, PDML ≡ Lua; port registered as a changeable preference since IANA has not assigned 7777) | OCP-NET Falcon Rev 0.9 (public) | Highest value: nothing on earth dissects it. Check IANA port 7777 (unassigned? cite allocation) before claiming default port; consider decode-as-only registration |
 | 2 | **DSA/EDSA** | 2 | EDSA: `ethertype` 0xDADA; DSA: exported_pdu name (an original-mode DSA frame has *no* ethertype — the tag occupies the slot; that discussion point goes in the commit message) — **C port done** (`wireshark-c/packet-dsa_edsa.c`, §3 gate `nix build .#proto-audit-dsa-plugin`: DSA/EDSA Gold, byte_exact, PDML ≡ Lua) | Linux `net/dsa/tag_dsa.c` (GPL-2.0 → Wireshark GPLv2-compatible, attribute) | Real kernel DSA is DLT-less; upstream may want a dedicated encap. Our 10-byte model vs kernel 8-byte EDSA documented in `specs/dsa.md` |
-| 3 | **SRP** | 10 | **filter-name collision**: stock `srp` belongs to an unrelated protocol → likely `scsi.srp` (Wireshark convention: dotted sub-protocol names); registration is a review topic — SRP is an RDMA transport, reached via IB CM private data the way our NVMe_RDMA_CM templates chain it | T10 SRP r16a (not redistributable — implement-not-copy, exactly like existing Wireshark T10 dissectors) | 10 message types all dissect from one capture via our opcode defaults; templates cover the whole family |
+| 3 | **SRP** | 10 | **filter-name collision**: stock `srp` belongs to the H.324 SRP — **C port done** (`wireshark-c/packet-srp.c`, §3 gate `nix build .#proto-audit-srp-plugin`: 10/10 Gold, 10/10 byte_exact, PDML ≡ Lua; resolved as `scsi.srp` per Wireshark's dotted sub-protocol convention, short name `SCSI RDMA`, column still "SRP") | T10 SRP r16a (not redistributable — implement-not-copy, exactly like existing Wireshark T10 dissectors) | 10 message types all dissect from one capture via our opcode defaults; templates cover the whole family |
 | 4 | **SSP/SAS/ATA** | 8 | SCSI/SAS tables; same collision for `ssp` → `scsi.ssp` / `sas` | T10 SAS-3, T13 Serial ATA (implement-not-copy) | ATA FIS is a natural packet-ata.c fit |
 | 5 | **GUE** | 1 | `udp.port 6080` (RFC-assigned) + inner-IP chain by class/ctype | RFC 8926 + draft vendored in `specs/` | Straightforward; our covered-split lessons (hlen flags → varint) already encode the subtleties |
 | 6 | **NETCONF** | 1 | `tcp.port 830` | RFC 6241/6242 vendored | Real submission should handle base:1.0 EOM (`]]>]]>`) framing too; ours covers chunked |
@@ -324,5 +357,7 @@ or a documented IR/defect fix in this repo.
 2b. ✅ ~~DSA/EDSA C port (packet 2)~~ (done —
    `wireshark-c/packet-dsa_edsa.c` + `nix build .#proto-audit-dsa-plugin`,
    the generic per-family gate `nix/proto-audit-c-plugin.nix`)
+2c. ✅ ~~SRP C port (packet 3)~~ (done — `wireshark-c/packet-srp.c` +
+   `nix build .#proto-audit-srp-plugin`)
 3. File the gsm_ipa/4222 port-squatting question upstream
    (unblocks NATS).

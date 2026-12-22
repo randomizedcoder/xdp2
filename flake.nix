@@ -1070,6 +1070,28 @@
           ];
         };
 
+        # Packet 3 — SCSI RDMA Protocol (single scsi.srp layer, all ten
+        # IU types; reached via exported_pdu's DISSECTOR_NAME tag).
+        proto-audit-srp-plugin = import ./nix/proto-audit-c-plugin.nix {
+          inherit pkgs protoAuditSources proto-audit-bin proto-audit;
+          name = "srp";
+          cFiles = [ "packet-srp.c" "srp-plugin.c" ];
+          dropLua = [ "scsi_srp.lua" ];
+          validateProtos = [
+            "SRP_Login_Req" "SRP_Login_Rsp" "SRP_Login_Rej" "SRP_Cmd"
+            "SRP_Rsp" "SRP_TSK_Mgmt" "SRP_I_Logout" "SRP_T_Logout"
+            "SRP_Cred_Req" "SRP_Cred_Rsp"
+          ];
+          rtProtos = [ "SRP_Login_Req" "SRP_Login_Rsp" "SRP_Login_Rej" "SRP_Cmd" "SRP_Rsp" "SRP_TSK_Mgmt" "SRP_I_Logout" "SRP_T_Logout" "SRP_Cred_Req" "SRP_Cred_Rsp" ];
+          # probe is an anchored grep -E fragment: match the layer's
+          # <proto name="scsi.srp"> line AND every <field name="srp.·">.
+          pdmlCaptures = map
+            (cap: { cap = cap; probe = "(scsi\\.srp|srp\\.)"; })
+            [ "srp_cmd" "srp_cred_req" "srp_cred_rsp" "srp_i_logout"
+              "srp_login_rej" "srp_login_req" "srp_login_rsp" "srp_rsp"
+              "srp_t_logout" "srp_tsk_mgmt" ];
+        };
+
         # Import development shell module
         devshell = import ./nix/devshell.nix {
           inherit pkgs lib llvmConfig compilerConfig envVars;
@@ -1194,7 +1216,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation
