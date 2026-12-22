@@ -183,7 +183,30 @@ impl DiscoveryState {
 ///
 /// Curated protocols always win in case of conflicts (same tshark filter name).
 /// Returns a map from canonical name → DiscoveredProtocol.
+///
+/// Results are memoized per process: discovery walks the full tshark/scapy
+/// registries with fuzzy matching (seconds of work), and a single command
+/// (e.g. `validate`) recomputes it per protocol via `build_proto_map`.
+/// The cache is keyed on the `PROTO_AUDIT_*_REGISTRY` paths so callers that
+/// load different registries in the same process get fresh results.
 pub fn all_protocols(state: &DiscoveryState) -> BTreeMap<String, DiscoveredProtocol> {
+    use std::sync::Mutex;
+    static CACHE: Mutex<Option<(String, BTreeMap<String, DiscoveredProtocol>)>> = Mutex::new(None);
+
+    let fingerprint = format!(
+        "{}|{}|{}",
+        std::env::var("PROTO_AUDIT_TSHARK_REGISTRY").unwrap_or_default(),
+        std::env::var("PROTO_AUDIT_SCAPY_REGISTRY").unwrap_or_default(),
+        std::env::var("PROTO_AUDIT_KERNEL_REGISTRY").unwrap_or_default(),
+    );
+    if let Ok(guard) = CACHE.lock() {
+        if let Some((cached_fp, cached)) = guard.as_ref() {
+            if *cached_fp == fingerprint {
+                return cached.clone();
+            }
+        }
+    }
+
     let mut result = BTreeMap::new();
 
     // Step 1: Load all curated protocols as Tier 1
@@ -295,17 +318,20 @@ pub fn all_protocols(state: &DiscoveryState) -> BTreeMap<String, DiscoveredProto
 
     // Step 3: Add Scapy-only protocols not already matched
     if let Some(ref scapy_reg) = state.scapy {
+        // Index the normalized scapy-class names already present in the map
+        // so each registry class is an O(1) membership test instead of a
+        // linear scan over every existing entry.
+        let mut existing_scapy_classes: std::collections::HashSet<String> = result
+            .values()
+            .filter_map(|dp| dp.scapy_class.as_ref())
+            .map(|s| normalize_name(s))
+            .collect();
         for (class_name, _module) in &scapy_reg.classes {
             let normalized = normalize_name(class_name);
-            let already_exists = result.values().any(|dp| {
-                dp.scapy_class
-                    .as_ref()
-                    .map(|s| normalize_name(s) == normalized)
-                    .unwrap_or(false)
-            });
-            if already_exists {
+            if existing_scapy_classes.contains(&normalized) {
                 continue;
             }
+            existing_scapy_classes.insert(normalized);
 
             let canonical = class_name.clone();
             if result.contains_key(&canonical) {
@@ -332,6 +358,9 @@ pub fn all_protocols(state: &DiscoveryState) -> BTreeMap<String, DiscoveredProto
         }
     }
 
+    if let Ok(mut guard) = CACHE.lock() {
+        *guard = Some((fingerprint, result.clone()));
+    }
     result
 }
 

@@ -716,6 +716,173 @@ fn crossgen_one_with_ir(
                 Err(e) => make(false, 0, 0, Some(format!("stack test failed: {}", e))),
             }
         }
+        "scapy-build" => {
+            // Phase 3 build direction (scapy-generation-plan.md): the
+            // generated class builds from its defaults — bytes(leaf_cls())
+            // — and the pcap serializer packs the same IR defaults
+            // (serialize_header + the shared header-length rule). Byte-exact
+            // means the two independent packers agree on every bit of the
+            // IR. Outcomes: pass (byte-exact), fail (first-diff site named),
+            // error (helper/module/build crash).
+            let helper = paths
+                .scapy_helper
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("helpers/scapy_dump.py"));
+            if !helper.exists() {
+                return Some(CrossGenResult {
+                    target: "scapy-build".to_string(),
+                    passed: false,
+                    original_fields: ir.fields.len(),
+                    roundtrip_fields: 0,
+                    fields_agree: 0,
+                    fields_mismatch: 0,
+                    error: Some("scapy helper not available".to_string()),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                });
+            }
+            let generated = generator::generate_scapy(&ir);
+            let tmp_file =
+                std::env::temp_dir().join(format!("scapybuild_{}.py", ir.name.to_lowercase()));
+            if std::fs::write(&tmp_file, &generated).is_err() {
+                return Some(CrossGenResult {
+                    target: "scapy-build".to_string(),
+                    passed: false,
+                    original_fields: ir.fields.len(),
+                    roundtrip_fields: 0,
+                    fields_agree: 0,
+                    fields_mismatch: 0,
+                    error: Some("cannot write temp file".to_string()),
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                });
+            }
+            let result = std::process::Command::new(&paths.python)
+                .arg(&helper)
+                .arg("--build-test")
+                .arg(&tmp_file)
+                .arg(&ir.name)
+                .output();
+            let _ = std::fs::remove_file(&tmp_file);
+            // The pcap-serializer reference: same IR, same defaults, the
+            // shared header-length rule both sides apply
+            let (reference, len_field) =
+                generator::pcap::serialize_header_build_reference(&ir);
+            let make = |passed: bool,
+                        agree: u32,
+                        error: Option<String>| {
+                Some(CrossGenResult {
+                    target: "scapy-build".to_string(),
+                    passed,
+                    original_fields: ir.fields.len(),
+                    // byte-level accounting: total = reference length,
+                    // agree = matching prefix (the report's agree/total)
+                    roundtrip_fields: reference.len(),
+                    fields_agree: agree,
+                    fields_mismatch: (reference.len() as u32).saturating_sub(agree),
+                    error,
+                    splits_covered: 0,
+                    field_diffs: Vec::new(),
+                    failure_class: None,
+                    quality_flags: Vec::new(),
+                })
+            };
+            if reference.is_empty() {
+                return make(
+                    false,
+                    0,
+                    Some("build: empty reference (no fixed IR fields)".to_string()),
+                );
+            }
+            match result {
+                Ok(output) if output.status.success() => {
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    match serde_json::from_str::<serde_json::Value>(stdout.trim()) {
+                        Ok(v) => {
+                            if !v.get("ok").and_then(|b| b.as_bool()).unwrap_or(false) {
+                                let err = v
+                                    .get("error")
+                                    .and_then(|s| s.as_str())
+                                    .unwrap_or("unknown")
+                                    .to_string();
+                                return make(false, 0, Some(format!("build: {}", err)));
+                            }
+                            let hex = v
+                                .get("hex")
+                                .and_then(|s| s.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let built = hex_to_bytes(&hex).unwrap_or_default();
+                            if built.len() != reference.len() {
+                                return make(
+                                    false,
+                                    built
+                                        .iter()
+                                        .zip(reference.iter())
+                                        .take_while(|(a, b)| a == b)
+                                        .count() as u32,
+                                    Some(format!(
+                                        "build: length mismatch (scapy {} bytes, serializer {})",
+                                        built.len(),
+                                        reference.len()
+                                    )),
+                                );
+                            }
+                            let diff = built.iter().zip(reference.iter()).position(|(a, b)| a != b);
+                            match diff {
+                                None => make(true, reference.len() as u32, None),
+                                Some(i) => {
+                                    // Name the IR field covering the diff byte
+                                    let bit = (i * 8) as u32;
+                                    let field = ir
+                                        .fields
+                                        .iter()
+                                        .find(|f| {
+                                            f.offset_bits <= bit
+                                                && bit < f.offset_bits + f.size_bits.max(1)
+                                        })
+                                        .map(|f| f.name.clone())
+                                        .unwrap_or_else(|| "-".to_string());
+                                    let patched = len_field
+                                        .map(|(n, _)| format!(" (length field {} patched)", n))
+                                        .unwrap_or_default();
+                                    make(
+                                        false,
+                                        i as u32,
+                                        Some(format!(
+                                            "build: byte {} differs (field {}) — scapy {:02x?} vs serializer {:02x?}{}",
+                                            i,
+                                            field,
+                                            built.get(i).copied().unwrap_or(0),
+                                            reference[i],
+                                            patched
+                                        )),
+                                    )
+                                }
+                            }
+                        }
+                        Err(e) => make(
+                            false,
+                            0,
+                            Some(format!("build: JSON parse failed: {}", e)),
+                        ),
+                    }
+                }
+                Ok(output) => {
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    make(
+                        false,
+                        0,
+                        Some(format!("build: helper failed: {}", stderr.trim())),
+                    )
+                }
+                Err(e) => make(false, 0, Some(format!("build test failed: {}", e))),
+            }
+        }
         "pcap" => {
             // Delegate to existing validate logic — just report pass/fail
             let discovery_state = DiscoveryState::load_from_env();
@@ -1945,6 +2112,17 @@ fn scapy_crossgen_cache_path() -> PathBuf {
     )
 }
 
+/// Path of the scapy-build cache (PROTO_AUDIT_SCAPY_BUILD_CACHE, default
+/// scapy_build_cache.json) — the Phase 3 byte-exact build gate's
+/// no-regressions baseline. Separate from the class-level scapy cache: a
+/// build regression must not read as a class regression (and vice versa).
+fn scapy_build_cache_path() -> PathBuf {
+    PathBuf::from(
+        std::env::var("PROTO_AUDIT_SCAPY_BUILD_CACHE")
+            .unwrap_or_else(|_| "scapy_build_cache.json".to_string()),
+    )
+}
+
 /// Batch mode: run every protocol in the selected tier across all targets.
 ///
 /// Phase 0 of the scapy generation plan:
@@ -1966,19 +2144,37 @@ fn crossgen_batch(
 ) -> Result<()> {
     use rayon::prelude::*;
 
-    // Regression baseline is read BEFORE --update-cache can overwrite it
+    // Regression baselines are read BEFORE --update-cache can overwrite
+    // them — each cache only when its target is running (a scapy-build-only
+    // run must not demand the class-level cache, and vice versa)
+    let wants_scapy = targets.contains(&"scapy");
+    let wants_build = targets.contains(&"scapy-build");
+    let load_baseline = |path: PathBuf, env: &str| {
+        let raw = std::fs::read_to_string(&path).with_context(|| {
+            format!(
+                "--no-regressions needs a readable baseline cache at {} (set {})",
+                path.display(),
+                env
+            )
+        })?;
+        serde_json::from_str(&raw)
+            .with_context(|| format!("parsing baseline cache {}", path.display()))
+    };
     let baseline: Option<std::collections::BTreeMap<String, ScapyCrossgenCacheEntry>> =
-        if no_regressions {
-            let path = scapy_crossgen_cache_path();
-            let raw = std::fs::read_to_string(&path).with_context(|| {
-                format!(
-                    "--no-regressions needs a readable baseline cache at {} (set PROTO_AUDIT_SCAPY_CROSSGEN_CACHE)",
-                    path.display()
-                )
-            })?;
-            Some(serde_json::from_str(&raw).with_context(|| {
-                format!("parsing baseline cache {}", path.display())
-            })?)
+        if no_regressions && wants_scapy {
+            Some(load_baseline(
+                scapy_crossgen_cache_path(),
+                "PROTO_AUDIT_SCAPY_CROSSGEN_CACHE",
+            )?)
+        } else {
+            None
+        };
+    let build_baseline: Option<std::collections::BTreeMap<String, ScapyCrossgenCacheEntry>> =
+        if no_regressions && wants_build {
+            Some(load_baseline(
+                scapy_build_cache_path(),
+                "PROTO_AUDIT_SCAPY_BUILD_CACHE",
+            )?)
         } else {
             None
         };
@@ -2027,6 +2223,10 @@ fn crossgen_batch(
     let mut all_results: Vec<serde_json::Value> = Vec::new();
     // Per-protocol scapy pass state for the no-regressions gate / cache
     let mut scapy_pass: std::collections::BTreeMap<String, ScapyCrossgenCacheEntry> =
+        std::collections::BTreeMap::new();
+    // Phase 3 build-gate pass state (its own cache — see
+    // scapy_build_cache_path)
+    let mut scapy_build_pass: std::collections::BTreeMap<String, ScapyCrossgenCacheEntry> =
         std::collections::BTreeMap::new();
     let timestamp = chrono_timestamp();
 
@@ -2118,6 +2318,17 @@ fn crossgen_batch(
                 },
             );
         }
+        // Phase 3 build gate state (own cache)
+        if let Some(br) = proto_results.iter().find(|r| r.target == "scapy-build") {
+            scapy_build_pass.insert(
+                name.clone(),
+                ScapyCrossgenCacheEntry {
+                    passed: br.passed,
+                    failure_class: None,
+                    timestamp: timestamp.clone(),
+                },
+            );
+        }
         all_results.push(serde_json::json!({
             "protocol": name,
             "passed": passed,
@@ -2126,12 +2337,22 @@ fn crossgen_batch(
         }));
     }
 
-    // --update-cache writes the refreshed per-protocol baseline
+    // --update-cache writes the refreshed per-protocol baseline — only
+    // the caches whose target ran (a build-only run would otherwise wipe
+    // the class-level cache with an empty map)
     if update_cache {
-        let path = scapy_crossgen_cache_path();
-        std::fs::write(&path, serde_json::to_string_pretty(&scapy_pass)?)
-            .with_context(|| format!("writing {}", path.display()))?;
-        eprintln!("  scapy crossgen cache written to {}", path.display());
+        if wants_scapy {
+            let path = scapy_crossgen_cache_path();
+            std::fs::write(&path, serde_json::to_string_pretty(&scapy_pass)?)
+                .with_context(|| format!("writing {}", path.display()))?;
+            eprintln!("  scapy crossgen cache written to {}", path.display());
+        }
+        if wants_build {
+            let path = scapy_build_cache_path();
+            std::fs::write(&path, serde_json::to_string_pretty(&scapy_build_pass)?)
+                .with_context(|| format!("writing {}", path.display()))?;
+            eprintln!("  scapy build cache written to {}", path.display());
+        }
     }
 
     let fully_passed = all_results
@@ -2190,6 +2411,45 @@ fn crossgen_batch(
         None
     };
 
+    // Phase 3 build-gate outcome summary — byte-exact / first-diff /
+    // length-mismatch / helper-error buckets, printed and appended to the
+    // --report file
+    let build_summary = if targets.contains(&"scapy-build") {
+        let mut exact = 0;
+        let mut length = 0;
+        let mut diff = 0;
+        let mut errors = 0;
+        let mut no_ir = 0;
+        for row in &all_results {
+            let Some(r) = row["results"]
+                .as_array()
+                .and_then(|rs| rs.iter().find(|r| r["target"] == "scapy-build"))
+            else {
+                continue;
+            };
+            let err = r["error"].as_str().unwrap_or("");
+            if r["passed"].as_bool().unwrap_or(false) {
+                exact += 1;
+            } else if err.contains("empty reference") {
+                no_ir += 1;
+            } else if err.contains("length mismatch") {
+                length += 1;
+            } else if err.contains("byte ") || err.contains("differs") {
+                diff += 1;
+            } else {
+                errors += 1;
+            }
+        }
+        Some(format!(
+            "scapy-build outcomes (scapy-generation-plan.md Phase 3): \
+             byte-exact {} · first-diff {} · length-mismatch {} · errors {} · no-fixed-IR {}
+",
+            exact, diff, length, errors, no_ir
+        ))
+    } else {
+        None
+    };
+
     if let Some(path) = report {
         // The scapy triage table only exists on scapy-target runs —
         // stack-only runs would print an empty 0/0 table
@@ -2198,6 +2458,12 @@ fn crossgen_batch(
             text.push_str(&triage_text);
         }
         if let Some(ref s) = stack_summary {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(s);
+        }
+        if let Some(ref s) = build_summary {
             if !text.is_empty() {
                 text.push('\n');
             }
@@ -2236,6 +2502,10 @@ fn crossgen_batch(
         if let Some(ref s) = stack_summary {
             println!("\n{}", s.trim_end());
         }
+        // Phase 3 build-gate outcome summary
+        if let Some(ref s) = build_summary {
+            println!("\n{}", s.trim_end());
+        }
     }
 
     // Phase 0.5: per-protocol regression gate vs the checked-in baseline
@@ -2271,6 +2541,37 @@ fn crossgen_batch(
         }
     }
 
+    // Phase 3 build gate: same per-protocol regression contract, own cache
+    if let Some(build_baseline) = &build_baseline {
+        let mut regressions = Vec::new();
+        let mut improvements = Vec::new();
+        for (name, entry) in build_baseline.iter() {
+            match scapy_build_pass.get(name) {
+                Some(now) => {
+                    if !now.passed && entry.passed {
+                        regressions.push(name.clone());
+                    } else if now.passed && !entry.passed {
+                        improvements.push(name.clone());
+                    }
+                }
+                None => {}
+            }
+        }
+        for name in &improvements {
+            eprintln!(
+                "  build improvement: {} now byte-exact (commit the refreshed cache)",
+                name
+            );
+        }
+        if !regressions.is_empty() {
+            anyhow::bail!(
+                "SCAPY BUILD REGRESSION GATE FAILED: {} protocol(s) worse than the baseline cache: {}",
+                regressions.len(),
+                regressions.join(", ")
+            );
+        }
+    }
+
     // Ratchet: at least `min_pass` scapy protocols passing (the checked-in
     // scapy_crossgen_baseline). The stack target runs single-target: its
     // own ratchet counts fully_passed (all rows pass == the stack pass)
@@ -2290,4 +2591,16 @@ fn crossgen_batch(
     }
 
     Ok(())
+}
+
+/// Decode a hex string (from the scapy helper's `--build-test` output) to
+/// bytes; odd-length or non-hex input returns None.
+fn hex_to_bytes(s: &str) -> Option<Vec<u8>> {
+    let s = s.trim();
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok())
+        .collect()
 }

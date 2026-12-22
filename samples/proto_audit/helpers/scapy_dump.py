@@ -637,6 +637,75 @@ def stack_test(module_path, canonical, legs_json):
         }))
 
 
+def _load_leaf_class(module_path, canonical, modname):
+    """Load a generated module and return its Packet subclass for
+    `canonical` (identified by PROTOCOL_NAME, not the class name — scapy's
+    own layers may share it)."""
+    import importlib.util
+    from scapy.packet import Packet as _Packet
+
+    spec = importlib.util.spec_from_file_location(modname, module_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    for v in vars(mod).values():
+        if (isinstance(v, type) and issubclass(v, _Packet)
+                and getattr(v, "PROTOCOL_NAME", None) == canonical):
+            return v
+    return None
+
+
+def build_test(module_path, canonical):
+    """Phase 3 build direction (scapy-generation-plan.md): build
+    bytes(leaf_cls()) from the class defaults and return the hex — the
+    Rust side byte-compares against the pcap serializer's pack of the same
+    IR defaults (serialize_header + the shared header-length rule).
+
+    Also dissects the built bytes back through the class itself and
+    reports i2repr field values (build→dissect self-consistency signal).
+    """
+    def fail(detail):
+        print(json.dumps({{"ok": False, "error": detail}}))
+
+    try:
+        leaf_cls = _load_leaf_class(module_path, canonical, "build_module")
+    except Exception as e:
+        fail(f"module load failed: {e}")
+        return
+    if leaf_cls is None:
+        fail(f"no generated class for {canonical}")
+        return
+
+    try:
+        raw = bytes(leaf_cls())
+    except Exception as e:
+        fail(f"build failed: {e!r}")
+        return
+
+    # Self-dissect: the class must re-read its own bytes. Failures here
+    # are reported but do not fail the build (the byte comparison is the
+    # gate); they explain dissect-side mismatches later.
+    fields = {}
+    dissect_error = None
+    try:
+        d = leaf_cls(raw)
+        for f in leaf_cls.fields_desc:
+            try:
+                fields[f.name] = f.i2repr(d, getattr(d, f.name))
+            except Exception:
+                pass
+    except Exception as e:
+        dissect_error = repr(e)
+
+    print(json.dumps({
+        "ok": True,
+        "hex": raw.hex(),
+        "built_bytes": len(raw),
+        "fields": fields,
+        "dissect_error": dissect_error,
+    }))
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(f"Usage: {sys.argv[0]} <ProtocolName>", file=sys.stderr)
@@ -682,5 +751,7 @@ if __name__ == "__main__":
             print("--stack-test requires --legs '<json>'", file=sys.stderr)
             sys.exit(1)
         stack_test(sys.argv[2], sys.argv[3], legs)
+    elif arg == "--build-test" and len(sys.argv) >= 4:
+        build_test(sys.argv[2], sys.argv[3])
     else:
         dump_protocol(arg)

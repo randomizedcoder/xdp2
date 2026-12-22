@@ -12,6 +12,9 @@ Key targets:
 - `nix build .#proto-audit-c-check` — generate every curated protocol as a C header and compile-test with `clang -target bpf` (CI regression gate)
 - `nix build .#proto-audit-validate-all` — round-trip `validate --proto all --tier curated` (CI regression gate with baseline audit.json)
 - `nix build .#proto-audit-pcap-roundtrip` — pcap round-trip gate: 80% ByteExact share + count ratchet (`roundtrip_baseline`) + per-protocol no-regression vs `roundtrip_cache.json`
+- `nix build .#proto-audit-scapy-crossgen` — scapy class-level cross-gen gate (ratchet `scapy_crossgen_baseline`, currently 418)
+- `nix build .#proto-audit-scapy-stack` — scapy payload-chain gate: generated classes chain through `bind_layers` (ratchet `scapy_stack_baseline`, currently 115)
+- `nix build .#proto-audit-scapy-build` — scapy byte-exact build gate: `bytes(pkt)` from generated defaults must equal the serializer-packed IR (ratchet `scapy_build_baseline`, currently 410)
 - `nix run .#proto-audit -- <subcommand>` — run proto-audit interactively
 - `nix develop --command cargo test` — run Rust tests (from samples/proto_audit/)
 

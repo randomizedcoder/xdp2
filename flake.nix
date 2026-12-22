@@ -126,6 +126,13 @@
         # generated class. Update upward as routes/classes land.
         scapyStackBaselineMin =
           lib.toInt (lib.fileContents ./samples/proto_audit/scapy_stack_baseline);
+        # Scapy build ratchet floor (scapy-generation-plan Phase 3):
+        # minimum protocols whose generated class builds byte-exact the
+        # same bytes the pcap serializer packs from the same IR defaults
+        # (serialize_header + the shared header-length rule). Update
+        # upward as generator/packer fixes land.
+        scapyBuildBaselineMin =
+          lib.toInt (lib.fileContents ./samples/proto_audit/scapy_build_baseline);
         pcapCoverageMaxMissing = lib.toInt (lib.fileContents ./samples/proto_audit/pcap_coverage_baseline);
         proto-audit-bin = import ./nix/proto-audit.nix {
           inherit pkgs protoAuditSources;
@@ -155,6 +162,7 @@
             export PROTO_AUDIT_VALIDATION_CACHE="''${PROTO_AUDIT_VALIDATION_CACHE:-${./samples/proto_audit/validation_cache.json}}"
             export PROTO_AUDIT_ROUNDTRIP_CACHE="''${PROTO_AUDIT_ROUNDTRIP_CACHE:-${./samples/proto_audit/roundtrip_cache.json}}"
             export PROTO_AUDIT_SCAPY_CROSSGEN_CACHE="''${PROTO_AUDIT_SCAPY_CROSSGEN_CACHE:-${./samples/proto_audit/scapy_crossgen_cache.json}}"
+            export PROTO_AUDIT_SCAPY_BUILD_CACHE="''${PROTO_AUDIT_SCAPY_BUILD_CACHE:-${./samples/proto_audit/scapy_build_cache.json}}"
             export PROTO_AUDIT_ETHERPARSE_SRC="''${PROTO_AUDIT_ETHERPARSE_SRC:-${protoAuditSources.etherparseSrc}}"
             export PROTO_AUDIT_LIBPCAP_SRC="''${PROTO_AUDIT_LIBPCAP_SRC:-${protoAuditSources.libpcapSrc}}"
             export PROTO_AUDIT_TSHARK_REGISTRY="''${PROTO_AUDIT_TSHARK_REGISTRY:-${protoAuditSources.tsharkRegistry}/tshark_registry.json}"
@@ -907,6 +915,46 @@
           ls -la $out/
         '';
 
+        # Phase 3 byte-exact build gate (scapy-generation-plan.md): every
+        # curated protocol's generated class builds bytes(leaf_cls()) from
+        # its defaults, and the pcap serializer packs the same IR defaults
+        # (serialize_header + the shared header-length rule both sides
+        # apply). Byte-exact = the two independent packers agree on every
+        # bit. Fails on (a) a byte-exact count below the checked-in
+        # scapy_build_baseline ratchet, or (b) any per-protocol regression
+        # vs the checked-in scapy_build_cache.json (--no-regressions).
+        # Improvements print in the build log — land them by committing the
+        # refreshed cache + baseline (cross-gen --proto all --target
+        # scapy-build --update-cache locally).
+        proto-audit-scapy-build = pkgs.runCommand "proto-audit-scapy-build" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+            protoAuditSources.tshark
+          ];
+        } ''
+          mkdir -p $out
+
+          set +e
+          proto-audit cross-gen --proto all --target scapy-build --tier curated \
+            --min-pass ${toString scapyBuildBaselineMin} \
+            --no-regressions \
+            --report $out/scapy-build.txt \
+            --json > $out/scapy-build.json 2>$out/scapy-build.log
+          status=$?
+          set -e
+          cat $out/scapy-build.log >&2
+          tail -n 2 $out/scapy-build.txt >&2 || true
+
+          if [ $status -ne 0 ]; then
+            echo "scapy byte-exact build gate FAILED (see the log above)" >&2
+            exit $status
+          fi
+
+          echo "Scapy build gate passed; report in $out"
+          ls -la $out/
+        '';
+
         # Wireshark Lua plugin pack (wireshark-upstream-plan Phase 1 —
         # docs/wireshark-upstream-plan.md): the 15 dissectors (39 protocols,
         # 16 families) that stock Wireshark 4.6 has no dissector for,
@@ -1052,7 +1100,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-wireshark-plugin proto-audit-falcon-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-wireshark-plugin proto-audit-falcon-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

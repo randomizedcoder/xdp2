@@ -10,7 +10,7 @@ use super::routing::{
 use super::serialize::{
     fixup_ipv6, fixup_udp_length, generate_pcap, generate_pcap_with_discovery, hex_dump,
     ipv4_checksum, pack_field, parse_int_value, pcap_global_header, pcap_record_header,
-    select_field_value, serialize_header, PcapOutput,
+    select_field_value, serialize_header, serialize_header_build_reference, PcapOutput,
 };
 
 /// Helper: build_protocol_stack with empty discovery state (for tests that
@@ -222,6 +222,60 @@ fn test_select_field_value_mac_dst() {
     let field = FieldDef::new("dst_mac", 0, 48, FieldType::MacAddr);
     let overrides = BTreeMap::new();
     assert_eq!(select_field_value(&field, &overrides), 0x020000000002);
+}
+
+#[test]
+fn test_select_field_value_honors_address_defaults() {
+    // Phase 3 build parity: a dotted-quad / colon default is honored by
+    // BOTH packers (the generated scapy class emits it verbatim)
+    let gw = FieldDef::new("gw", 0, 32, FieldType::Ipv4Addr)
+        .with_default_value("0.0.0.0");
+    let overrides = BTreeMap::new();
+    assert_eq!(select_field_value(&gw, &overrides), 0);
+
+    let custom = FieldDef::new("src", 0, 32, FieldType::Ipv4Addr)
+        .with_default_value("192.168.1.5");
+    assert_eq!(select_field_value(&custom, &overrides), 0xC0A8_0105);
+
+    let mac = FieldDef::new("peer", 0, 48, FieldType::MacAddr)
+        .with_default_value("aa:bb:cc:dd:ee:ff");
+    assert_eq!(select_field_value(&mac, &overrides), 0xAABBCCDDEEFF);
+
+    // non-address strings still fall back to the type-based defaults
+    let bogus = FieldDef::new("gw", 0, 32, FieldType::Ipv4Addr)
+        .with_default_value("gateway");
+    assert_eq!(select_field_value(&bogus, &overrides), 0x0A00_0002u64);
+}
+
+#[test]
+fn test_pack_field_little_endian() {
+    // SocketCAN can_id: the semantic value is little-endian on the wire;
+    // the scapy class emits LEIntField — the two packers must agree
+    let f = FieldDef::new("can_id", 0, 32, FieldType::Uint)
+        .with_endian(crate::ir::Endian::Little);
+    let mut buf = vec![0u8; 4];
+    pack_field(&mut buf, &f, 0x9918_0000);
+    assert_eq!(buf, vec![0x00, 0x00, 0x18, 0x99]);
+
+    // Na (preserve-mode's synthetic defs) keeps network byte order
+    let f = FieldDef::new("be", 0, 32, FieldType::Uint);
+    let mut buf = vec![0u8; 4];
+    pack_field(&mut buf, &f, 0x9918_0000);
+    assert_eq!(buf, vec![0x99, 0x18, 0x00, 0x00]);
+}
+
+#[test]
+fn test_serialize_header_build_reference_patches_length() {
+    // IPv4: the shared header-length rule patches ihl to the 20-byte
+    // header in words (5) — exactly what the generated class's post_build
+    // computes, so the two builds agree byte-for-byte
+    let ip = embedded_proto("IPv4").unwrap();
+    let (bytes, patched) = serialize_header_build_reference(&ip);
+    assert_eq!(bytes.len(), 20);
+    assert_eq!(patched.as_ref().map(|(n, _)| *n), Some("ihl"));
+    assert_eq!(patched.as_ref().map(|(_, v)| *v), Some(5));
+    // version nibble + ihl nibble in byte 0: 0x45
+    assert_eq!(bytes[0], 0x45);
 }
 
 #[test]

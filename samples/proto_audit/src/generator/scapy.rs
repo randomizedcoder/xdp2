@@ -23,7 +23,26 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
     out.push_str("from scapy.packet import Packet, bind_layers\n");
     out.push_str("from scapy.fields import *\n");
     out.push_str("from scapy.layers.inet import *\n");
-    out.push_str("from scapy.layers.inet6 import *\n\n\n");
+    out.push_str("from scapy.layers.inet6 import *\n");
+
+    // Phase 3: a sentinel-terminated repeat group (EndMark) needs a list
+    // field that stops at — and consumes — the sentinel. scapy's
+    // PacketListField has no terminator, and a greedy list would dissect
+    // the sentinel bytes as one more (partial) element: MRPtlv(struct.error
+    // 'unpack requires a buffer of 2 bytes') → the parent's dissect falls
+    // back to Raw → the stack test saw raw. Emitted once per module, only
+    // when an EndMark group exists. Class name is fixed: the dump's
+    // field_class maps to Bytes (mappings/scapy.toml), same accounting as
+    // PacketListField (inherited sz/fmt).
+    if proto
+        .repeats
+        .iter()
+        .any(|g| matches!(g.terminator, crate::ir::RepeatTerm::EndMark { .. }))
+    {
+        out.push_str(
+            "\n\nclass _SentinelListField(PacketListField):\n\n    \"\"\"Repeats the element class until a fixed-width sentinel, consuming\n    the sentinel itself (build() appends it after the list). Used for\n    EndMark-terminated groups (MRP End Mark 0x0000, DHCP End option 255).\n    \"\"\"\n\n    __slots__ = ['sentinel']\n\n    def __init__(self, name, default, cls, value, bits):\n        PacketListField.__init__(self, name, default, cls)\n        self.sentinel = value.to_bytes(bits // 8, 'big')\n\n    def addfield(self, pkt, s, val):\n        return s + b''.join(self.i2m(pkt, v) for v in val) + self.sentinel\n\n    def getfield(self, pkt, s):\n        from scapy.config import conf\n        lst = []\n        remain = s\n        n = len(self.sentinel)\n        while remain:\n            if len(remain) >= n and remain[:n] == self.sentinel:\n                return remain[n:], lst\n            try:\n                p = self.cls(remain)\n            except Exception:\n                if conf.debug_dissector:\n                    raise\n                return b'', lst + [conf.raw_layer(load=remain)]\n            if conf.padding_layer in p:\n                pad = p[conf.padding_layer]\n                nxt = pad.load\n                del pad.underlayer.payload\n            else:\n                nxt = b''\n            if nxt == remain:\n                break  # no progress: element consumed nothing\n            lst.append(p)\n            remain = nxt\n        return b'', lst\n",
+        );
+    }
 
     // Class definition
     // Fields before the first repeat group form the fixed prefix; each repeat
@@ -79,9 +98,32 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
                         renames.push(format!("{} → {}", raw_name, scapy_name));
                     }
                     let fixed_bytes = field.offset_bits / 8;
+                    // Phase 3 (build direction): the default carries the
+                    // representative value bytes — the pcap serializer
+                    // packs the expansion's trailing Bytes field from
+                    // default_value (select_field_value → pack_field, big-
+                    // endian low bytes; zeros when absent/non-numeric), so
+                    // b"" here would build a shorter element (RADIUS avp:
+                    // 24 vs 32 bytes) and a zero-fill would disagree on
+                    // authored defaults (DHCP option 53 value 1)
+                    let value_bytes = field.size_bits / 8;
+                    let default_expr = match field
+                        .default_value
+                        .as_deref()
+                        .and_then(parse_int_literal)
+                    {
+                        Some(v) if value_bytes > 0 && value_bytes <= 8 => {
+                            let mask = (1u64 << (8 * value_bytes)) - 1;
+                            format!(
+                                "({} & 0x{:x}).to_bytes({}, \"big\")",
+                                v, mask, value_bytes
+                            )
+                        }
+                        _ => format!("b\"\\x00\" * {}", value_bytes),
+                    };
                     out.push_str(&format!(
-                        "        StrLenField(\"{}\", b\"\", length_from=lambda p: p.{} * {} - {}),\n",
-                        scapy_name, len_name, multiplier, fixed_bytes
+                        "        StrLenField(\"{}\", {}, length_from=lambda p: p.{} * {} - {}),\n",
+                        scapy_name, default_expr, len_name, multiplier, fixed_bytes
                     ));
                     continue;
                 }
@@ -119,6 +161,19 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
         push_scapy_field(&mut out, field, &mut seen_names, &mappings, proto, &mut renames);
         cursor = cursor.max(field.offset_bits + field.size_bits);
     }
+    // A class whose fixed fields end off a byte boundary cannot build —
+    // scapy leaves the pending bits as a tuple and post_build's
+    // `pkt + pay` raises TypeError (IEEE 802.11's 250-bit IR). Pad to the
+    // byte: the pcap serializer zero-pads the same tail byte, so the two
+    // builds stay byte-comparable. Repeat groups are byte-multiple
+    // elements by construction and are emitted after this point.
+    if proto.repeats.is_empty() && cursor % 8 != 0 {
+        out.push_str(&format!(
+            "        BitField(\"_tailpad{}\", 0, {}),\n",
+            pad_no,
+            8 - (cursor % 8)
+        ));
+    }
     for group in &proto.repeats {
         let elem_class = format!("{}{}", class_name, canonical_to_pascal(&group.name));
         let list_name = group
@@ -126,10 +181,36 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
             .replace('-', "_")
             .replace(' ', "_")
             .replace('.', "_");
-        out.push_str(&format!(
-            "        PacketListField(\"{}\", [], {}),\n",
-            list_name, elem_class
-        ));
+        // Phase 3 (build direction): the default mirrors the pcap
+        // serializer's representative expansion — `with_repeat` grows
+        // min_header_bits over `sample_count` instances, so an empty list
+        // would build a shorter packet than the serializer packs for the
+        // same IR (MRP: 2 bytes vs 24). Instantiating the elements keeps
+        // the two packers byte-comparable.
+        // Terminators: Count → count_from (exact element count); EndMark →
+        // _SentinelListField (stops at and consumes the sentinel — build
+        // appends it); Length/ToEnd stay greedy (StrLenField-sized elements
+        // consume to the parent length).
+        match &group.terminator {
+            crate::ir::RepeatTerm::Count { field } => {
+                out.push_str(&format!(
+                    "        PacketListField(\"{}\", [{}() for _ in range({})], {}, count_from=lambda p: p.{}),\n",
+                    list_name, elem_class, group.sample_count, elem_class, field
+                ));
+            }
+            crate::ir::RepeatTerm::EndMark { size_bits, value } => {
+                out.push_str(&format!(
+                    "        _SentinelListField(\"{}\", [{}() for _ in range({})], {}, {}, {}),\n",
+                    list_name, elem_class, group.sample_count, elem_class, value, size_bits
+                ));
+            }
+            _ => {
+                out.push_str(&format!(
+                    "        PacketListField(\"{}\", [{}() for _ in range({})], {}),\n",
+                    list_name, elem_class, group.sample_count, elem_class
+                ));
+            }
+        }
     }
 
     out.push_str("    ]\n");
@@ -584,6 +665,21 @@ fn determine_scapy_class(
     base_class
 }
 
+/// Parse a default_value exactly as the pcap serializer does
+/// (serialize.rs parse_int_value): decimal, 0x hex, 0b binary — None for
+/// symbolic names. Phase 3 build parity: the two packers must derive the
+/// same bytes from the same default strings.
+fn parse_int_literal(s: &str) -> Option<u64> {
+    let s = s.trim();
+    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16).ok()
+    } else if let Some(bin) = s.strip_prefix("0b") {
+        u64::from_str_radix(bin, 2).ok()
+    } else {
+        s.parse::<u64>().ok()
+    }
+}
+
 /// A numeric default that round-trips: keep decimal / hex / binary integer
 /// literals, replace anything else (empty strings, symbolic names the
 /// generated module never defines — the `name 'KHA' is not defined` class)
@@ -705,11 +801,46 @@ fn format_scapy_field(
             format!("DestIPField(\"{}\", \"127.0.0.1\")", name)
         }
         _ => {
-            // Address fields carry string defaults; everything else numeric
+            // Address fields carry string defaults; everything else numeric.
+            // The address defaults mirror the pcap serializer's
+            // type-based defaults (serialize.rs select_field_value /
+            // pack_ipv6_addr) — scapy-generation-plan.md §Phase 3: the
+            // build gate byte-compares bytes(leaf_cls()) against the
+            // serializer's pack of the same IR, so 0.0.0.0 here vs
+            // 10.0.0.1 there would fail every address-bearing protocol.
             let default_val = match ft {
-                FieldType::Ipv4Addr => format!("\"{}\"", default.as_deref().unwrap_or("0.0.0.0").trim_matches('"')),
-                FieldType::Ipv6Addr => format!("\"{}\"", default.as_deref().unwrap_or("::").trim_matches('"')),
-                FieldType::MacAddr => format!("\"{}\"", default.as_deref().unwrap_or("00:00:00:00:00:00").trim_matches('"')),
+                FieldType::Ipv4Addr => format!(
+                    "\"{}\"",
+                    default.as_deref().map(|d| d.trim_matches('"')).filter(|d| !d.is_empty())
+                        .unwrap_or(if name.to_lowercase().contains("src")
+                            || name.to_lowercase().contains("source") {
+                            "10.0.0.1"
+                        } else {
+                            "10.0.0.2"
+                        })
+                ),
+                FieldType::Ipv6Addr => format!(
+                    // the serializer's Ipv6Addr branch ignores defaults
+                    // (pack_ipv6_addr always embeds fd00::1/2 — a u64
+                    // can't carry 128-bit defaults); mirror it exactly
+                    "\"{}\"",
+                    if name.to_lowercase().contains("src")
+                        || name.to_lowercase().contains("source") {
+                        "fd00::1"
+                    } else {
+                        "fd00::2"
+                    }
+                ),
+                FieldType::MacAddr => format!(
+                    "\"{}\"",
+                    default.as_deref().map(|d| d.trim_matches('"')).filter(|d| !d.is_empty())
+                        .unwrap_or(if name.to_lowercase().contains("src")
+                            || name.to_lowercase().contains("source") {
+                            "02:00:00:00:00:01"
+                        } else {
+                            "02:00:00:00:00:02"
+                        })
+                ),
                 _ => safe_numeric_default(default),
             };
             format!("{}(\"{}\", {})", class, name, default_val)
@@ -941,8 +1072,11 @@ mod tests {
         assert!(output.contains("\"Reserved\""));
         assert!(output.contains("\"DF\""));
         assert!(output.contains("\"MF\""));
-        assert!(output.contains("SourceIPField(\"src\""));
-        assert!(output.contains("DestIPField(\"dst\""));
+        // Phase 3: src/dst fall through to IPField with deterministic
+        // serializer-aligned defaults (SourceIPField's default is
+        // route-derived — nondeterministic bytes)
+        assert!(output.contains("IPField(\"src\", \"10.0.0.1\")"));
+        assert!(output.contains("IPField(\"dst\", \"10.0.0.2\")"));
         assert!(output.contains("ByteEnumField(\"proto\""));
     }
 
@@ -971,7 +1105,10 @@ mod tests {
         assert_eq!(m.field_class(&FieldType::Uint, 16), Some("ShortField"));
         assert_eq!(m.field_class(&FieldType::Ipv4Addr, 32), Some("IPField"));
         assert_eq!(m.field_class(&FieldType::Flags, 3), Some("FlagsField"));
-        assert_eq!(m.name_override("src"), Some("SourceIPField"));
+        // Phase 3: src/dst deliberately NOT overridden (SourceIPField's
+        // default is route-derived; see mappings/scapy_gen.toml)
+        assert_eq!(m.name_override("src"), None);
+        assert_eq!(m.name_override("chksum"), Some("XShortField"));
         assert_eq!(m.le_variant("ShortField"), Some("LEShortField"));
     }
 
@@ -1026,6 +1163,25 @@ mod tests {
         ]));
         assert!(out2.contains("ByteField(\"a\", 1)"));
         assert!(out2.contains("ByteField(\"b\", 2)"));
+    }
+
+    #[test]
+    fn test_unaligned_tail_gets_tailpad() {
+        // Phase 3: a class whose fixed fields end off a byte boundary
+        // cannot build — post_build's `pkt + pay` raises TypeError on
+        // scapy's tuple bit-buffer (IEEE 802.11's 250-bit IR). The pad
+        // zero-fills to the byte, matching the pcap serializer's buffer.
+        let out = generate_scapy(&ProtocolDef::new("W", 256).with_fields(vec![
+            FieldDef::new("a", 0, 16, FieldType::Uint),
+            FieldDef::new("b", 16, 8, FieldType::Uint),
+            FieldDef::new("c", 24, 10, FieldType::Uint),
+        ]));
+        assert!(out.contains("BitField(\"_tailpad0\", 0, 6)"));
+        // byte-aligned totals get no pad
+        let out2 = generate_scapy(&ProtocolDef::new("W2", 32).with_fields(vec![
+            FieldDef::new("a", 0, 32, FieldType::Uint),
+        ]));
+        assert!(!out2.contains("_tailpad"));
     }
 
     #[test]
@@ -1084,7 +1240,7 @@ mod tests {
             });
         let out = generate_scapy(&proto);
         assert!(out.contains(
-            "StrLenField(\"avp_value\", b\"\", length_from=lambda p: p.avp_length * 1 - 2)"
+            "StrLenField(\"avp_value\", b\"\\x00\" * 4, length_from=lambda p: p.avp_length * 1 - 2)"
         ));
     }
 
@@ -1107,7 +1263,11 @@ mod tests {
             });
         let out = generate_scapy(&proto);
         assert!(!out.contains("StrLenField"));
-        assert!(out.contains("PacketListField(\"message\", [], MVRPmessage)"));
+        // Phase 3: the list default instantiates the representative
+        // expansion (sample_count elements), matching the pcap serializer
+        assert!(out.contains(
+            "PacketListField(\"message\", [MVRPmessage() for _ in range(1)], MVRPmessage)"
+        ));
     }
 
     // ── Phase 2.3: post_build length hooks ──
