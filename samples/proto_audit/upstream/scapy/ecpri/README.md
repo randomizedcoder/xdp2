@@ -5,6 +5,11 @@ set. Everything needed to open the PR against
 [secdev/scapy](https://github.com/secdev/scapy) is in this directory —
 the module, its UTscapy campaign, and this guide.
 
+**Status: submitted —
+[secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365)**
+(fork branch `contrib-ecpri`; commit carries their `AI-Assisted`
+disclosure tag per their CONTRIBUTING.md).
+
 ## Contents
 
 | File | Lands in the PR as |
