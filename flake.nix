@@ -838,8 +838,52 @@
         # protocols must stay validate Gold + roundtrip byte_exact, and the
         # PDML must be byte-identical to lua/falcon.lua on every family
         # capture).
-        proto-audit-falcon-plugin = import ./nix/proto-audit-falcon-plugin.nix {
+        # Wireshark C dissector plugins (wireshark-upstream-plan Phase 2,
+        # packet-per-family): each family's C port compiled as a loadable
+        # plugin against the pinned wireshark-cli 4.6.4, gate-checked at
+        # build time by the plan's §3 acceptance test (Lua dropped: every
+        # family protocol must stay validate Gold + roundtrip byte_exact
+        # where template-backed, and the PDML must be byte-identical to
+        # the family's Lua on every family capture).
+        # Packet 1 — Falcon (9 protocols, udp.port 7777).
+        proto-audit-falcon-plugin = import ./nix/proto-audit-c-plugin.nix {
           inherit pkgs protoAuditSources proto-audit-bin proto-audit;
+          name = "falcon";
+          cFiles = [ "packet-falcon.c" "falcon-plugin.c" ];
+          dropLua = [ "falcon.lua" ];
+          validateProtos = [
+            "Falcon-Base-ACK" "Falcon-Ext-ACK" "Falcon-NACK"
+            "Falcon-Packet-Type-OV" "Falcon-Pull-Data"
+            "Falcon-Pull-Request" "Falcon-Push-Data" "Falcon-Resync"
+            "Falcon-Version-OV"
+          ];
+          # The two switch-header views have no template (same as the
+          # committed baseline — among the no_template protocols).
+          rtProtos = [
+            "Falcon-Base-ACK" "Falcon-Ext-ACK" "Falcon-NACK"
+            "Falcon-Pull-Data" "Falcon-Pull-Request"
+            "Falcon-Push-Data" "Falcon-Resync"
+          ];
+          pdmlCaptures = map (cap: { cap = cap; probe = "falcon"; }) [
+            "falcon_base_ack" "falcon_ext_ack" "falcon_nack"
+            "falcon_pull_data" "falcon_pull_request"
+            "falcon_push_data" "falcon_resync"
+          ];
+        };
+
+        # Packet 2 — Marvell DSA/EDSA switch tags (DSA exported_pdu-routed,
+        # EDSA EtherType 0xDADA).
+        proto-audit-dsa-plugin = import ./nix/proto-audit-c-plugin.nix {
+          inherit pkgs protoAuditSources proto-audit-bin proto-audit;
+          name = "dsa";
+          cFiles = [ "packet-dsa_edsa.c" "dsa-plugin.c" ];
+          dropLua = [ "dsa_edsa.lua" ];
+          validateProtos = [ "DSA" "EDSA" ];
+          rtProtos = [ "DSA" "EDSA" ];
+          pdmlCaptures = [
+            { cap = "dsa"; probe = "dsa"; }
+            { cap = "edsa"; probe = "edsa"; }
+          ];
         };
 
         # Import development shell module
@@ -966,7 +1010,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-wireshark-plugin proto-audit-falcon-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

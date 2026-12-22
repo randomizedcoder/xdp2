@@ -49,14 +49,18 @@ directory or one-shot via `-X lua_script:…/init.lua`; the smoke gate
 dissects in stock tshark with no harness env vars. See
 [wireshark-upstream-plan.md](wireshark-upstream-plan.md) Phase 1.
 
-**Falcon has progressed further**: the family's Lua is ported to C
+**Falcon and DSA/EDSA have progressed further**: those families'
+Lua is ported to C in upstream in-tree style
 ([wireshark-c/packet-falcon.c](../wireshark-c/packet-falcon.c),
-upstream in-tree style) and shippable as a loadable 4.6 plugin
-(`nix build .#proto-audit-falcon-plugin`, which also runs the plan's
-§3 acceptance test at build time: with `lua/falcon.lua` dropped, all
-9 Falcon protocols stay validate Gold, the 7 template-backed ones
-roundtrip byte_exact, and the PDML is byte-identical to the Lua's).
-Upstream Gerrit submission is the remaining step — see
+[wireshark-c/packet-dsa_edsa.c](../wireshark-c/packet-dsa_edsa.c)) and
+shippable as loadable 4.6 plugins via the generic per-family gate
+`nix/proto-audit-c-plugin.nix` (flake outputs
+`proto-audit-falcon-plugin`, `proto-audit-dsa-plugin`), which also
+runs the plan's §3 acceptance test at build time: with the family's
+Lua dropped, every family protocol stays validate Gold, the
+template-backed ones roundtrip byte_exact, and the PDML is
+byte-identical to the Lua's. Upstream Gerrit submission is the
+remaining step — see
 [wireshark-upstream-plan.md](wireshark-upstream-plan.md) Phase 2.
 
 Three registration patterns cover all families:

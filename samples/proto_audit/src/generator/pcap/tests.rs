@@ -2303,3 +2303,49 @@ fn test_wireshark_c_falcon_layers_match_name_table() {
         );
     }
 }
+
+/// wireshark-c/packet-dsa_edsa.c (wireshark-upstream-plan Phase 2,
+/// packet 2) is the C port of lua/dsa_edsa.lua. The nix gate
+/// (`nix build .#proto-audit-dsa-plugin`) asserts full PDML equality
+/// against the Lua at build time; this static check catches
+/// layer-registration drift cheaply in cargo test: DSA (exported_pdu
+/// name) and EDSA (EtherType 0xDADA) must both be registered layers
+/// reachable by their name-table .tshark() names.
+#[test]
+fn test_wireshark_c_dsa_edsa_layers_match_name_table() {
+    let csrc = std::fs::read_to_string("wireshark-c/packet-dsa_edsa.c")
+        .expect("wireshark-c/packet-dsa_edsa.c (run from the crate root)");
+
+    let mut dsa_layers = vec![];
+    for pn in crate::name_mapping::protocol_table() {
+        if matches!(pn.tshark, Some("dsa") | Some("edsa")) {
+            dsa_layers.push((pn.canonical, pn.tshark.unwrap()));
+        }
+    }
+    assert_eq!(
+        dsa_layers.len(),
+        2,
+        "expected DSA and EDSA in the name table with dsa/edsa layer names"
+    );
+    for (canonical, tshark) in dsa_layers {
+        // proto_register_protocol abbrev (3rd arg)
+        assert!(
+            csrc.contains(&format!("\"{}\"", tshark)),
+            "packet-dsa_edsa.c does not register layer {} ({})",
+            tshark,
+            canonical
+        );
+        // reachable by name: register_dissector — exported_pdu's
+        // DISSECTOR_NAME (DSA) and decode-as (both)
+        assert!(
+            csrc.contains(&format!("register_dissector(\"{}\"", tshark)),
+            "packet-dsa_edsa.c does not register_dissector({})",
+            tshark
+        );
+    }
+    // EDSA chains on the kernel's ETH_P_EDSA
+    assert!(
+        csrc.contains("0xDADA"),
+        "packet-dsa_edsa.c does not reference the EDSA ethertype 0xDADA"
+    );
+}
