@@ -49,19 +49,21 @@ directory or one-shot via `-X lua_script:…/init.lua`; the smoke gate
 dissects in stock tshark with no harness env vars. See
 [wireshark-upstream-plan.md](wireshark-upstream-plan.md) Phase 1.
 
-**Falcon, DSA/EDSA, and SRP have progressed further**: those
-families' Lua is ported to C in upstream in-tree style
+**Falcon, DSA/EDSA, SRP, and SAS SSP/ATA FIS have progressed further**:
+those families' Lua is ported to C in upstream in-tree style
 ([wireshark-c/packet-falcon.c](../wireshark-c/packet-falcon.c),
 [wireshark-c/packet-dsa_edsa.c](../wireshark-c/packet-dsa_edsa.c),
-[wireshark-c/packet-srp.c](../wireshark-c/packet-srp.c)) and
+[wireshark-c/packet-srp.c](../wireshark-c/packet-srp.c),
+[wireshark-c/packet-sas_ata.c](../wireshark-c/packet-sas_ata.c)) and
 shippable as loadable 4.6 plugins via the generic per-family gate
 `nix/proto-audit-c-plugin.nix` (flake outputs
 `proto-audit-falcon-plugin`, `proto-audit-dsa-plugin`,
-`proto-audit-srp-plugin`), which also runs the plan's §3 acceptance
-test at build time: with the family's Lua dropped, every family
-protocol stays validate Gold, the template-backed ones roundtrip
-byte_exact, and the PDML is byte-identical to the Lua's. Upstream
-Gerrit submission is the remaining step — see
+`proto-audit-srp-plugin`, `proto-audit-sas-plugin`), which also runs
+the plan's §3 acceptance test at build time: with the family's Lua
+dropped, every family protocol stays validate Gold, the
+template-backed ones roundtrip byte_exact, and the PDML is
+byte-identical to the Lua's. Upstream Gerrit submission is the
+remaining step — see
 [wireshark-upstream-plan.md](wireshark-upstream-plan.md) Phase 2.
 
 Three registration patterns cover all families:
