@@ -1092,6 +1092,36 @@
               "srp_t_logout" "srp_tsk_mgmt" ];
         };
 
+        # Packet 4 — SAS SSP IUs + SAS IDENTIFY + ATA register FIS
+        # (8 protocols; short names avoid stock "SSP" = Scripting
+        # Service Protocol).
+        proto-audit-sas-plugin = import ./nix/proto-audit-c-plugin.nix {
+          inherit pkgs protoAuditSources proto-audit-bin proto-audit;
+          name = "sas";
+          cFiles = [ "packet-sas_ata.c" "sas-plugin.c" ];
+          dropLua = [ "sas_ssp.lua" "ata_fis.lua" ];
+          validateProtos = [
+            "SSP_Frame_Hdr" "SSP_Command_IU" "SSP_Response_IU"
+            "SSP_XFER_RDY" "SSP_TMF_IU" "SAS_Identify"
+            "ATA_H2D_FIS" "ATA_D2H_FIS"
+          ];
+          rtProtos = [
+            "SSP_Frame_Hdr" "SSP_Command_IU" "SSP_Response_IU"
+            "SSP_XFER_RDY" "SSP_TMF_IU" "SAS_Identify"
+            "ATA_H2D_FIS" "ATA_D2H_FIS"
+          ];
+          pdmlCaptures = [
+            { cap = "ssp_frame_hdr"; probe = "(ssp\\.|sas\\.)"; }
+            { cap = "ssp_command_iu"; probe = "(ssp\\.|sas\\.)"; }
+            { cap = "ssp_response_iu"; probe = "(ssp\\.|sas\\.)"; }
+            { cap = "ssp_xfer_rdy"; probe = "(ssp\\.|sas\\.)"; }
+            { cap = "ssp_tmf_iu"; probe = "(ssp\\.|sas\\.)"; }
+            { cap = "sas_identify"; probe = "(ssp\\.|sas\\.)"; }
+            { cap = "ata_h2d_fis"; probe = "ata\\."; }
+            { cap = "ata_d2h_fis"; probe = "ata\\."; }
+          ];
+        };
+
         # Import development shell module
         devshell = import ./nix/devshell.nix {
           inherit pkgs lib llvmConfig compilerConfig envVars;
@@ -1216,7 +1246,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

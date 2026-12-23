@@ -251,6 +251,35 @@ tag resolves it, and live traffic uses decode-as on the RDMA
 transport), and that T10 r16a is implement-not-copy like the
 existing in-tree T10 dissectors.
 
+**Packet 4 (SAS SSP + ATA FIS) is ported and gated** —
+`wireshark-c/packet-sas_ata.c` + `wireshark-c/sas-plugin.c`, gate
+`nix build .#proto-audit-sas-plugin` (drops both `lua/sas_ssp.lua`
+and `lua/ata_fis.lua`):
+
+- eight flat protocols in one file, each registered by its exact
+  exported_pdu name (ssp.frame_hdr, ssp.command_iu, ssp.response_iu,
+  ssp.xfer_rdy_iu, ssp.tmf_iu, sas.identify, ata.h2d_fis,
+  ata.d2h_fis);
+- the short-name collision this time is stock "SSP" — the Scripting
+  Service Protocol. The port's short names read "SSP Frame" /
+  "SSP Command" / "SSP Response" / "SSP XFER_RDY" / "SSP TMF" /
+  "SAS Identify" / "ATA H2D FIS" / "ATA D2H FIS"; filters and fields
+  keep the `ssp.*` / `sas.*` / `ata.*` prefixes (stock owns none of
+  them — its ssp.* fields are ssp.message_* etc.). The column text
+  stays "SSP"/"SAS"/"ATA" via explicit `col_set_str`, exactly the
+  Lua's `pinfo.cols.protocol` values;
+- the SRP guarded-add pattern (`sas_add_item`, bounds-check every
+  offset, add only what is fully present) covers all ~100 fields,
+  and the Lua's explicit length-conditional adds (tmf_iu._r_c,
+  identify._un21_27, identify.crc) are kept as explicit checks;
+- result: **8/8 Gold, 8/8 byte_exact, 8/8 PDML-identical** —
+  first-compile clean.
+
+Gerrit discussion points recorded for this packet: whether upstream
+wants the ATA FIS types split into a revived packet-ata.c (the note in
+the packet table) instead of living in packet-sas_ata.c, and the usual
+Linux include/scsi/sas.h attribution (GPLv2, compatible).
+
 Work packets in priority order. Each packet:
 C port of the Lua (GLib conventions per `doc/README.dissector`),
 correct registration, sample capture from our templates, Gerrit
@@ -261,7 +290,7 @@ submission, review rounds, then the §3 acceptance test.
 | 1 | **Falcon** | 9 | `udp.port 7777` dispatcher + per-message sub-layers — **C port done** (`wireshark-c/packet-falcon.c`, §3 gate `nix build .#proto-audit-falcon-plugin`: 9/9 Gold, 7/7 byte_exact, PDML ≡ Lua; port registered as a changeable preference since IANA has not assigned 7777) | OCP-NET Falcon Rev 0.9 (public) | Highest value: nothing on earth dissects it. Check IANA port 7777 (unassigned? cite allocation) before claiming default port; consider decode-as-only registration |
 | 2 | **DSA/EDSA** | 2 | EDSA: `ethertype` 0xDADA; DSA: exported_pdu name (an original-mode DSA frame has *no* ethertype — the tag occupies the slot; that discussion point goes in the commit message) — **C port done** (`wireshark-c/packet-dsa_edsa.c`, §3 gate `nix build .#proto-audit-dsa-plugin`: DSA/EDSA Gold, byte_exact, PDML ≡ Lua) | Linux `net/dsa/tag_dsa.c` (GPL-2.0 → Wireshark GPLv2-compatible, attribute) | Real kernel DSA is DLT-less; upstream may want a dedicated encap. Our 10-byte model vs kernel 8-byte EDSA documented in `specs/dsa.md` |
 | 3 | **SRP** | 10 | **filter-name collision**: stock `srp` belongs to the H.324 SRP — **C port done** (`wireshark-c/packet-srp.c`, §3 gate `nix build .#proto-audit-srp-plugin`: 10/10 Gold, 10/10 byte_exact, PDML ≡ Lua; resolved as `scsi.srp` per Wireshark's dotted sub-protocol convention, short name `SCSI RDMA`, column still "SRP") | T10 SRP r16a (not redistributable — implement-not-copy, exactly like existing Wireshark T10 dissectors) | 10 message types all dissect from one capture via our opcode defaults; templates cover the whole family |
-| 4 | **SSP/SAS/ATA** | 8 | SCSI/SAS tables; same collision for `ssp` → `scsi.ssp` / `sas` | T10 SAS-3, T13 Serial ATA (implement-not-copy) | ATA FIS is a natural packet-ata.c fit |
+| 4 | **SSP/SAS/ATA** | 8 | SCSI/SAS tables; short-name collision resolved in the port (stock "SSP" = Scripting Service Protocol → short names "SSP Frame/Command/Response/XFER_RDY/TMF", filters keep `ssp.*` — no field collision; stock has no `ata`/`sas` protocols at all) — **C port done** (`wireshark-c/packet-sas_ata.c`, §3 gate `nix build .#proto-audit-sas-plugin`: 8/8 Gold, 8/8 byte_exact, PDML ≡ Lua) | T10 SAS-3, T13 Serial ATA (implement-not-copy) | ATA FIS is a natural packet-ata.c fit |
 | 5 | **GUE** | 1 | `udp.port 6080` (RFC-assigned) + inner-IP chain by class/ctype | RFC 8926 + draft vendored in `specs/` | Straightforward; our covered-split lessons (hlen flags → varint) already encode the subtleties |
 | 6 | **NETCONF** | 1 | `tcp.port 830` | RFC 6241/6242 vendored | Real submission should handle base:1.0 EOM (`]]>]]>`) framing too; ours covers chunked |
 | 7 | **NATS** | 1 | `tcp.port 4222` — **blocked by a stock conflict**: gsm_ipa already claims 4222 | NATS wire spec (public) | Likely lands as decode-as + preference; an upstream bug for gsm_ipa squatting 4222 may need its own report first |
@@ -359,5 +388,7 @@ or a documented IR/defect fix in this repo.
    the generic per-family gate `nix/proto-audit-c-plugin.nix`)
 2c. ✅ ~~SRP C port (packet 3)~~ (done — `wireshark-c/packet-srp.c` +
    `nix build .#proto-audit-srp-plugin`)
+2d. ✅ ~~SAS SSP/ATA FIS C port (packet 4)~~ (done —
+   `wireshark-c/packet-sas_ata.c` + `nix build .#proto-audit-sas-plugin`)
 3. File the gsm_ipa/4222 port-squatting question upstream
    (unblocks NATS).

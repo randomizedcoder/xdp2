@@ -2446,3 +2446,58 @@ fn test_wireshark_c_srp_layer_matches_name_table() {
         "packet-srp.c does not declare the srp.opcode field"
     );
 }
+
+/// wireshark-c/packet-sas_ata.c (wireshark-upstream-plan Phase 2,
+/// packet 4) is the C port of lua/sas_ssp.lua + lua/ata_fis.lua. The
+/// nix gate (`nix build .#proto-audit-sas-plugin`) asserts full PDML
+/// equality against the Lua at build time; this static check catches
+/// layer-registration drift cheaply in cargo test: the eight SAS/SSP/ATA
+/// protocols must each be registered by their name-table .tshark() name
+/// (exported_pdu DISSECTOR_NAME), and the file must avoid stock
+/// Wireshark's "SSP" short name (Scripting Service Protocol owns it).
+#[test]
+fn test_wireshark_c_sas_ata_layers_match_name_table() {
+    let csrc = std::fs::read_to_string("wireshark-c/packet-sas_ata.c")
+        .expect("wireshark-c/packet-sas_ata.c (run from the crate root)");
+
+    let expected = [
+        ("SSP_Frame_Hdr", "ssp.frame_hdr"),
+        ("SSP_Command_IU", "ssp.command_iu"),
+        ("SSP_Response_IU", "ssp.response_iu"),
+        ("SSP_XFER_RDY", "ssp.xfer_rdy_iu"),
+        ("SSP_TMF_IU", "ssp.tmf_iu"),
+        ("SAS_Identify", "sas.identify"),
+        ("ATA_H2D_FIS", "ata.h2d_fis"),
+        ("ATA_D2H_FIS", "ata.d2h_fis"),
+    ];
+    let from_table: Vec<&'static str> = {
+        let mut v: Vec<&'static str> = crate::name_mapping::protocol_table()
+            .iter()
+            .filter(|pn| pn.tshark.is_some_and(|t| {
+                t.starts_with("ssp.") || t.starts_with("sas.") || t.starts_with("ata.")
+            }))
+            .filter_map(|pn| pn.tshark)
+            .collect();
+        v.sort_unstable();
+        v
+    };
+    let mut expected_names: Vec<&'static str> = expected.iter().map(|(_, t)| *t).collect();
+    expected_names.sort_unstable();
+    assert_eq!(from_table, expected_names, "name-table drift");
+
+    for (canonical, tshark) in expected {
+        assert!(
+            csrc.contains(&format!("register_dissector(\"{}\"", tshark)),
+            "packet-sas_ata.c does not register_dissector({}) for {}",
+            tshark,
+            canonical
+        );
+    }
+    // the stock short-name collision (Scripting Service Protocol owns
+    // "SSP") must not come back — the column text col_set_str("SSP")
+    // stays, matching the Lua's pinfo.cols.protocol
+    assert!(
+        !csrc.contains(", \"SSP\","),
+        "packet-sas_ata.c registers the colliding short name \"SSP\""
+    );
+}
