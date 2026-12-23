@@ -2501,3 +2501,36 @@ fn test_wireshark_c_sas_ata_layers_match_name_table() {
         "packet-sas_ata.c registers the colliding short name \"SSP\""
     );
 }
+
+/// wireshark-c/packet-gue.c (wireshark-upstream-plan Phase 2, packet 5)
+/// is the C port of lua/gue.lua. The nix gate
+/// (`nix build .#proto-audit-gue-plugin`) asserts PDML equality against
+/// the Lua at build time (on the plugin-pack sample capture — GUE has
+/// no roundtrip template, no_template as in the baseline); this static
+/// check catches registration drift cheaply in cargo test: the gue
+/// layer must be registered by its name-table .tshark() name and on the
+/// RFC-assigned UDP port 6080.
+#[test]
+fn test_wireshark_c_gue_layer_matches_name_table() {
+    let csrc = std::fs::read_to_string("wireshark-c/packet-gue.c")
+        .expect("wireshark-c/packet-gue.c (run from the crate root)");
+
+    assert!(
+        crate::name_mapping::protocol_table()
+            .iter()
+            .any(|pn| pn.tshark == Some("gue")),
+        "expected GUE in the name table with the gue layer name"
+    );
+    assert!(
+        csrc.contains("register_dissector(\"gue\""),
+        "packet-gue.c does not register_dissector(gue)"
+    );
+    assert!(
+        csrc.contains("dissector_add_uint(\"udp.port\", GUE_UDP_PORT"),
+        "packet-gue.c does not register on the RFC-assigned udp.port"
+    );
+    assert!(
+        csrc.contains("#define GUE_UDP_PORT 6080"),
+        "packet-gue.c does not use the RFC 8926 port 6080"
+    );
+}

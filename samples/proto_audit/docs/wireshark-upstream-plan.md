@@ -280,6 +280,23 @@ wants the ATA FIS types split into a revived packet-ata.c (the note in
 the packet table) instead of living in packet-sas_ata.c, and the usual
 Linux include/scsi/sas.h attribution (GPLv2, compatible).
 
+**Packet 5 (GUE) is ported and gated** — `wireshark-c/packet-gue.c`
++ `wireshark-c/gue-plugin.c`, gate `nix build .#proto-audit-gue-plugin`:
+
+- the first port whose registration is a port table entry
+  (pattern 2): `dissector_add_uint("udp.port", 6080)` — RFC-assigned,
+  so no `dissector_add_uint_with_preference` dance (that stays
+  falcon-only, for the unassigned 7777);
+- inner dispatch through the `ip.proto` dissector table (control
+  messages → data), Hlen counted in 32-bit words past the base
+  header, exactly the Lua;
+- the gate gained a `pdmlDir` parameter (families without a roundtrip
+  template point it at the plugin-pack sample captures) and
+  tolerates empty `rtProtos` — GUE is no_template in the baseline and
+  stays no_template (validate Gold + PDML identical only);
+- result: **Gold, PDML-identical on the pack capture** —
+  first-compile clean.
+
 Work packets in priority order. Each packet:
 C port of the Lua (GLib conventions per `doc/README.dissector`),
 correct registration, sample capture from our templates, Gerrit
@@ -291,7 +308,7 @@ submission, review rounds, then the §3 acceptance test.
 | 2 | **DSA/EDSA** | 2 | EDSA: `ethertype` 0xDADA; DSA: exported_pdu name (an original-mode DSA frame has *no* ethertype — the tag occupies the slot; that discussion point goes in the commit message) — **C port done** (`wireshark-c/packet-dsa_edsa.c`, §3 gate `nix build .#proto-audit-dsa-plugin`: DSA/EDSA Gold, byte_exact, PDML ≡ Lua) | Linux `net/dsa/tag_dsa.c` (GPL-2.0 → Wireshark GPLv2-compatible, attribute) | Real kernel DSA is DLT-less; upstream may want a dedicated encap. Our 10-byte model vs kernel 8-byte EDSA documented in `specs/dsa.md` |
 | 3 | **SRP** | 10 | **filter-name collision**: stock `srp` belongs to the H.324 SRP — **C port done** (`wireshark-c/packet-srp.c`, §3 gate `nix build .#proto-audit-srp-plugin`: 10/10 Gold, 10/10 byte_exact, PDML ≡ Lua; resolved as `scsi.srp` per Wireshark's dotted sub-protocol convention, short name `SCSI RDMA`, column still "SRP") | T10 SRP r16a (not redistributable — implement-not-copy, exactly like existing Wireshark T10 dissectors) | 10 message types all dissect from one capture via our opcode defaults; templates cover the whole family |
 | 4 | **SSP/SAS/ATA** | 8 | SCSI/SAS tables; short-name collision resolved in the port (stock "SSP" = Scripting Service Protocol → short names "SSP Frame/Command/Response/XFER_RDY/TMF", filters keep `ssp.*` — no field collision; stock has no `ata`/`sas` protocols at all) — **C port done** (`wireshark-c/packet-sas_ata.c`, §3 gate `nix build .#proto-audit-sas-plugin`: 8/8 Gold, 8/8 byte_exact, PDML ≡ Lua) | T10 SAS-3, T13 Serial ATA (implement-not-copy) | ATA FIS is a natural packet-ata.c fit |
-| 5 | **GUE** | 1 | `udp.port 6080` (RFC-assigned) + inner-IP chain by class/ctype | RFC 8926 + draft vendored in `specs/` | Straightforward; our covered-split lessons (hlen flags → varint) already encode the subtleties |
+| 5 | **GUE** | 1 | `udp.port 6080` (RFC-assigned, so plain `dissector_add_uint` — no preference needed) + inner-IP chain by class/ctype — **C port done** (`wireshark-c/packet-gue.c`, §3 gate `nix build .#proto-audit-gue-plugin`: Gold, PDML ≡ Lua on the plugin-pack capture; no template → roundtrip stays no_template as in the baseline) | RFC 8926 + draft vendored in `specs/` | Straightforward; our covered-split lessons (hlen flags → varint) already encode the subtleties |
 | 6 | **NETCONF** | 1 | `tcp.port 830` | RFC 6241/6242 vendored | Real submission should handle base:1.0 EOM (`]]>]]>`) framing too; ours covers chunked |
 | 7 | **NATS** | 1 | `tcp.port 4222` — **blocked by a stock conflict**: gsm_ipa already claims 4222 | NATS wire spec (public) | Likely lands as decode-as + preference; an upstream bug for gsm_ipa squatting 4222 may need its own report first |
 | 8 | **Phonet** | 1 | name registration (`register_dissector` for exported_pdu dispatch); stock 4.6 has no Phonet support at all — no dissector **and no wtap encap** — so review may want a LINKTYPE mapping added too (check libpcap's linktype registry) | kernel `uapi/linux/phonet.h` (GPL-2.0, attribute) | Cleanest fit: a kernel-specified 7-byte format; our Lua already models it 6/6 |
@@ -390,5 +407,8 @@ or a documented IR/defect fix in this repo.
    `nix build .#proto-audit-srp-plugin`)
 2d. ✅ ~~SAS SSP/ATA FIS C port (packet 4)~~ (done —
    `wireshark-c/packet-sas_ata.c` + `nix build .#proto-audit-sas-plugin`)
+2e. ✅ ~~GUE C port (packet 5)~~ (done — `wireshark-c/packet-gue.c` +
+   `nix build .#proto-audit-gue-plugin`; gate now supports pack-dir
+   captures + empty rtProtos)
 3. File the gsm_ipa/4222 port-squatting question upstream
    (unblocks NATS).
