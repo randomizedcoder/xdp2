@@ -29,13 +29,17 @@
 #   dropLua         .lua filenames (under lua/) replaced by the C port
 #   validateProtos  protocols that must stay validate Gold (Lua dropped)
 #   rtProtos        template-backed subset that must stay byte_exact
-#   pdmlCaptures    [ { cap = "<pcap_templates stem>"; probe = "<name prefix>"; } ]
+#   pdmlCaptures    [ { cap = "<stem>"; probe = "<name prefix or regex>"; } ]
 #                   captures whose PDML must match the Lua reference;
 #                   probe greps the <proto|field name="<probe>…" lines
 #                   (the family's layer tree only)
+#   pdmlDir         directory the pdmlCaptures live in (defaults to
+#                   the roundtrip pcap templates; families without a
+#                   template use the plugin-pack sample captures)
 
 { pkgs, protoAuditSources, proto-audit-bin, proto-audit
 , name, cFiles, dropLua, validateProtos, rtProtos, pdmlCaptures
+, pdmlDir ? protoAuditSources.pcapTemplates
 }:
 
 pkgs.runCommand "proto-audit-${name}-plugin" {
@@ -142,7 +146,7 @@ pkgs.runCommand "proto-audit-${name}-plugin" {
     refLuaArgs="$refLuaArgs -X lua_script:$ref/$lf"
   done
 ${pkgs.lib.concatStrings (map (cap: ''
-    pc=${protoAuditSources.pcapTemplates}/${cap.cap}.pcap
+    pc=${pdmlDir}/${cap.cap}.pcap
     env -u WIRESHARK_PLUGIN_DIR \
       $wsBin/bin/tshark $refLuaArgs -r "$pc" \
       -T pdml 2>/dev/null | grep -E "<(proto|field) name=\"${cap.probe}" \

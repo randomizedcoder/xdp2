@@ -1122,6 +1122,20 @@
           ];
         };
 
+        # Packet 5 — GUE (RFC 8926, udp.port 6080; no template — the
+        # PDML capture is the plugin-pack sample, roundtrip stays
+        # no_template exactly as in the baseline).
+        proto-audit-gue-plugin = import ./nix/proto-audit-c-plugin.nix {
+          inherit pkgs protoAuditSources proto-audit-bin proto-audit;
+          name = "gue";
+          cFiles = [ "packet-gue.c" "gue-plugin.c" ];
+          dropLua = [ "gue.lua" ];
+          validateProtos = [ "GUE" ];
+          rtProtos = [ ];
+          pdmlDir = ./. + "/samples/proto_audit/wireshark-plugin/captures";
+          pdmlCaptures = [ { cap = "gue"; probe = "gue"; } ];
+        };
+
         # Import development shell module
         devshell = import ./nix/devshell.nix {
           inherit pkgs lib llvmConfig compilerConfig envVars;
@@ -1246,7 +1260,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation
