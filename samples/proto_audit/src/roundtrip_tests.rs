@@ -1855,6 +1855,43 @@ fn decode_as_prefers_target_route() {
     );
 }
 
+/// Decode-as payload fallback: when the walk stalls at a carrier with
+/// no route to the target and an explicit target names a protocol whose
+/// def fits the remaining payload bytes, the target must claim them —
+/// Wireshark's "Decode As" semantics for market data on arbitrary
+/// per-capture ports. Untargeted parses keep the payload verbatim.
+#[test]
+fn decode_as_payload_fallback_claims_carrier_payload() {
+    let Some(paths) = env_paths() else {
+        eprintln!("skip: no PROTO_AUDIT_* sources");
+        return;
+    };
+    let ctx = crate::packet_parser::P2Context::new(&paths);
+    // ITCH AddOrder rides UDP on an arbitrary OMI capture port.
+    let data = std::fs::read("pcap_templates/AddOrderNoMpidAttributionMessage.pcap")
+        .unwrap();
+    let f = crate::pcapfile::read_pcap(&data).unwrap();
+    let generic = crate::packet_parser::parse_packet(
+        &f.packets[0].data,
+        f.link_types[0],
+        &ctx,
+    );
+    assert!(
+        !generic.iter().any(|l| l.protocol == "ITCH v5 AddOrder"),
+        "generic parse must not fabricate a market-data layer"
+    );
+    let hinted = crate::packet_parser::parse_packet_as(
+        &f.packets[0].data,
+        f.link_types[0],
+        &ctx,
+        Some("ITCH v5 AddOrder"),
+    );
+    assert!(
+        hinted.iter().any(|l| l.protocol == "ITCH v5 AddOrder"),
+        "the decode-as target claims the carrier payload"
+    );
+}
+
 /// Route children may use a dialect spelling ("ISIS" vs the canonical
 /// "IS-IS"): an extraction miss under the route spelling must not poison
 /// the route-key cache for the canonical spelling (and the retry must
