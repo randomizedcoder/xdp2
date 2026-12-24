@@ -1160,6 +1160,19 @@
           pdmlCaptures = [ { cap = "phonet"; probe = "phonet"; } ];
         };
 
+        # Packet 9 — AIS (ITU-R M.1371-5 Message 1; name registration
+        # only — stock 4.6 has no ais dissector, so the layer resolves
+        # through exported_pdu's DISSECTOR_NAME).
+        proto-audit-ais-plugin = import ./nix/proto-audit-c-plugin.nix {
+          inherit pkgs protoAuditSources proto-audit-bin proto-audit;
+          name = "ais";
+          cFiles = [ "packet-ais.c" "ais-plugin.c" ];
+          dropLua = [ "ais.lua" ];
+          validateProtos = [ "AIS" ];
+          rtProtos = [ "AIS" ];
+          pdmlCaptures = [ { cap = "ais"; probe = "ais"; } ];
+        };
+
         # Import development shell module
         devshell = import ./nix/devshell.nix {
           inherit pkgs lib llvmConfig compilerConfig envVars;
@@ -1284,7 +1297,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin proto-audit-ais-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

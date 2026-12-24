@@ -2595,3 +2595,36 @@ fn test_wireshark_c_phonet_layer_matches_name_table() {
         "packet-phonet.c must not register on a port/encap table (name only)"
     );
 }
+
+/// wireshark-c/packet-ais.c (wireshark-upstream-plan Phase 2, packet 9)
+/// is the C port of lua/ais.lua. The nix gate
+/// (`nix build .#proto-audit-ais-plugin`) asserts PDML equality against
+/// the Lua at build time; this static check catches registration drift
+/// cheaply in cargo test: the ais layer must be registered by its
+/// name-table .tshark() name and by nothing else (pattern 1 — stock
+/// 4.6 has no ais dissector, so the layer resolves through
+/// exported_pdu's DISSECTOR_NAME).
+#[test]
+fn test_wireshark_c_ais_layer_matches_name_table() {
+    let csrc = std::fs::read_to_string("wireshark-c/packet-ais.c")
+        .expect("wireshark-c/packet-ais.c (run from the crate root)");
+
+    assert!(
+        crate::name_mapping::protocol_table()
+            .iter()
+            .any(|pn| pn.tshark == Some("ais")),
+        "expected AIS in the name table with the ais layer name"
+    );
+    assert!(
+        csrc.contains("register_dissector(\"ais\""),
+        "packet-ais.c does not register_dissector(ais)"
+    );
+    assert!(
+        !csrc.contains("dissector_add_"),
+        "packet-ais.c must not register on a port/encap table (name only)"
+    );
+    assert!(
+        csrc.contains("0x3FC0") && csrc.contains("0x8001"),
+        "packet-ais.c lost the sub-byte masks of the M.1371 layout"
+    );
+}
