@@ -1173,6 +1173,19 @@
           pdmlCaptures = [ { cap = "ais"; probe = "ais"; } ];
         };
 
+        # Packet 7 — NATS wire protocol (tcp.port 4222 — IANA-assigned
+        # to NATS; stock gsm_ipa squats it and the plugin takes the
+        # port back, exactly like the Lua).
+        proto-audit-nats-plugin = import ./nix/proto-audit-c-plugin.nix {
+          inherit pkgs protoAuditSources proto-audit-bin proto-audit;
+          name = "nats";
+          cFiles = [ "packet-nats.c" "nats-plugin.c" ];
+          dropLua = [ "nats.lua" ];
+          validateProtos = [ "NATS" ];
+          rtProtos = [ "NATS" ];
+          pdmlCaptures = [ { cap = "nats"; probe = "nats"; } ];
+        };
+
         # Import development shell module
         devshell = import ./nix/devshell.nix {
           inherit pkgs lib llvmConfig compilerConfig envVars;
@@ -1297,7 +1310,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin proto-audit-ais-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin proto-audit-ais-plugin proto-audit-nats-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

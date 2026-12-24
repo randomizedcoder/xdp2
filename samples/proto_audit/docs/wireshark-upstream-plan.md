@@ -334,6 +334,28 @@ Linux include/scsi/sas.h attribution (GPLv2, compatible).
   registration ports as-is;
 - result: **Gold, byte_exact, PDML-identical** — first-compile clean.
 
+**Packet 7 (NATS — the last family) is ported and gated** —
+`wireshark-c/packet-nats.c` + `wireshark-c/nats-plugin.c`, gate
+`nix build .#proto-audit-nats-plugin`:
+
+- the line-based text model (op with the INFO/PING/PONG/-ERR/HPUB/
+  HMSG value-string table, separator, payload; the Lua's
+  length-conditional adds as explicit checks; the Info column from
+  the op table with an "Unknown operation" fallback);
+- the gsm_ipa squat resolved the same way the Lua resolves it: IANA
+  assigns 4222 to NATS, and the plugin registers after the built-ins,
+  taking the port back — no decode-as/preference dance needed for the
+  port itself (whether stock drops gsm_ipa's stale claim is the
+  Gerrit discussion; ip.access never registered 4222);
+- result: **Gold, byte_exact, PDML-identical** — first-compile clean.
+
+**With packet 7 done, every family in this table is ported and gated**
+(34 of 39 plugin-pack protocols — the five non-goals are ACME, EST,
+RMON, HTTP3-frames, OPC-DA, which the table's last row explains).
+What remains is process, not code: the Gerrit submissions (account,
+git-review, sample captures from our templates, review rounds) and
+the gsm_ipa port-squatting question on the Wireshark list.
+
 Work packets in priority order. Each packet:
 C port of the Lua (GLib conventions per `doc/README.dissector`),
 correct registration, sample capture from our templates, Gerrit
@@ -347,7 +369,7 @@ submission, review rounds, then the §3 acceptance test.
 | 4 | **SSP/SAS/ATA** | 8 | SCSI/SAS tables; short-name collision resolved in the port (stock "SSP" = Scripting Service Protocol → short names "SSP Frame/Command/Response/XFER_RDY/TMF", filters keep `ssp.*` — no field collision; stock has no `ata`/`sas` protocols at all) — **C port done** (`wireshark-c/packet-sas_ata.c`, §3 gate `nix build .#proto-audit-sas-plugin`: 8/8 Gold, 8/8 byte_exact, PDML ≡ Lua) | T10 SAS-3, T13 Serial ATA (implement-not-copy) | ATA FIS is a natural packet-ata.c fit |
 | 5 | **GUE** | 1 | `udp.port 6080` (RFC-assigned, so plain `dissector_add_uint` — no preference needed) + inner-IP chain by class/ctype — **C port done** (`wireshark-c/packet-gue.c`, §3 gate `nix build .#proto-audit-gue-plugin`: Gold, PDML ≡ Lua on the plugin-pack capture; no template → roundtrip stays no_template as in the baseline) | RFC 8926 + draft vendored in `specs/` | Straightforward; our covered-split lessons (hlen flags → varint) already encode the subtleties |
 | 6 | **NETCONF** | 1 | `tcp.port 830` (RFC-assigned, so plain `dissector_add_uint`) — **C port done** (`wireshark-c/packet-netconf.c`, §3 gate `nix build .#proto-audit-netconf-plugin`: Gold, byte_exact, PDML ≡ Lua) | RFC 6241/6242 vendored | Real submission should handle base:1.0 EOM (`]]>]]>`) framing too; ours covers chunked |
-| 7 | **NATS** | 1 | `tcp.port 4222` — **blocked by a stock conflict**: gsm_ipa already claims 4222 | NATS wire spec (public) | Likely lands as decode-as + preference; an upstream bug for gsm_ipa squatting 4222 may need its own report first |
+| 7 | **NATS** | 1 | `tcp.port 4222` — **blocked by a stock conflict**: gsm_ipa already claims 4222 — **C port done** (`wireshark-c/packet-nats.c`, §3 gate `nix build .#proto-audit-nats-plugin`: Gold, byte_exact, PDML ≡ Lua). IANA assigns 4222 to NATS, so the port is taken back (plugin registers after the built-ins, exactly like the Lua); dropping gsm_ipa's stale claim stays the Gerrit discussion | NATS wire spec (public) | Likely lands as decode-as + preference; an upstream bug for gsm_ipa squatting 4222 may need its own report first |
 | 8 | **Phonet** | 1 | name registration (`register_dissector` for exported_pdu dispatch); stock 4.6 has no Phonet support at all — no dissector **and no wtap encap** — so review may want a LINKTYPE mapping added too (check libpcap's linktype registry) — **C port done** (`wireshark-c/packet-phonet.c`, §3 gate `nix build .#proto-audit-phonet-plugin`: Gold, byte_exact, PDML ≡ Lua) | kernel `uapi/linux/phonet.h` (GPL-2.0, attribute) | Cleanest fit: a kernel-specified 7-byte format; our Lua already models it 6/6 |
 | 9 | **AIS** | 1 | review discussion: stock Wireshark dissects AIVDM/AIVDO *text* sentences; ours is the raw bit-packed M.1371 payload — likely `ais.m1371` or a new encap — **C port done** (`wireshark-c/packet-ais.c`, §3 gate `nix build .#proto-audit-ais-plugin`: Gold, byte_exact, PDML ≡ Lua; verified stock 4.6 registers no `ais` protocol at all, so the Lua's name-only registration ports as-is and the m1371/encap question stays Gerrit) | ITU-R M.1371-5 (implement-not-copy) | Sub-byte field layout is exactly the split-mask machinery we already have |
 | — | ACME/EST/RMON/HTTP3-frames/OPC-DA | 5 | — | RFC 8555/7030/2819/9114, C706 | **Not goals.** ACME/EST are prefixes of JSON/DER that stock dissectors (HTTP, CMS) handle in context; RMON has no wire format of its own (SNMP traps); our HTTP3-frames is a QUIC-decrypted view — upstream already handles it via conversation state; OPC-DA's real fix is registering the OPC interface UUIDs with `packet-dcerpc.c`, not a new dissector (good first *small* contribution, separate from this plan) |
@@ -453,5 +475,10 @@ or a documented IR/defect fix in this repo.
    `wireshark-c/packet-phonet.c` + `nix build .#proto-audit-phonet-plugin`)
 2h. ✅ ~~AIS C port (packet 9)~~ (done —
    `wireshark-c/packet-ais.c` + `nix build .#proto-audit-ais-plugin`)
-3. File the gsm_ipa/4222 port-squatting question upstream
-   (unblocks NATS).
+2i. ✅ ~~NATS C port (packet 7, was blocked on gsm_ipa's 4222 squat)~~
+   (done — `wireshark-c/packet-nats.c` + `nix build .#proto-audit-nats-plugin`;
+   the port is taken back per IANA, the gsm_ipa claim stays Gerrit)
+3. File the gsm_ipa/4222 port-squatting question upstream (no longer
+   blocks the NATS port — the plugin is done and takes the port back
+   per IANA; the question is whether stock drops gsm_ipa's stale claim,
+   a natural companion to the NATS Gerrit submission).
