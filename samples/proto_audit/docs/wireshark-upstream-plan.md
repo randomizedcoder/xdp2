@@ -297,6 +297,16 @@ Linux include/scsi/sas.h attribution (GPLv2, compatible).
 - result: **Gold, PDML-identical on the pack capture** —
   first-compile clean.
 
+**Packet 6 (NETCONF) is ported and gated** — `wireshark-c/packet-netconf.c`
++ `wireshark-c/netconf-plugin.c`, gate `nix build .#proto-audit-netconf-plugin`:
+
+- the banner model (ssh_magic/ssh_version/payload with the Lua's
+  length-conditional adds kept as explicit checks) ported directly;
+  the SSH transport-banner Info column too;
+- second port-table registration — `dissector_add_uint("tcp.port",
+  830)`; TCP this time, RFC-assigned, no preference dance;
+- result: **Gold, byte_exact, PDML-identical** — first-compile clean.
+
 Work packets in priority order. Each packet:
 C port of the Lua (GLib conventions per `doc/README.dissector`),
 correct registration, sample capture from our templates, Gerrit
@@ -309,7 +319,7 @@ submission, review rounds, then the §3 acceptance test.
 | 3 | **SRP** | 10 | **filter-name collision**: stock `srp` belongs to the H.324 SRP — **C port done** (`wireshark-c/packet-srp.c`, §3 gate `nix build .#proto-audit-srp-plugin`: 10/10 Gold, 10/10 byte_exact, PDML ≡ Lua; resolved as `scsi.srp` per Wireshark's dotted sub-protocol convention, short name `SCSI RDMA`, column still "SRP") | T10 SRP r16a (not redistributable — implement-not-copy, exactly like existing Wireshark T10 dissectors) | 10 message types all dissect from one capture via our opcode defaults; templates cover the whole family |
 | 4 | **SSP/SAS/ATA** | 8 | SCSI/SAS tables; short-name collision resolved in the port (stock "SSP" = Scripting Service Protocol → short names "SSP Frame/Command/Response/XFER_RDY/TMF", filters keep `ssp.*` — no field collision; stock has no `ata`/`sas` protocols at all) — **C port done** (`wireshark-c/packet-sas_ata.c`, §3 gate `nix build .#proto-audit-sas-plugin`: 8/8 Gold, 8/8 byte_exact, PDML ≡ Lua) | T10 SAS-3, T13 Serial ATA (implement-not-copy) | ATA FIS is a natural packet-ata.c fit |
 | 5 | **GUE** | 1 | `udp.port 6080` (RFC-assigned, so plain `dissector_add_uint` — no preference needed) + inner-IP chain by class/ctype — **C port done** (`wireshark-c/packet-gue.c`, §3 gate `nix build .#proto-audit-gue-plugin`: Gold, PDML ≡ Lua on the plugin-pack capture; no template → roundtrip stays no_template as in the baseline) | RFC 8926 + draft vendored in `specs/` | Straightforward; our covered-split lessons (hlen flags → varint) already encode the subtleties |
-| 6 | **NETCONF** | 1 | `tcp.port 830` | RFC 6241/6242 vendored | Real submission should handle base:1.0 EOM (`]]>]]>`) framing too; ours covers chunked |
+| 6 | **NETCONF** | 1 | `tcp.port 830` (RFC-assigned, so plain `dissector_add_uint`) — **C port done** (`wireshark-c/packet-netconf.c`, §3 gate `nix build .#proto-audit-netconf-plugin`: Gold, byte_exact, PDML ≡ Lua) | RFC 6241/6242 vendored | Real submission should handle base:1.0 EOM (`]]>]]>`) framing too; ours covers chunked |
 | 7 | **NATS** | 1 | `tcp.port 4222` — **blocked by a stock conflict**: gsm_ipa already claims 4222 | NATS wire spec (public) | Likely lands as decode-as + preference; an upstream bug for gsm_ipa squatting 4222 may need its own report first |
 | 8 | **Phonet** | 1 | name registration (`register_dissector` for exported_pdu dispatch); stock 4.6 has no Phonet support at all — no dissector **and no wtap encap** — so review may want a LINKTYPE mapping added too (check libpcap's linktype registry) | kernel `uapi/linux/phonet.h` (GPL-2.0, attribute) | Cleanest fit: a kernel-specified 7-byte format; our Lua already models it 6/6 |
 | 9 | **AIS** | 1 | review discussion: stock Wireshark dissects AIVDM/AIVDO *text* sentences; ours is the raw bit-packed M.1371 payload — likely `ais.m1371` or a new encap | ITU-R M.1371-5 (implement-not-copy) | Sub-byte field layout is exactly the split-mask machinery we already have |
@@ -410,5 +420,7 @@ or a documented IR/defect fix in this repo.
 2e. ✅ ~~GUE C port (packet 5)~~ (done — `wireshark-c/packet-gue.c` +
    `nix build .#proto-audit-gue-plugin`; gate now supports pack-dir
    captures + empty rtProtos)
+2f. ✅ ~~NETCONF C port (packet 6)~~ (done —
+   `wireshark-c/packet-netconf.c` + `nix build .#proto-audit-netconf-plugin`)
 3. File the gsm_ipa/4222 port-squatting question upstream
    (unblocks NATS).
