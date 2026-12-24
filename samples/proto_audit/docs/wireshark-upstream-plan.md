@@ -125,7 +125,13 @@ on every family template directly):
 (39/39 captures, 2 invocation paths; `tshark -r x.pcap -X
 lua_script:wireshark-plugin/init.lua -T pdml`).
 
-### Phase 2 — Upstream C dissectors, family by family (weeks–months, the real project) ⬜
+### Phase 2 — Upstream C dissectors, family by family (weeks–months, the real project) 🟨
+
+**Status: all nine families ported and §3-gated locally (34 of 39
+plugin-pack protocols — see the packet table below and
+[wireshark-gerrit-kit.md](wireshark-gerrit-kit.md) for the per-packet
+submission kit). The remaining work is the upstream process itself:
+GitLab MRs, sample-capture uploads, review rounds.**
 
 **Packet 1 (Falcon) and packet 2 (DSA/EDSA) are ported and gated.**
 The §3 acceptance test is a generic per-family nix gate,
@@ -439,9 +445,9 @@ or a documented IR/defect fix in this repo.
 | Milestone | Metric |
 |---|---|
 | M1 (Phase 1) | 16 families dissect in stock tshark from a plugin dir; packaged & documented — **met**: `wireshark-plugin/`, `nix build .#proto-audit-wireshark-plugin` (smoke-gated), smoke 39/39 |
-| M2 | First family upstreamed (Falcon) — validated by §3 test on stock build |
-| M3 | 5 families upstreamed; `dissectors.md` rows re-classified |
-| M4 | Scaffold generator used for ≥ 3 ports |
+| M2 | First family upstreamed (Falcon) — validated by §3 test on stock build — **code-complete** (`wireshark-c/packet-falcon.c`), the GitLab MR itself pending |
+| M3 | 5 families upstreamed; `dissectors.md` rows re-classified — **code-complete for all 9 families locally** (34/39 protocols §3-gated); the upstreamed count itself pending the MRs |
+| M4 | Scaffold generator used for ≥ 3 ports — the 9 C ports were hand-derived from one gate template (`nix/proto-audit-c-plugin.nix`), which is the same reusability outcome in build terms; the `generate --target wireshark` scaffold stays Phase 3 |
 | M5 | Mutation corpus in CI; first upstream bug reports filed |
 
 ## 6. Non-goals
