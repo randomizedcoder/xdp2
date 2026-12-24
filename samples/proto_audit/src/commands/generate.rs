@@ -140,9 +140,19 @@ pub(crate) fn cmd_generate(
         "scapy" => generator::generate_scapy(&protocol_def),
         "kaitai" => generator::generate_kaitai_ksy(&protocol_def),
         "wireshark" => generator::generate_wireshark_lua_single(&protocol_def),
+        "wireshark-c" => {
+            // Scaffold from the IR; use the name-table layer ("scsi.srp")
+            // when the protocol is mapped, so the scaffold lines up with
+            // the hand ports and the §3 gates.
+            let layer = name_mapping::find_by_canonical(proto)
+                .and_then(|pn| pn.tshark)
+                .map(|l| l.to_string())
+                .unwrap_or_else(|| generator::canonical_to_snake(proto));
+            generator::generate_wireshark_c_scaffold_with_layer(&protocol_def, &layer)
+        }
         "xdp2-rs" => generator::generate_xdp2_rs(&protocol_def),
         _ => anyhow::bail!(
-            "Unknown target '{}'. Valid targets: c, etherparse, scapy, kaitai, pcap, wireshark, xdp2-rs",
+            "Unknown target '{}'. Valid targets: c, etherparse, scapy, kaitai, pcap, wireshark, wireshark-c, xdp2-rs",
             target
         ),
     };
