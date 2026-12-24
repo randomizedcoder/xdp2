@@ -112,7 +112,7 @@ pub struct FieldDef {
 }
 
 /// Semantic type of a protocol field.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum FieldType {
     /// Unsigned integer
     Uint,

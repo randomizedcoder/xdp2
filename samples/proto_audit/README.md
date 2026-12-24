@@ -114,6 +114,8 @@ both tshark and Scapy, comparing parsed field values at the value level.
 | `findings` | Detailed cross-source disagreements and coverage gaps |
 | `scan --proto-defs-dir DIR` | Scan XDP2 proto_defs directory for protocol metadata |
 | `generate --proto P [--target T]` | Generate code from IR (targets: `c`, `etherparse`, `scapy`, `kaitai`, `pcap`, `wireshark` [Lua], `wireshark-c` [C scaffold], `xdp2-rs`) |
+| `generate --family LAYER --target wireshark-c` | Opcode-dispatch families (e.g. `--family scsi.srp`): ONE merged `packet-<family>.c` — shared hf union, per-message dissectors, dispatcher switch + `value_string` from the spec opcode table (upstream plan Phase 3 follow-up) |
+| `generate --family LAYER --target wireshark-c` | Opcode-dispatch families (e.g. `--family scsi.srp`): ONE merged `packet-<family>.c` — shared hf union, per-message dissectors, dispatcher switch + `value_string` from the spec opcode table (upstream plan Phase 3 follow-up) |
 | `validate --proto P` | Round-trip validation: IR → PCAP → tshark → IR → compare |
 | `stats` | System-wide statistics (protocols, sources, validation tiers) |
 | `coverage` | Per-source coverage matrix with gap analysis |
