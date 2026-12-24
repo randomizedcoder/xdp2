@@ -112,18 +112,25 @@ scapy's contribution format from the public specification:
 5. Submit: fork secdev/scapy, copy module + test, run the in-tree test
    runner and flake8, open the PR.
 
-**Status:** three kits submitted — [eCPRI](../upstream/scapy/ecpri/)
+**Status:** four kits submitted — [eCPRI](../upstream/scapy/ecpri/)
 ([#5365](https://github.com/secdev/scapy/pull/5365)),
 [sFlow](../upstream/scapy/sflow/)
 ([#5366](https://github.com/secdev/scapy/pull/5366), which also fixes
-scapy's netflow claiming the IANA sFlow port 6343) and
+scapy's netflow claiming the IANA sFlow port 6343),
 [TWAMP](../upstream/scapy/twamp/)
 ([#5378](https://github.com/secdev/scapy/pull/5378), RFC 5357 — test
 sender/reflector packets, all eight control messages, raw-value
 timestamps that switch rendering with the Z bit, byte-verified against
 Wireshark's own `mktwamp.py` generator and the full 52-frame
-`twamp_coverage.pcap` cross-dissection). All commits carry their
-`AI-Assisted` disclosure tag per their CONTRIBUTING.md.
+`twamp_coverage.pcap` cross-dissection) and
+[NVMe/TCP](../upstream/scapy/nvme/)
+([#5380](https://github.com/secdev/scapy/pull/5380), TP 8000 — all
+eight structurally-specified PDUs plus the generic SQE/CQE and SGL
+descriptors, the little-endian status word as a LE bit group,
+byte-identical rebuild of Wireshark's own 1325-frame
+`nvme-coverage.pcap` and a 24-field tshark cross-dissection with 0
+semantic mismatches). All commits carry their `AI-Assisted`
+disclosure tag per their CONTRIBUTING.md.
 
 ## Upstream Target: Kaitai Struct Formats
 

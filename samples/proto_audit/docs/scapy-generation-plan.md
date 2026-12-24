@@ -314,9 +314,13 @@ msg-type dispatch, C-bit concatenation, one-way delay measurement),
 15/15 UTscapy tests, tshark 4.6 cross-dissection agreement; PR text
 and submission steps in the kit README. Subsequent families follow
 the same pattern (one PR per family): sFlow
-([#5366](https://github.com/secdev/scapy/pull/5366)) and TWAMP
+([#5366](https://github.com/secdev/scapy/pull/5366)), TWAMP
 ([#5378](https://github.com/secdev/scapy/pull/5378), verified against
-Wireshark's own generator and capture set) followed.
+Wireshark's own generator and capture set) and NVMe/TCP
+([#5380](https://github.com/secdev/scapy/pull/5380), TP 8000 — the
+byte-exact rebuild of Wireshark's 1325-frame golden coverage capture
+plus a 24-field tshark cross-dissection with 0 semantic mismatches)
+followed.
 
 **Acceptance:** ✅ `nix build .#proto-audit-scapy-pkg` produces the
 importable package (drift + smoke gate). First upstream kit complete
@@ -332,7 +336,7 @@ see `docs/upstream-contribution.md`.
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
 | M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) |
 | M4 (Phase 3) | ✅ First byte-exact build ratchet (410/567; `proto-audit-scapy-build` gate); 0 first-diff |
-| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (217 layers, drift + smoke gate); upstream PRs submitted — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378) |
+| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (217 layers, drift + smoke gate); upstream PRs submitted — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) |
 
 ## 6. Non-goals
 
