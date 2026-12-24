@@ -112,12 +112,18 @@ scapy's contribution format from the public specification:
 5. Submit: fork secdev/scapy, copy module + test, run the in-tree test
    runner and flake8, open the PR.
 
-**Status:** two kits submitted — [eCPRI](../upstream/scapy/ecpri/)
-([#5365](https://github.com/secdev/scapy/pull/5365)) and
+**Status:** three kits submitted — [eCPRI](../upstream/scapy/ecpri/)
+([#5365](https://github.com/secdev/scapy/pull/5365)),
 [sFlow](../upstream/scapy/sflow/)
-([#5366](https://github.com/secdev/scapy/pull/5366)); the sFlow PR also
-fixes scapy's netflow claiming the IANA sFlow port 6343. Both commits
-carry their `AI-Assisted` disclosure tag per their CONTRIBUTING.md.
+([#5366](https://github.com/secdev/scapy/pull/5366), which also fixes
+scapy's netflow claiming the IANA sFlow port 6343) and
+[TWAMP](../upstream/scapy/twamp/)
+([#5378](https://github.com/secdev/scapy/pull/5378), RFC 5357 — test
+sender/reflector packets, all eight control messages, raw-value
+timestamps that switch rendering with the Z bit, byte-verified against
+Wireshark's own `mktwamp.py` generator and the full 52-frame
+`twamp_coverage.pcap` cross-dissection). All commits carry their
+`AI-Assisted` disclosure tag per their CONTRIBUTING.md.
 
 ## Upstream Target: Kaitai Struct Formats
 
