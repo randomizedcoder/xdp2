@@ -6,6 +6,21 @@ plugin-pack protocols — see
 This page consolidates, per packet, everything a submission needs so
 the upstream process is a checklist rather than archaeology.
 
+**Upstream re-check 2026-12-24** (master, the 4.7-dev tree — our
+audit pins 4.6.4): three of the nine were landed upstream AFTER our
+4.6.4 pin, so their MRs are dead — the kit's remaining scope is six
+families:
+
+| family | upstream status (master) |
+|---|---|
+| GUE | **taken** — `packet-gue.c` added 2026-08-19 (variant handling, Linux private flags, REMCSUM; ships in 4.8) |
+| NATS | **taken** — `packet-nats.c` added 2025-11-17 (full wire protocol, 47 KB — far past our INFO-banner scope) |
+| DSA/EDSA | **taken** — `packet-dsa.c` added 2026-11-18 (both DSA and EDSA via new `WTAP_ENCAP_DSA`/`WTAP_ENCAP_EDSA` — exactly the wtap-encap registration our discussion point speculated about) |
+| NETCONF, Phonet, AIS, SRP, SAS/ATA, Falcon | still gaps — the six MRs below |
+
+First-steps item 3 (the gsm_ipa/4222 port-squat question) is moot:
+upstream NATS on 4222 resolves it.
+
 ## Submission mechanics
 
 Wireshark moved from Gerrit to **GitLab merge requests**
@@ -38,23 +53,35 @@ where template-backed, PDML byte-identical to the Lua reference.
 
 ## Suggested submission order
 
-Least to most contentious — each MR de-risks the next:
+Least to most contentious — each MR de-risks the next
+(re-ordered 2026-12-24 after the upstream re-check; the taken
+families are struck through):
 
-1. **GUE** (RFC, IANA port, clean fit)
-2. **NETCONF** (RFC, IANA port)
-3. **Phonet** (kernel-specified format; encap question)
-4. **AIS** (encap/naming question)
-5. **NATS** (takes port 4222 back from gsm_ipa — see its discussion
-   point; also file the gsm_ipa squat question separately)
-6. **DSA/EDSA** (ethertype + name registration; kernel attribution)
+1. **NETCONF** (RFC, IANA port — package prepared in
+   [upstream/wireshark/netconf/](../upstream/wireshark/netconf/))
+2. **Phonet** (kernel-specified format; encap question)
+3. **AIS** (encap/naming question)
+4. ~~**GUE** (RFC, IANA port, clean fit)~~ — taken upstream 2026-08-19
+5. ~~**NATS** (takes port 4222 back from gsm_ipa)~~ — taken upstream
+   2025-11-17 (and the gsm_ipa squat question with it)
+6. ~~**DSA/EDSA** (ethertype + name registration)~~ — taken upstream
+   2026-11-18
 7. **SRP** (dotted `scsi.srp` name, T10 implement-not-copy)
 8. **SAS SSP/ATA FIS** (biggest single file; T10/T13)
 9. **Falcon** (biggest family, unassigned port, non-standard
    registration — submit last with the most complete evidence)
 
+Re-run the gap check before each submission — this list went stale in
+under a year (`git ls-tree origin/master epan/dissectors/` or the
+GitHub mirror contents API); anything new on master kills an MR as
+fast as a reviewer finding it.
+
 ## Per-packet kit
 
-### 1. GUE — `packet-gue.c` → `epan/dissectors/packet-gue.c`
+### 1. GUE — ~~`packet-gue.c` → `epan/dissectors/packet-gue.c`~~
+
+**TAKEN UPSTREAM 2026-08-19** (`packet-gue.c` on master; variant
+handling, Linux private flags, REMCSUM). Kept for the record.
 
 - **Registration**: `dissector_add_uint("udp.port", 6080, …)` —
   RFC-assigned; inner dispatch via `ip.proto`.
@@ -67,6 +94,11 @@ Least to most contentious — each MR de-risks the next:
 - **Discussion points**: none significant — RFC text, IANA port.
 
 ### 2. NETCONF — `packet-netconf.c` → `epan/dissectors/packet-netconf.c`
+
+**Next up (first MR)** — full package prepared in
+[upstream/wireshark/netconf/](../upstream/wireshark/netconf/)
+(SUBMIT.md = the GitLab step-by-step, MR-DESCRIPTION.md = the MR
+text, the banner capture, and the dissector file).
 
 - **Registration**: `dissector_add_uint("tcp.port", 830, …)`.
 - **Spec**: RFC 6242 (vendored in [specs/](../specs/INDEX.md)).
@@ -104,7 +136,11 @@ Least to most contentious — each MR de-risks the next:
   encap; stock reviewers may also want the message 2/3 variants we
   don't model.
 
-### 5. NATS — `packet-nats.c` → `epan/dissectors/packet-nats.c`
+### 5. NATS — ~~`packet-nats.c` → `epan/dissectors/packet-nats.c`~~
+
+**TAKEN UPSTREAM 2025-11-17** (full wire protocol, 47 KB — our
+INFO-banner scope is subsumed). Kept for the record; the gsm_ipa
+4222 squat question is resolved by it.
 
 - **Registration**: `dissector_add_uint("tcp.port", 4222, …)` — IANA
   assigns 4222 to NATS; the plugin registers after the built-ins and
@@ -117,7 +153,12 @@ Least to most contentious — each MR de-risks the next:
   (first-steps item 3) — MR reviewers will find it; the Info-column
   fallback for unknown ops is deliberately simple.
 
-### 6. DSA/EDSA — `packet-dsa_edsa.c` → `epan/dissectors/packet-dsa_edsa.c`
+### 6. DSA/EDSA — ~~`packet-dsa_edsa.c` → `epan/dissectors/packet-dsa_edsa.c`~~
+
+**TAKEN UPSTREAM 2026-11-18** (`packet-dsa.c`: both DSA and EDSA on
+new `WTAP_ENCAP_DSA`/`WTAP_ENCAP_EDSA` — the wtap-encap registration
+this section's discussion point speculated about). Kept for the
+record.
 
 - **Registration**: EDSA on `ethertype` 0xDADA; DSA by exported_pdu
   name only (original-mode DSA frames have no ethertype — the tag

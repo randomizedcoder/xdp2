@@ -358,9 +358,12 @@ Linux include/scsi/sas.h attribution (GPLv2, compatible).
 **With packet 7 done, every family in this table is ported and gated**
 (34 of 39 plugin-pack protocols — the five non-goals are ACME, EST,
 RMON, HTTP3-frames, OPC-DA, which the table's last row explains).
-What remains is process, not code: the Gerrit submissions (account,
-git-review, sample captures from our templates, review rounds) and
-the gsm_ipa port-squatting question on the Wireshark list.
+What remains is process, not code: the GitLab MRs (account,
+sample captures from our templates, review rounds — see
+[wireshark-gerrit-kit.md](wireshark-gerrit-kit.md) for the per-packet
+kits and its 2026-12-24 upstream re-check, which found GUE, NATS,
+and DSA/EDSA already landed on master and left NETCONF — package
+prepared — as the first MR).
 
 Work packets in priority order. Each packet:
 C port of the Lua (GLib conventions per `doc/README.dissector`),
@@ -612,10 +615,10 @@ the corpus found nothing to report against 4.6.4.
 2i. ✅ ~~NATS C port (packet 7, was blocked on gsm_ipa's 4222 squat)~~
    (done — `wireshark-c/packet-nats.c` + `nix build .#proto-audit-nats-plugin`;
    the port is taken back per IANA, the gsm_ipa claim stays Gerrit)
-3. File the gsm_ipa/4222 port-squatting question upstream (no longer
-   blocks the NATS port — the plugin is done and takes the port back
-   per IANA; the question is whether stock drops gsm_ipa's stale claim,
-   a natural companion to the NATS Gerrit submission).
+3. ✅ ~~File the gsm_ipa/4222 port-squatting question upstream~~
+   (resolved upstream without us: master gained a full `packet-nats.c`
+   on 2025-11-17, which takes tcp/4222 per IANA — our NATS MR is dead
+   too; see the 2026-12-24 re-check in the submission kit)
 4. ✅ ~~Phase 3 scaffold generator~~ (done —
    `generate --target wireshark-c` + `nix build
    .#proto-audit-wireshark-check`, 39/39; timed A/B recorded in the
@@ -627,3 +630,11 @@ the corpus found nothing to report against 4.6.4.
    .#proto-audit-mutation-check`: 464 protocols, 22 252 mutants,
    0 P2 panics, 0 stock-tshark crashes; first-hit upstream reporting
    is the ongoing part, see Phase 4 notes)
+6. ✅ ~~SRP-shape family generator~~ (done — `generate --family scsi.srp`:
+   one merged packet-srp.c, A/B′ 2 s vs 163 s hand; see Phase 3)
+7. Execute the submission kit (needs a GitLab account): the 2026-12-24
+   upstream re-check killed GUE, NATS, and DSA/EDSA (all landed on
+   master after our 4.6.4 pin); **first MR is now NETCONF** — the
+   package is prepared in
+   `upstream/wireshark/netconf/` (SUBMIT.md = the step-by-step),
+   then Phonet → AIS → SRP → SAS/ATA → Falcon
