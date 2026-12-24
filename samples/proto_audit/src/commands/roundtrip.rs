@@ -52,6 +52,7 @@ struct RoundtripOutput {
     packet_ir: packet_ir::PacketFile,
 }
 
+// #[allow] — the mode router grew one parameter per Phase; see cmd_roundtrip doc
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cmd_roundtrip(
     pcap: Option<&Path>,
@@ -70,12 +71,37 @@ pub(crate) fn cmd_roundtrip(
     scan_templates: bool,
     corpus_sample: usize,
     report: Option<&Path>,
+    mutate: Option<&str>,
+    tshark_scan: bool,
+    allow_findings: bool,
+    findings_dir: &Path,
     paths: &SourcePaths,
 ) -> Result<()> {
     // Phase 5.3: regenerate stub templates with def-driven payloads
     if synthesize_fixtures {
         return crate::commands::roundtrip_scan::synthesize_fixtures_mode(
             output, dry_run, paths,
+        );
+    }
+
+    // Adversarial mutation corpus (upstream-plan Phase 4): wins over the
+    // golden-path modes — a mutant never round-trips byte-exact by
+    // construction, so the byte-exact scan is meaningless for it.
+    if let Some(classes) = mutate {
+        let classes = crate::mutation::MutationClass::parse(classes)
+            .ok_or_else(|| anyhow::anyhow!(
+                "unknown --mutate '{}' (available: truncate, zero, length, bitflip, all)",
+                classes
+            ))?;
+        return crate::commands::mutation_scan_mode(
+            proto,
+            &classes,
+            tshark_scan,
+            allow_findings,
+            findings_dir,
+            report,
+            json_output,
+            paths,
         );
     }
 

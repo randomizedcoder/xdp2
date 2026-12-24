@@ -12,6 +12,7 @@ mod generator;
 mod ir;
 mod name_mapping;
 mod netlink;
+mod mutation;
 mod packet_ir;
 pub mod packet_parser;
 mod pcapfile;
@@ -253,6 +254,10 @@ fn main() -> Result<()> {
             corpus_sample,
             report,
             json,
+            mutate,
+            tshark_scan,
+            allow_findings,
+            findings_dir,
             paths,
         } => cmd_roundtrip(
             paths.pcap.as_deref(),
@@ -271,6 +276,10 @@ fn main() -> Result<()> {
             scan_templates,
             corpus_sample.unwrap_or(0),
             report.as_deref(),
+            mutate.as_deref(),
+            tshark_scan,
+            allow_findings,
+            &findings_dir,
             &paths,
         ),
 
