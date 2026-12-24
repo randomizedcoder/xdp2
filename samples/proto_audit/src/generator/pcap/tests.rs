@@ -2628,3 +2628,37 @@ fn test_wireshark_c_ais_layer_matches_name_table() {
         "packet-ais.c lost the sub-byte masks of the M.1371 layout"
     );
 }
+
+/// wireshark-c/packet-nats.c (wireshark-upstream-plan Phase 2, packet 7)
+/// is the C port of lua/nats.lua. The nix gate
+/// (`nix build .#proto-audit-nats-plugin`) asserts PDML equality against
+/// the Lua at build time; this static check catches registration drift
+/// cheaply in cargo test: the nats layer must be registered by its
+/// name-table .tshark() name and on the IANA-assigned TCP port 4222
+/// (which stock gsm_ipa squats — the plugin takes the port back exactly
+/// like the Lua; dropping the stale gsm_ipa claim is the upstream
+/// discussion).
+#[test]
+fn test_wireshark_c_nats_layer_matches_name_table() {
+    let csrc = std::fs::read_to_string("wireshark-c/packet-nats.c")
+        .expect("wireshark-c/packet-nats.c (run from the crate root)");
+
+    assert!(
+        crate::name_mapping::protocol_table()
+            .iter()
+            .any(|pn| pn.tshark == Some("nats")),
+        "expected NATS in the name table with the nats layer name"
+    );
+    assert!(
+        csrc.contains("register_dissector(\"nats\""),
+        "packet-nats.c does not register_dissector(nats)"
+    );
+    assert!(
+        csrc.contains("dissector_add_uint(\"tcp.port\", NATS_TCP_PORT"),
+        "packet-nats.c does not register on tcp.port"
+    );
+    assert!(
+        csrc.contains("#define NATS_TCP_PORT 4222"),
+        "packet-nats.c does not use the IANA-assigned port 4222"
+    );
+}
