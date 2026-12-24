@@ -486,7 +486,7 @@ or is tiny.** Artifacts for the five A/B pairs live at
 commands: `generate --target wireshark-c --proto <P>` per protocol
 + `cc -fsyntax-only` with the gate's include set).
 
-### Phase 4 — Adversarial differential testing (quality tooling, ongoing) ⬜
+### Phase 4 — Adversarial differential testing (quality tooling, ongoing) 🟨
 
 Extend the harness from golden-path to adversarial: generate
 truncated, zeroed, maximally-shifted, and length-field-corrupted
@@ -499,9 +499,47 @@ out-of-bounds reads, and fields that disagree with our IR parse.
 3. Findings feed upstream bug reports (Wireshark values
    crash-repro pcaps).
 
-**Acceptance:** mutation corpus runs in CI (a nightly job), with
-zero unreported findings — every hit either a filed upstream issue
-or a documented IR/defect fix in this repo.
+**Implementation** (code-complete):
+
+- `src/mutation.rs` — the four deterministic operators (evenly spaced
+  positions, no RNG, so a finding's repro regenerates exactly):
+  truncate at evenly spaced cut points (incl. 0), single-byte zero +
+  zero-the-middle-half, single-bit flips with a rotating bit, and
+  length-field corruptions (len/size/count-named parsed fields
+  rewritten to 0 / all-ones / ±1 at their bit offsets).
+- `roundtrip --mutate <class|all> [--proto P] [--tshark-scan]`
+  (driver in `src/commands/mutate.rs`) — two oracles: every mutant is
+  P2-parsed AND preserve-serialized under `catch_unwind` (a Rust panic
+  on adversarial input is a repo defect), and `--tshark-scan` runs the
+  pinned STOCK tshark (no Lua, `-V`) over each protocol's mutant pcap:
+  signal deaths and >90 s hangs are findings, bisected binary-search
+  style to the exact mutant packet, with a two-packet repro pcap
+  (original + mutant) written to `--findings-dir`. Pseudo-header DLTs
+  (Bluetooth H4+PHDR, ERF, USB) reject files containing records
+  shorter than the pseudo-header, so the tshark oracle retries with a
+  minimum-record-length ladder (1/4/16/32) — the P2 oracle always
+  covers every mutant.
+  `validate`'s golden-path IR-equality oracle does not compose with
+  mutations (a mutant is *expected* to fail it), so the knob lives on
+  `roundtrip` only.
+- Nix gate: `nix build .#proto-audit-mutation-check` (zero-tolerance;
+  repro pcaps land in `result/findings/`).
+
+**First full run (2025-12-24, pinned wireshark-cli 4.6.4):** 464
+protocols, 729 template packets, 22 252 mutants — **0 P2 panics, 0
+stock-tshark crashes/hangs, all 464 tshark rows clean** (~4 min
+wall). The P2 parser's defensive parsing holds across the whole
+corpus, and 4.6.4's dissectors survived all 22 k mutants. The corpus
+stays green in the gate; any future regression on either side fails
+the build with a repro pcap. Crash detection itself is verified — a
+fake tshark that SIGSEGVs on the 5th mutant is bisected to exactly
+that packet and reproduced.
+
+**Acceptance status:** the zero-tolerance corpus gate exists and is
+green; every hit must be a filed upstream issue or a repo fix (the
+"nightly job" scheduling is infra outside this repo — the gate is a
+cached `nix build` away). First upstream bug reports: none yet —
+the corpus found nothing to report against 4.6.4.
 
 ---
 
@@ -513,7 +551,7 @@ or a documented IR/defect fix in this repo.
 | M2 | First family upstreamed (Falcon) — validated by §3 test on stock build — **code-complete** (`wireshark-c/packet-falcon.c`), the GitLab MR itself pending |
 | M3 | 5 families upstreamed; `dissectors.md` rows re-classified — **code-complete for all 9 families locally** (34/39 protocols §3-gated); the upstreamed count itself pending the MRs |
 | M4 | Scaffold generator used for ≥ 3 ports — **met twice over**: the 9 C ports were hand-derived from one gate template (`nix/proto-audit-c-plugin.nix`), and the Phase-3 timed comparison (§ Phase 3) ported AIS, SAS/ATA, and Falcon from `generate --target wireshark-c` scaffolds 1.9–3.3× faster than by hand |
-| M5 | Mutation corpus in CI; first upstream bug reports filed |
+| M5 | Mutation corpus in CI; first upstream bug reports filed — **corpus gate exists and is green** (`nix build .#proto-audit-mutation-check`: 464 protocols, 22 k mutants, 0 findings vs P2 and stock tshark 4.6.4; nightly scheduling is repo-external infra); no upstream report yet — nothing found to report (upstreamed-count style: pending the first real hit) |
 
 ## 6. Non-goals
 
@@ -559,3 +597,8 @@ or a documented IR/defect fix in this repo.
    Phase 3 notes: AIS 1.9×, SAS/ATA 2.6×, Falcon 3.3× faster than
    hand, SRP/Phonet honestly slower — use for flat or mask-heavy
    families, hand-port merges and tiny protocols)
+5. ✅ ~~Phase 4 mutation corpus~~ (code-complete — `roundtrip --mutate
+   truncate|zero|length|bitflip|all [--tshark-scan]` + `nix build
+   .#proto-audit-mutation-check`: 464 protocols, 22 252 mutants,
+   0 P2 panics, 0 stock-tshark crashes; first-hit upstream reporting
+   is the ongoing part, see Phase 4 notes)

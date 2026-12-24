@@ -806,6 +806,16 @@
           ls -la $out/
         '';
 
+        # Mutation corpus gate (wireshark-upstream-plan Phase 4):
+        # deterministic truncate/zero/length/bitflip corpus over every
+        # curated template (464 protocols, ~22k mutants) against the P2
+        # parser (catch_unwind) AND the pinned stock tshark — a panic is
+        # a repo defect, a tshark signal-death/hang is bisected to the
+        # exact mutant and kept as a repro pcap. Zero-tolerance.
+        proto-audit-mutation-check = import ./nix/proto-audit-mutation-check.nix {
+          inherit pkgs proto-audit protoAuditSources;
+        };
+
         # PCAP round-trip gate (pcap round-trip plan, Phase 6 —
         # docs/pcap-roundtrip-plan.md): re-run the full byte-exact scan in
         # a store sandbox and fail on (a) a ByteExact count below the
@@ -1317,7 +1327,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-wireshark-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin proto-audit-ais-plugin proto-audit-nats-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-wireshark-check proto-audit-mutation-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin proto-audit-ais-plugin proto-audit-nats-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

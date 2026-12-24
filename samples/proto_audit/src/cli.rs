@@ -833,6 +833,28 @@ pub(crate) enum Commands {
         #[arg(long)]
         scan_templates: bool,
 
+        /// Adversarial mutation corpus (upstream-plan Phase 4): deterministic
+        /// truncate/zero/length/bitflip variants of every template packet,
+        /// P2 parse+serialize under catch_unwind, optionally stock tshark
+        /// (`--tshark-scan`). `all` or one class; wins over the other modes
+        #[arg(long)]
+        mutate: Option<String>,
+
+        /// With --mutate: also run the pinned stock tshark (-V, no Lua) over
+        /// each protocol's mutant pcap — signal deaths and hangs are
+        /// findings (Wireshark crash-repro pcaps)
+        #[arg(long)]
+        tshark_scan: bool,
+
+        /// With --mutate: exit 0 even when findings exist (local triage;
+        /// the Nix gate runs zero-tolerance)
+        #[arg(long)]
+        allow_findings: bool,
+
+        /// With --mutate: where repro pcaps land (default `mutants/`)
+        #[arg(long, default_value = "mutants")]
+        findings_dir: PathBuf,
+
         /// Build PacketIR from N corpus PDML files (Phase 2 acceptance)
         #[arg(long)]
         corpus_sample: Option<usize>,
