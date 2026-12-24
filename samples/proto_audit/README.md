@@ -113,7 +113,7 @@ both tshark and Scapy, comparing parsed field values at the value level.
 | `matrix` | Source x protocol coverage matrix (field counts, agreement stats) |
 | `findings` | Detailed cross-source disagreements and coverage gaps |
 | `scan --proto-defs-dir DIR` | Scan XDP2 proto_defs directory for protocol metadata |
-| `generate --proto P [--target T]` | Generate code from IR (targets: `c`, `etherparse`, `scapy`, `pcap`) |
+| `generate --proto P [--target T]` | Generate code from IR (targets: `c`, `etherparse`, `scapy`, `kaitai`, `pcap`, `wireshark` [Lua], `wireshark-c` [C scaffold], `xdp2-rs`) |
 | `validate --proto P` | Round-trip validation: IR → PCAP → tshark → IR → compare |
 | `stats` | System-wide statistics (protocols, sources, validation tiers) |
 | `coverage` | Per-source coverage matrix with gap analysis |

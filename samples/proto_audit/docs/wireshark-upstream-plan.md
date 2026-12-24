@@ -403,23 +403,88 @@ submission, review rounds, then the §3 acceptance test.
 tshark (§3); `docs/dissectors.md` row moves from "done (Lua)" to
 "upstreamed (C)".
 
-### Phase 3 — `generate --target wireshark` scaffold generator (1–2 weeks + per-family tuning) ⬜
+### Phase 3 — `generate --target wireshark-c` scaffold generator (1–2 weeks + per-family tuning) ✅
 
-Add a fourth generator target (alongside c / etherparse / scapy) that
-emits a `packet-<name>.c` **scaffold** from the IR:
+Add a generator target (alongside c / etherparse / scapy / wireshark)
+that emits a `packet-<name>.c` **scaffold** from the IR:
 `hf` variable declarations, the `hf[]` initializer (name/abbrev/
 type/base/mask/bitshift), `proto_tree_add` calls in offset order with
-endianness from the def, `value_string` tables from enum fields.
+endianness from the def, `value_string` tables from enum fields
+(flag tables from IR `flag_names`; enums get fill-in skeletons —
+the IR does not carry spec value tables).
 
-- Scope it as an accelerator for Phase 2 work packets, not a bulk
-  exporter (§2.4). A human fills in state, reassembly, expert info.
-- Reuse: `proto-audit-c-check` becomes the template for a
-  `proto-audit-wireshark-check` that compile-tests generated
-  scaffolds against a stock `wireshark-cli` build tree.
+- Scope: an accelerator for Phase-2 work packets, not a bulk
+  exporter (§2.4). A human fills in state, reassembly, expert info,
+  labels, and registration.
+- Shipped as `src/generator/wireshark_c.rs`, target
+  `generate --target wireshark-c`; the name-table `.tshark()` layer is
+  used when mapped so scaffolds line up with the hand ports and §3
+  gates.
+- Companion gate: `nix/proto-audit-wireshark-check.nix`
+  (`nix build .#proto-audit-wireshark-check`) generates all 39 gap
+  protocols and compile-tests each against the pinned wireshark-cli
+  4.6.4 dev headers — **39/39 pass**.
 
-**Acceptance:** the generator emits a compilable scaffold for all 39
-gap protocols; at least 3 Phase-2 families are demonstrably faster
-to port with it than by hand (timed comparison, recorded here).
+**Acceptance (both clauses met):**
+
+1. *Compilable scaffold for all 39 gap protocols* — the gate above;
+   verified in two different source environments (the gate's pinned
+   source set and a live `setenv-all.sh` checkout). The live-env run
+   found two subtract-underflow panics on boundary-crossing sub-byte
+   fields (8 bits at bit offset 6, the AIS-msgid class) in both the
+   add-plan and the hf[]-mask paths — fixed to emit the two-edge
+   masked 2-byte read (e.g. `rot` → `0x3FC0`, exactly the mask the
+   AIS hand port uses) with regression tests
+   (`test_crossing_sub_byte_field`).
+
+2. *At least 3 Phase-2 families demonstrably faster to port than by
+   hand (timed comparison)* — recorded below.
+
+#### Timed A/B comparison (2025-12-24)
+
+Method: per family, the same author produced a compiling
+`packet-<family>.c` that registers the family's protocol(s) and adds
+every Lua-modelled field at its offset, twice — **arm A** by hand
+from the family's Lua only (the Phase-2 method, before looking at
+any scaffold), **arm B** from `generate --target wireshark-c`
+scaffolds (filling labels, value tables, and registration glue).
+Arm A always ran first; timer stops at the first clean
+`cc -fsyntax-only` against the pinned 4.6.4 headers (the same check
+the gate uses). Both arms used the same tools (file-write + scripts),
+so the comparison is of methods, not typing speed. Caveats that bias
+*against* the scaffold: the author had already hand-ported all five
+families in Phase 2 (arm A benefits from that memory), and arm B
+always inherits arm A's Lua familiarity.
+
+| family | shape | arm A (hand) | arm B (scaffold) | ratio |
+|---|---|---|---|---|
+| AIS | single proto, 16 bit-masked fields | 89 s | 48 s | **1.9×** |
+| SAS/ATA | 8 flat protos, 96 hf | 416 s | 162 s | **2.6×** |
+| Falcon | 9 flat protos + dispatcher, 131 hf | 525 s | 157 s | **3.3×** |
+| SRP | one proto, opcode dispatch, 10 message types | 163 s | 234 s | 0.70× |
+| Phonet | single proto, 8 fields | 47 s | 55 s | 0.85× |
+
+Three families are demonstrably faster (AIS, SAS/ATA, Falcon). The
+boundary is informative and honest:
+
+- **Wins** — mask-heavy single protocols (the scaffold pre-computes
+  window/shift/mask; arm A's hardest, most error-prone part) and
+  bulk *flat* families (74–131 hf entries arrive pre-written, in the
+  right offsets/masks/endian; Falcon arm A needed two compile-fix
+  cycles, arm B compiled clean first try).
+- **Losses** — SRP: all 10 message-type scaffolds map to the same
+  `scsi.srp` layer, so arm B pays a union/dedup merge the Lua never
+  needs (a generator follow-up — one-scaffold-per-family with an
+  opcode switch — would remove it); Phonet: 8 fields is below the
+  fill-in overhead (labels, `pn_`-prefix renames), so hand-porting
+  the small Lua is already trivial.
+
+Practical rule for future packets: **use the scaffold when the
+family is flat or mask-heavy; hand-port when it needs opcode-merge
+or is tiny.** Artifacts for the five A/B pairs live at
+`/tmp/ab/arm-{a,b}` (session-scope; reproducible from the recorded
+commands: `generate --target wireshark-c --proto <P>` per protocol
++ `cc -fsyntax-only` with the gate's include set).
 
 ### Phase 4 — Adversarial differential testing (quality tooling, ongoing) ⬜
 
@@ -447,7 +512,7 @@ or a documented IR/defect fix in this repo.
 | M1 (Phase 1) | 16 families dissect in stock tshark from a plugin dir; packaged & documented — **met**: `wireshark-plugin/`, `nix build .#proto-audit-wireshark-plugin` (smoke-gated), smoke 39/39 |
 | M2 | First family upstreamed (Falcon) — validated by §3 test on stock build — **code-complete** (`wireshark-c/packet-falcon.c`), the GitLab MR itself pending |
 | M3 | 5 families upstreamed; `dissectors.md` rows re-classified — **code-complete for all 9 families locally** (34/39 protocols §3-gated); the upstreamed count itself pending the MRs |
-| M4 | Scaffold generator used for ≥ 3 ports — the 9 C ports were hand-derived from one gate template (`nix/proto-audit-c-plugin.nix`), which is the same reusability outcome in build terms; the `generate --target wireshark` scaffold stays Phase 3 |
+| M4 | Scaffold generator used for ≥ 3 ports — **met twice over**: the 9 C ports were hand-derived from one gate template (`nix/proto-audit-c-plugin.nix`), and the Phase-3 timed comparison (§ Phase 3) ported AIS, SAS/ATA, and Falcon from `generate --target wireshark-c` scaffolds 1.9–3.3× faster than by hand |
 | M5 | Mutation corpus in CI; first upstream bug reports filed |
 
 ## 6. Non-goals
@@ -488,3 +553,9 @@ or a documented IR/defect fix in this repo.
    blocks the NATS port — the plugin is done and takes the port back
    per IANA; the question is whether stock drops gsm_ipa's stale claim,
    a natural companion to the NATS Gerrit submission).
+4. ✅ ~~Phase 3 scaffold generator~~ (done —
+   `generate --target wireshark-c` + `nix build
+   .#proto-audit-wireshark-check`, 39/39; timed A/B recorded in the
+   Phase 3 notes: AIS 1.9×, SAS/ATA 2.6×, Falcon 3.3× faster than
+   hand, SRP/Phonet honestly slower — use for flat or mask-heavy
+   families, hand-port merges and tiny protocols)

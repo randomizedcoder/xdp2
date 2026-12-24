@@ -15,6 +15,7 @@ pub mod pcap;
 mod scapy;
 pub mod suricata;
 pub mod wireshark;
+pub mod wireshark_c;
 pub mod xdp2_rs;
 
 pub use c::{generate_proto_def, generate_proto_def_synthetic, generate_proto_def_with_names, generate_libpcap_patch, generate_libpcap_toml_entry};
@@ -33,6 +34,7 @@ pub use scapy::{generate_scapy, generate_scapy_patch, generate_scapy_pkg_init, s
 pub(crate) use scapy::{scapy_field_renames, scapy_sanitized_name};
 pub use suricata::{generate_suricata_struct, generate_suricata_patch};
 pub use wireshark::{generate_wireshark_lua, generate_wireshark_lua_single};
+pub use wireshark_c::{generate_wireshark_c_scaffold, generate_wireshark_c_scaffold_with_layer};
 pub use xdp2_rs::{generate_xdp2_rs, generate_xdp2_rs_bundle};
 
 // ── Shared helpers ──
