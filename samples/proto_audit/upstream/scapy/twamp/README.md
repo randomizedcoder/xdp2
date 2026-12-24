@@ -5,7 +5,7 @@ set (after eCPRI and sFlow). Everything needed to open the PR against
 [secdev/scapy](https://github.com/secdev/scapy) is in this directory.
 
 **Status: submitted —
-[secdev/scapy#5367](https://github.com/secdev/scapy/pull/5367)**
+[secdev/scapy#5378](https://github.com/secdev/scapy/pull/5367)**
 (fork branch `contrib-twamp`; commits carry their `AI-Assisted`
 disclosure tag per their CONTRIBUTING.md).
 
