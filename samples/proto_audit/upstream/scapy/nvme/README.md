@@ -5,8 +5,10 @@ set (after eCPRI, sFlow and TWAMP). Everything needed to open the PR
 against [secdev/scapy](https://github.com/secdev/scapy) is in this
 directory.
 
-**Status: pending submission** (fork branch `contrib-nvme`; commits
-carry their `AI-Assisted` disclosure tag per their CONTRIBUTING.md).
+**Status: submitted —
+[secdev/scapy#5380](https://github.com/secdev/scapy/pull/5380)**
+(fork branch `contrib-nvme`; commits carry their `AI-Assisted`
+disclosure tag per their CONTRIBUTING.md).
 
 ## Contents
 
