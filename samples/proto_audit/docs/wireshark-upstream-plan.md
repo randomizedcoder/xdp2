@@ -307,6 +307,19 @@ Linux include/scsi/sas.h attribution (GPLv2, compatible).
   830)`; TCP this time, RFC-assigned, no preference dance;
 - result: **Gold, byte_exact, PDML-identical** — first-compile clean.
 
+**Packet 8 (Phonet) is ported and gated** — `wireshark-c/packet-phonet.c`
++ `wireshark-c/phonet-plugin.c`, gate `nix build .#proto-audit-phonet-plugin`:
+
+- the first pattern-1 (name-registration-only) port since the DSA
+  original mode: `register_dissector("phonet", …)` and an empty
+  handoff — no port table, no encap claim (stock 4.6 has no wtap
+  encap either; the LINKTYPE question stays a Gerrit discussion
+  point);
+- the 7-byte phonethdr (rdev/sdev/res/length/robj/sobj) plus the
+  conditional struct-phonetmsg payload sub-tree (trans_id/msg_id past
+  byte 7), resource names from include/uapi/linux/phonet.h;
+- result: **Gold, byte_exact, PDML-identical** — first-compile clean.
+
 Work packets in priority order. Each packet:
 C port of the Lua (GLib conventions per `doc/README.dissector`),
 correct registration, sample capture from our templates, Gerrit
@@ -321,7 +334,7 @@ submission, review rounds, then the §3 acceptance test.
 | 5 | **GUE** | 1 | `udp.port 6080` (RFC-assigned, so plain `dissector_add_uint` — no preference needed) + inner-IP chain by class/ctype — **C port done** (`wireshark-c/packet-gue.c`, §3 gate `nix build .#proto-audit-gue-plugin`: Gold, PDML ≡ Lua on the plugin-pack capture; no template → roundtrip stays no_template as in the baseline) | RFC 8926 + draft vendored in `specs/` | Straightforward; our covered-split lessons (hlen flags → varint) already encode the subtleties |
 | 6 | **NETCONF** | 1 | `tcp.port 830` (RFC-assigned, so plain `dissector_add_uint`) — **C port done** (`wireshark-c/packet-netconf.c`, §3 gate `nix build .#proto-audit-netconf-plugin`: Gold, byte_exact, PDML ≡ Lua) | RFC 6241/6242 vendored | Real submission should handle base:1.0 EOM (`]]>]]>`) framing too; ours covers chunked |
 | 7 | **NATS** | 1 | `tcp.port 4222` — **blocked by a stock conflict**: gsm_ipa already claims 4222 | NATS wire spec (public) | Likely lands as decode-as + preference; an upstream bug for gsm_ipa squatting 4222 may need its own report first |
-| 8 | **Phonet** | 1 | name registration (`register_dissector` for exported_pdu dispatch); stock 4.6 has no Phonet support at all — no dissector **and no wtap encap** — so review may want a LINKTYPE mapping added too (check libpcap's linktype registry) | kernel `uapi/linux/phonet.h` (GPL-2.0, attribute) | Cleanest fit: a kernel-specified 7-byte format; our Lua already models it 6/6 |
+| 8 | **Phonet** | 1 | name registration (`register_dissector` for exported_pdu dispatch); stock 4.6 has no Phonet support at all — no dissector **and no wtap encap** — so review may want a LINKTYPE mapping added too (check libpcap's linktype registry) — **C port done** (`wireshark-c/packet-phonet.c`, §3 gate `nix build .#proto-audit-phonet-plugin`: Gold, byte_exact, PDML ≡ Lua) | kernel `uapi/linux/phonet.h` (GPL-2.0, attribute) | Cleanest fit: a kernel-specified 7-byte format; our Lua already models it 6/6 |
 | 9 | **AIS** | 1 | review discussion: stock Wireshark dissects AIVDM/AIVDO *text* sentences; ours is the raw bit-packed M.1371 payload — likely `ais.m1371` or a new encap | ITU-R M.1371-5 (implement-not-copy) | Sub-byte field layout is exactly the split-mask machinery we already have |
 | — | ACME/EST/RMON/HTTP3-frames/OPC-DA | 5 | — | RFC 8555/7030/2819/9114, C706 | **Not goals.** ACME/EST are prefixes of JSON/DER that stock dissectors (HTTP, CMS) handle in context; RMON has no wire format of its own (SNMP traps); our HTTP3-frames is a QUIC-decrypted view — upstream already handles it via conversation state; OPC-DA's real fix is registering the OPC interface UUIDs with `packet-dcerpc.c`, not a new dissector (good first *small* contribution, separate from this plan) |
 
@@ -422,5 +435,7 @@ or a documented IR/defect fix in this repo.
    captures + empty rtProtos)
 2f. ✅ ~~NETCONF C port (packet 6)~~ (done —
    `wireshark-c/packet-netconf.c` + `nix build .#proto-audit-netconf-plugin`)
+2g. ✅ ~~Phonet C port (packet 8)~~ (done —
+   `wireshark-c/packet-phonet.c` + `nix build .#proto-audit-phonet-plugin`)
 3. File the gsm_ipa/4222 port-squatting question upstream
    (unblocks NATS).

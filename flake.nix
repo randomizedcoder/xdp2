@@ -1147,6 +1147,19 @@
           pdmlCaptures = [ { cap = "netconf"; probe = "netconf"; } ];
         };
 
+        # Packet 8 — Phonet (Nokia PaHo; name registration only — stock
+        # 4.6 has no dissector and no wtap encap, so the layer resolves
+        # through exported_pdu's DISSECTOR_NAME).
+        proto-audit-phonet-plugin = import ./nix/proto-audit-c-plugin.nix {
+          inherit pkgs protoAuditSources proto-audit-bin proto-audit;
+          name = "phonet";
+          cFiles = [ "packet-phonet.c" "phonet-plugin.c" ];
+          dropLua = [ "phonet.lua" ];
+          validateProtos = [ "Phonet" ];
+          rtProtos = [ "Phonet" ];
+          pdmlCaptures = [ { cap = "phonet"; probe = "phonet"; } ];
+        };
+
         # Import development shell module
         devshell = import ./nix/devshell.nix {
           inherit pkgs lib llvmConfig compilerConfig envVars;
@@ -1271,7 +1284,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

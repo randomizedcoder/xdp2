@@ -2566,3 +2566,32 @@ fn test_wireshark_c_netconf_layer_matches_name_table() {
         "packet-netconf.c does not use the RFC 6242 port 830"
     );
 }
+
+/// wireshark-c/packet-phonet.c (wireshark-upstream-plan Phase 2,
+/// packet 8) is the C port of lua/phonet.lua. The nix gate
+/// (`nix build .#proto-audit-phonet-plugin`) asserts PDML equality
+/// against the Lua at build time; this static check catches registration
+/// drift cheaply in cargo test: the phonet layer must be registered by
+/// its name-table .tshark() name and by nothing else (pattern 1 —
+/// stock has no wtap encap, so the layer resolves through
+/// exported_pdu's DISSECTOR_NAME).
+#[test]
+fn test_wireshark_c_phonet_layer_matches_name_table() {
+    let csrc = std::fs::read_to_string("wireshark-c/packet-phonet.c")
+        .expect("wireshark-c/packet-phonet.c (run from the crate root)");
+
+    assert!(
+        crate::name_mapping::protocol_table()
+            .iter()
+            .any(|pn| pn.tshark == Some("phonet")),
+        "expected Phonet in the name table with the phonet layer name"
+    );
+    assert!(
+        csrc.contains("register_dissector(\"phonet\""),
+        "packet-phonet.c does not register_dissector(phonet)"
+    );
+    assert!(
+        !csrc.contains("dissector_add_"),
+        "packet-phonet.c must not register on a port/encap table (name only)"
+    );
+}
