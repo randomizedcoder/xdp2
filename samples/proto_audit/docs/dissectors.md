@@ -71,8 +71,10 @@ shippable as loadable 4.6 plugins via the generic per-family gate
 acceptance test at build time: with the family's Lua dropped, every
 family protocol stays validate Gold, the template-backed ones
 roundtrip byte_exact, and the PDML is byte-identical to the Lua's.
-Upstream Gerrit submission is the remaining step — see
-[wireshark-upstream-plan.md](wireshark-upstream-plan.md) Phase 2.
+Upstream submission is the remaining step — see
+[wireshark-upstream-plan.md](wireshark-upstream-plan.md) Phase 2 and
+[wireshark-gerrit-kit.md](wireshark-gerrit-kit.md) for the
+per-packet submission kit (GitLab MRs — Wireshark moved off Gerrit).
 
 Three registration patterns cover all families:
 
