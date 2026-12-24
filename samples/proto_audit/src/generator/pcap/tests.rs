@@ -2534,3 +2534,35 @@ fn test_wireshark_c_gue_layer_matches_name_table() {
         "packet-gue.c does not use the RFC 8926 port 6080"
     );
 }
+
+/// wireshark-c/packet-netconf.c (wireshark-upstream-plan Phase 2,
+/// packet 6) is the C port of lua/netconf.lua. The nix gate
+/// (`nix build .#proto-audit-netconf-plugin`) asserts PDML equality
+/// against the Lua at build time; this static check catches
+/// registration drift cheaply in cargo test: the netconf layer must be
+/// registered by its name-table .tshark() name and on the RFC-assigned
+/// TCP port 830.
+#[test]
+fn test_wireshark_c_netconf_layer_matches_name_table() {
+    let csrc = std::fs::read_to_string("wireshark-c/packet-netconf.c")
+        .expect("wireshark-c/packet-netconf.c (run from the crate root)");
+
+    assert!(
+        crate::name_mapping::protocol_table()
+            .iter()
+            .any(|pn| pn.tshark == Some("netconf")),
+        "expected NETCONF in the name table with the netconf layer name"
+    );
+    assert!(
+        csrc.contains("register_dissector(\"netconf\""),
+        "packet-netconf.c does not register_dissector(netconf)"
+    );
+    assert!(
+        csrc.contains("dissector_add_uint(\"tcp.port\", NETCONF_TCP_PORT"),
+        "packet-netconf.c does not register on the RFC-assigned tcp.port"
+    );
+    assert!(
+        csrc.contains("#define NETCONF_TCP_PORT 830"),
+        "packet-netconf.c does not use the RFC 6242 port 830"
+    );
+}
