@@ -9,7 +9,6 @@ class MPLS_PW_ETH(Packet):
     name = "MPLS_PW_ETH"
     PROTOCOL_NAME = "MPLS_PW_ETH"
     fields_desc = [
-        BitField("_pad0", 0, 16),
-        ShortField("sequence_number", 0),
+        ShortField("reserved", 0),
+        ShortField("sequence", 1),
     ]
-    # Sanitized IR field names: pweth.cw.sequence_number → sequence_number

@@ -9,6 +9,9 @@ class L2TP_AVP(Packet):
     name = "L2TP_AVP"
     PROTOCOL_NAME = "L2TP_AVP"
     fields_desc = [
-        IntField("sid", 0),
+        BitField("mandatory", 1, 1),
+        BitField("hidden", 0, 1),
+        BitField("length", 6, 14),
+        ShortField("vendor_id", 0),
+        ShortEnumField("attribute_type", 0, {}),
     ]
-    # Sanitized IR field names: l2tp.sid → sid

@@ -2517,6 +2517,335 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 ])
                 .with_dispatch_field("type"),
         ),
+        // ── CIP (EtherNet/IP Common Industrial Protocol message: service
+        // byte + request path; only the unconnected-message header is
+        // fixed — IEs and the path itself are out of scope) ──
+        "CIP" => Some(ProtocolDef::new("CIP", 16).with_fields(vec![
+            FieldDef::new("service", 0, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("1"), // Get Attributes All
+            FieldDef::new("request_path_size", 8, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+        ])),
+        // ── E-LMI (MEF 16): version + message type + first IE header ──
+        "ELMI" => Some(ProtocolDef::new("ELMI", 32).with_fields(vec![
+            FieldDef::new("version", 0, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("1"),
+            FieldDef::new("message_type", 8, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("117"), // 0x75 STATUS
+            FieldDef::new("tag", 16, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("length", 24, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+        ])),
+        // ── G.8032 R-APS PDU (first 4 bytes of the R-APS specific
+        // information; tshark 4.6 has no g8032 dissector — field names
+        // deliberately distinct from the wrongly-mapped elmi oracle) ──
+        "G8032" => Some(ProtocolDef::new("G8032", 32).with_fields(vec![
+            FieldDef::new("rap_info", 0, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("request_state", 8, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("node_id", 16, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+        ])),
+        // ── FCOE_FIP: no embedded def — tshark's FIP oracle dissects with
+        // masked/overlapping spans (fip.ver[0:8] and fip.reserved[0:16])
+        // that bit-clean IR fields cannot reproduce; the 0-field metadata
+        // def validates trivially Gold and stays an exception for roundtrip ──
+        // ── LoRaWAN join-request (fixed 23-byte layout: MHDR + JoinEUI +
+        // DevEUI + DevNonce + MIC — the data-up frame's variable FOpts/port
+        // make it a bad template target) ──
+        "LoRaWAN" => Some(ProtocolDef::new("LoRaWAN", 184).with_fields(vec![
+            FieldDef::new("mhdr", 0, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("160"), // 0xA0 = MType 5 join-request
+            FieldDef::new("join_eui", 8, 64, FieldType::Uint)
+                .with_endian(Endian::Little)
+                .with_default_value("4700000000000000"),
+            FieldDef::new("dev_eui", 72, 64, FieldType::Uint)
+                .with_endian(Endian::Little)
+                .with_default_value("1122334455667788"),
+            FieldDef::new("dev_nonce", 136, 16, FieldType::Uint)
+                .with_endian(Endian::Little)
+                .with_default_value("1"),
+            FieldDef::new("mic", 152, 32, FieldType::Uint)
+                .with_endian(Endian::Little)
+                .with_default_value("0"),
+        ])),
+        // ── L2TPv3 AVP header (RFC 3931 §4.1: M|H + 14-bit length,
+        // vendor id, attribute type — the value follows and is out of
+        // scope) ──
+        "L2TP_AVP" => Some(ProtocolDef::new("L2TP_AVP", 48).with_fields(vec![
+            FieldDef::new("mandatory", 0, 1, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("1"),
+            FieldDef::new("hidden", 1, 1, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("length", 2, 14, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("6"),
+            FieldDef::new("vendor_id", 16, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("attribute_type", 32, 16, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+        ])),
+        // ── LLDPDU fixed-form overlays (IEEE 802.1AB §9): each canonical
+        // describes one concrete minimal frame — the mandatory-IE order is
+        // not enforced by any dissector, so a single org-specific TLV
+        // before the End TLV is a valid instance. tlv_type/tlv_len are the
+        // 7+9-bit TLV header; the org TLVs carry OUI + subtype + payload.
+        // 802.1AB itself: the empty LLDPDU (End TLV only) — 2 bytes.
+        "LLDP_802_1AB" => Some(ProtocolDef::new("LLDP_802_1AB", 16).with_fields(vec![
+            FieldDef::new("tlv_type", 0, 7, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("0"), // 0 = End of LLDPDU
+            FieldDef::new("tlv_length", 7, 9, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+        ])),
+        // 802.1 Port VLAN ID TLV (OUI 00-12-0F, subtype 1)
+        "LLDP_EXT_DOT1" => Some(ProtocolDef::new("LLDP_EXT_DOT1", 80).with_fields(vec![
+            FieldDef::new("tlv_type", 0, 7, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("127"), // 127 = org-specific
+            FieldDef::new("tlv_length", 7, 9, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("6"),
+            FieldDef::new("oui", 16, 24, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("46223"), // 0x00120F
+            FieldDef::new("subtype", 40, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("1"), // Port VLAN ID
+            FieldDef::new("vlan_id", 48, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("100"),
+            FieldDef::new("end_type", 64, 7, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("end_length", 71, 9, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+        ])),
+        // 802.3 MTU TLV (OUI 00-12-0F, subtype 4)
+        "LLDP_EXT_DOT3" => Some(ProtocolDef::new("LLDP_EXT_DOT3", 80).with_fields(vec![
+            FieldDef::new("tlv_type", 0, 7, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("127"),
+            FieldDef::new("tlv_length", 7, 9, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("6"),
+            FieldDef::new("oui", 16, 24, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("46223"), // 0x00120F
+            FieldDef::new("subtype", 40, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("4"), // MTU
+            FieldDef::new("mtu", 48, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("1500"),
+            FieldDef::new("end_type", 64, 7, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("end_length", 71, 9, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+        ])),
+        // LLDP-MED Capabilities TLV (OUI 00-12-BB, subtype 1)
+        "LLDP_MED" => Some(ProtocolDef::new("LLDP_MED", 88).with_fields(vec![
+            FieldDef::new("tlv_type", 0, 7, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("127"),
+            FieldDef::new("tlv_length", 7, 9, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("7"),
+            FieldDef::new("oui", 16, 24, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("48059"), // 0x0012BB
+            FieldDef::new("subtype", 40, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("1"), // LLDP-MED Capabilities
+            FieldDef::new("capabilities", 48, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("20"),
+            FieldDef::new("device_type", 64, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("1"), // Endpoint Class I
+            FieldDef::new("end_type", 72, 7, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("end_length", 79, 9, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+        ])),
+        // IEEE 802.1Qaz DCBX ETS Configuration TLV (OUI 00-80-C2, subtype 1):
+        // flags + the three 8-byte assignment tables, then End
+        "DCBX" => Some(ProtocolDef::new("DCBX", 264).with_fields(vec![
+            FieldDef::new("tlv_type", 0, 7, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("127"),
+            FieldDef::new("tlv_length", 7, 9, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("29"),
+            FieldDef::new("oui", 16, 24, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("32994"), // 0x0080C2
+            FieldDef::new("subtype", 40, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("1"), // ETS Configuration
+            FieldDef::new("willing", 48, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("prio_tc_table", 56, 64, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("tc_bw_table", 120, 64, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("tsa_table", 184, 64, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("end_type", 248, 7, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("end_length", 255, 9, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+        ])),
+        // ── IEC 61850-8-1 GOOSE fixed-form overlay: the 8-byte PDU header +
+        // a minimal APDU with fixed-length BER TLVs (gocbRef/datSet/t/stNum/
+        // sqNum — timeQuality and the variable IEVs are out of scope). The
+        // tshark oracle exposes no goose fields (registry count 0), so the
+        // overlay is IR-side only and cannot break the validate gate. ──
+        "GOOSE" => Some(ProtocolDef::new("GOOSE", 256).with_fields(vec![
+            FieldDef::new("appid", 0, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("1"),
+            FieldDef::new("length", 16, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("24"),
+            FieldDef::new("reserved1", 32, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("reserved2", 48, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("apdu_tag", 64, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("97"), // 0x61
+            FieldDef::new("apdu_len", 72, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("22"),
+            FieldDef::new("gocbref_tag", 80, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("129"), // 0x81
+            FieldDef::new("gocbref_len", 88, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("1"),
+            FieldDef::new("gocbref", 96, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("65"), // 'A'
+            FieldDef::new("datset_tag", 104, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("130"), // 0x82
+            FieldDef::new("datset_len", 112, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("1"),
+            FieldDef::new("datset", 120, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("66"), // 'B'
+            FieldDef::new("t_tag", 128, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("132"), // 0x84
+            FieldDef::new("t_len", 136, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("8"),
+            FieldDef::new("t", 144, 64, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("stnum_tag", 208, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("133"), // 0x85
+            FieldDef::new("stnum_len", 216, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("1"),
+            FieldDef::new("stnum", 224, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("1"),
+            FieldDef::new("sqnum_tag", 232, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("134"), // 0x86
+            FieldDef::new("sqnum_len", 240, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("1"),
+            FieldDef::new("sqnum", 248, 8, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("1"),
+        ])),
+        // ── Teredo origin indicator (RFC 4380 §5.2.2: 2 zero bytes +
+        // mapped port + mapped address; the encapsulated IPv6 packet
+        // follows as payload) ──
+        "Teredo" => Some(ProtocolDef::new("Teredo", 64).with_fields(vec![
+            FieldDef::new("indicator", 0, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("port", 16, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("3544"),
+            FieldDef::new("addr", 32, 32, FieldType::Ipv4Addr)
+                .with_endian(Endian::Big)
+                .with_default_value("192.0.2.1"),
+        ])),
+        // ── PW Ethernet control word (RFC 4448 §4.1: 16 reserved bits +
+        // 16-bit sequence number; rides MPLS with the _always route) ──
+        "MPLS_PW_ETH" => Some(ProtocolDef::new("MPLS_PW_ETH", 32).with_fields(vec![
+            FieldDef::new("reserved", 0, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("0"),
+            FieldDef::new("sequence", 16, 16, FieldType::Uint)
+                .with_endian(Endian::Big)
+                .with_default_value("1"),
+        ])),
+        // ── NAS (3GPP TS 24.301/24.401 plain-message headers) ──
+        // Hand-flattened: the extracted sources carry only metadata (2-byte
+        // minimums), and the message header is fixed only in its plain form.
+        // Only the shared-header fields are described — the optional body
+        // IEs are out of scope. Values default to a plain registration
+        // request so tshark dissects real fields.
+        // 5GS: EPD (0x7E = 5GS mobility management) + message type.
+        "NAS_5GS" => Some(ProtocolDef::new("NAS_5GS", 16).with_fields(vec![
+            FieldDef::new("epd", 0, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("126"), // 0x7E
+            FieldDef::new("message_type", 8, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("65"), // Registration request
+        ])),
+        // EPS EMM: protocol discriminator (7 = EMM) + security header type
+        // (0 = plain) in byte 0, message type in byte 1.
+        "NAS_EPS" => Some(ProtocolDef::new("NAS_EPS", 16).with_fields(vec![
+            FieldDef::new("protocol_discriminator", 0, 4, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("7"), // EMM
+            FieldDef::new("security_header_type", 4, 4, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("0"), // plain
+            FieldDef::new("nas_msg_emm_type", 8, 8, FieldType::Enum)
+                .with_endian(Endian::Big)
+                .with_default_value("66"), // Attach request
+        ])),
         // ── ICMPv6 subtype overlays (RFC 2710 / 3810 / 4861) ──
         // Every ICMPv6-message def from the extracted sources buries or
         // misnames the type byte (kernel `struct mld_msg` shows the embedded

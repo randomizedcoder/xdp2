@@ -153,7 +153,7 @@ pub fn parse_packet_as(
     ctx: &P2Context,
     target: Option<&str>,
 ) -> Vec<LayerInstance> {
-    let Some(root) = crate::generator::root_for_link_type(link_type) else {
+    let Some(root) = crate::generator::root_for_link_type_as(link_type, target) else {
         return Vec::new();
     };
     let mut layers = Vec::new();

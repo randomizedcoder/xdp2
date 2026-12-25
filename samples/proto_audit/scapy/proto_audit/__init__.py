@@ -20,10 +20,12 @@ from .chargen import CHARGEN
 from .cifs import CIFS
 from .cnp import CNP
 from .daytime import DAYTIME
+from .dcbx import DCBX
 from .discard import DISCARD
 from .echo import ECHO
 from .ecpri import eCPRI, ECPRI_IQ_Data, ECPRI_Bit_Seq, ECPRI_RT_Control,\
     ECPRI_Gen_Data_Transfer, ECPRI_One_Way_Delay_Measure
+from .elmi import ELMI
 from .eobi_tradereport import EOBI_TradeReport
 from .eobi_v3_heartbeat import EOBI_v3_Heartbeat
 from .eobi_v3_orderadd import EOBI_v3_OrderAdd
@@ -62,8 +64,10 @@ from .fcp_srr import FCP_SRR
 from .fcp_txrdy import FCP_TXRDY
 from .fddi import FDDI
 from .ftp import FTP
+from .g8032 import G8032
 from .geneve_opt import GENEVE_OPT
 from .glbp import GLBP
+from .goose import GOOSE
 from .gre6 import GRE6
 from .gre_cisco import GRE_Cisco
 from .gre_wccpv2 import GRE_WCCPv2
@@ -112,6 +116,8 @@ from .l2tp_avp import L2TP_AVP
 from .l2tpv3 import L2TPv3
 from .lisp_control import LISP_Control
 from .lldp_802_1ab import LLDP_802_1AB
+from .lldp_ext_dot1 import LLDP_EXT_DOT1
+from .lldp_ext_dot3 import LLDP_EXT_DOT3
 from .lmp import LMP
 from .m2pa import M2PA
 from .marker import MARKER
@@ -125,6 +131,8 @@ from .msdp import MSDP
 from .msdp_sa import MSDP_SA
 from .mstp import MSTP
 from .mysql import MySQL
+from .nas_5gs import NAS_5GS
+from .nas_eps import NAS_EPS
 from .nats import NATS
 from .netconf import NETCONF
 from .nfsv4 import NFSv4
@@ -284,6 +292,7 @@ __all__ = [
     "CIFS",
     "CNP",
     "DAYTIME",
+    "DCBX",
     "DISCARD",
     "ECHO",
     "eCPRI",
@@ -292,6 +301,7 @@ __all__ = [
     "ECPRI_RT_Control",
     "ECPRI_Gen_Data_Transfer",
     "ECPRI_One_Way_Delay_Measure",
+    "ELMI",
     "EOBI_TradeReport",
     "EOBI_v3_Heartbeat",
     "EOBI_v3_OrderAdd",
@@ -330,8 +340,10 @@ __all__ = [
     "FCP_TXRDY",
     "FDDI",
     "FTP",
+    "G8032",
     "GENEVE_OPT",
     "GLBP",
+    "GOOSE",
     "GRE6",
     "GRE_Cisco",
     "GRE_WCCPv2",
@@ -382,6 +394,8 @@ __all__ = [
     "L2TPv3",
     "LISP_Control",
     "LLDP_802_1AB",
+    "LLDP_EXT_DOT1",
+    "LLDP_EXT_DOT3",
     "LMP",
     "M2PA",
     "MARKER",
@@ -395,6 +409,8 @@ __all__ = [
     "MSDP_SA",
     "MSTP",
     "MySQL",
+    "NAS_5GS",
+    "NAS_EPS",
     "NATS",
     "NETCONF",
     "NFSv4",
