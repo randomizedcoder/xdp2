@@ -522,7 +522,11 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("STT", "TCP", "dport", 7471),
     ("SCSI", "FCP_CMND", "_always", 0),
     ("iSER", "UDP", "dst_port", 4791),
-    ("OCSP", "TCP", "dst_port", 80),
+    // OCSP rides HTTP (the corpus stacks are http>ocsp, the exported-PDU
+    // form carries it under UpperPDU) — a TCP:80 route bind would claim
+    // every HTTP session as OCSP, so the parent is HTTP and the bind
+    // emission stays inert (HTTP is not a scapy native parent)
+    ("OCSP", "HTTP", "_always", 0),
     ("NTLMSSP", "UpperPDU", "_always", 0),
     ("OCSP", "UpperPDU", "_always", 0),
     ("Phonet", "UpperPDU", "_always", 0),
@@ -671,7 +675,6 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("Zigbee_ZCL", "Zigbee_APS", "_always", 0),
     ("Zigbee_ZDP", "Zigbee_APS", "_always", 0),
     ("BLE_LL", "UpperPDU", "_always", 0),
-    ("OCSP_Response", "TCP", "dst_port", 80),
     ("DTLS_13", "UDP", "dst_port", 4433),
     ("EtherType_TSN", "Ethernet", "ether_type", 0xF1C1),
     ("LLDP_CDP", "SNAP", "protocol_id", 0x2000),
@@ -686,6 +689,8 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("GRE_Cisco", "IPv4", "protocol", 47),
     ("GRE_WCCPv2", "GRE", "protocol_type", 0x883E),
     ("MPLS_PW_ETH", "MPLS", "_always", 0),
+    // same false-collapse fix as the OCSP route above: HTTP parent
+    ("OCSP_Response", "HTTP", "_always", 0),
     ("GTP_U_V1", "UDP", "dst_port", 2152),
     ("L2TP_AVP", "L2TP", "_always", 0),
     ("GENEVE_OPT", "Geneve", "_always", 0),

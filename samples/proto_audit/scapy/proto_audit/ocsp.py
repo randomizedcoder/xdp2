@@ -20,7 +20,3 @@ class OCSP(Packet):
         ByteField("certid_tag", 48),
         ByteField("certid_len", 0),
     ]
-
-
-from scapy.layers.inet import TCP
-bind_layers(TCP, OCSP, dport=80)

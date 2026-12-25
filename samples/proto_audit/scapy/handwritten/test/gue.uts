@@ -1,0 +1,211 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (C) 2026 randomizedcoder <https://github.com/randomizedcoder>
+#
+# GUE (draft-ietf-intarea-gue-09) tests.
+#
+# Golden bytes are the frames of Wireshark's own generator captures
+# (test/captures gue_coverage.pcap, gue.pcapng, gue-remcsum.pcapng),
+# rebuilt with this layer and byte-compared against the captured UDP
+# payloads. Cross-dissection against the Wireshark master dissector
+# (proto-audit-tshark-master) and the mutation robustness run are
+# recorded in the proto_audit docs (scapy-generation-plan.md Phase 5).
+
++ GUE layer tests (golden bytes from Wireshark's mkgue captures)
+
+= GUE - import and constants
+
+from proto_audit.gue import GUE, GUEDirect, GUEPriv
+from proto_audit.gue import GUE_PORT, GUE_FLAG_PRIV, GUE_PFLAG_REMCSUM
+
+GUE_PORT == 6080 and GUE_FLAG_PRIV == 0x0001 and GUE_PFLAG_REMCSUM == 0x80000000
+
+= GUE - default header builds like the IR defaults
+
+raw(GUE()) == b"\x00\x04\x00\x00"
+
+= GUE - hlen is derived from the extension length
+
+raw(GUE(surplus=b"\x01\x02\x03\x04"))[:1] == b"\x01"
+
+= GUE - golden: IPv4 in GUE (gue_coverage.pcap frame 1)
+
+inner4 = IP(id=1, ttl=64, src="192.168.1.1", dst="192.168.1.2") / \
+    UDP(sport=1234, dport=4321, chksum=0) / b"ip payload"
+golden1 = b"\x00\x04\x00\x00\x45\x00\x00\x26\x00\x01\x00\x00\x40\x11" \
+    b"\xf7\x72\xc0\xa8\x01\x01\xc0\xa8\x01\x02\x04\xd2\x10\xe1\x00\x12" \
+    b"\x00\x00ip payload"
+raw(GUE() / inner4) == golden1
+
+= GUE - golden: IPv6 in GUE (frame 2)
+
+golden2 = b"\x00\x29\x00\x00\x60\x00\x00\x00\x00\x12\x11\x40" \
+    b"\x20\x01\x0d\xb8\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01" \
+    b"\x20\x01\x0d\xb8\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02" \
+    b"\x04\xd2\x10\xe1\x00\x12\xc8\xae" + b"v6 payload"
+raw(GUE(proto_ctype=41) / IPv6(src="2001:db8::1", dst="2001:db8::2") /
+    UDP(sport=1234, dport=4321) / b"v6 payload") == golden2
+
+= GUE - golden: UDP in GUE (frame 3)
+
+golden3 = b"\x00\x11\x00\x00\x04\x57\x15\xb3\x00\x12\x00\x00" + b"udp in gue"
+raw(GUE(proto_ctype=17) / UDP(sport=1111, dport=5555, chksum=0) /
+    b"udp in gue") == golden3
+
+= GUE - golden: ICMP timestamp reply in GUE (frame 4)
+
+golden4 = b"\x00\x01\x00\x00\x0d\x00\xf2\xfd\x00\x01\x00\x01" \
+    b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+raw(GUE(proto_ctype=1) / ICMP(type=13, id=1, seq=1,
+                              ts_ori=0, ts_rx=0, ts_tx=0)) == golden4
+
+= GUE - golden: unassigned proto 253 payload stays raw (frame 5)
+
+raw(GUE(proto_ctype=253) / b"experimental protocol payload") == \
+    b"\x00\xfd\x00\x00" + b"experimental protocol payload"
+
+= GUE - golden: no next header (frame 6)
+
+raw(GUE(proto_ctype=59)) == b"\x00\x3b\x00\x00"
+
+= GUE - golden: hlen surplus with no flags (frame 7)
+
+golden7 = b"\x01\x04\x00\x00\x01\x02\x03\x04" + golden1[4:]
+raw(GUE(surplus=b"\x01\x02\x03\x04") / inner4) == golden7
+
+= GUE - golden: P plus reserved flag leaves extensions undecoded (frame 8)
+
+golden8 = b"\x03\x04\x80\x01" + bytes(range(1, 13)) + golden1[4:]
+raw(GUE(hlen=3, flags=0x8001, ext_data=bytes(range(1, 13))) /
+    inner4) == golden8
+
+= GUE - golden: every reserved flag set (frame 9)
+
+golden9 = b"\x1f\x29\xff\xff" + bytes(range(1, 125)) + golden2[4:]
+raw(GUE(hlen=31, proto_ctype=41, flags=0xFFFF,
+        ext_data=bytes(range(1, 125))) /
+    IPv6(src="2001:db8::1", dst="2001:db8::2") /
+    UDP(sport=1234, dport=4321) / b"v6 payload") == golden9
+
+= GUE - golden: reserved flag with no extensions (frame 10)
+
+golden10 = b"\x00\x04\x01\x00" + golden1[4:]
+raw(GUE(flags=0x0100) / inner4) == golden10
+
+= GUE - golden: control fragment type 0 (frame 11)
+
+raw(GUE(c=1, proto_ctype=0) / b"control payload") == \
+    b"\x20\x00\x00\x00" + b"control payload"
+
+= GUE - golden: experimental control with ExID (frame 12)
+
+raw(GUE(c=1, proto_ctype=255, exid=0x65787065) / b"rimental control") == \
+    b"\x20\xff\x00\x00exper" + b"imental control"
+
+= GUE - golden: control type 7 with surplus (frame 13)
+
+raw(GUE(c=1, proto_ctype=7, hlen=2, surplus=bytes(range(1, 9)))) == \
+    b"\x22\x07\x00\x00" + bytes(range(1, 9))
+
+= GUE - dissect the frame 8 shape
+
+d = GUE(golden8)
+d.variant == 0 and d.c == 0 and d.hlen == 3 and d.proto_ctype == 4 and \
+    d.flags == 0x8001 and d.ext_data == bytes(range(1, 13)) and \
+    d.priv is None
+
+= GUE - dissect the frame 12 shape: ExID
+
+d = GUE(b"\x20\xff\x00\x00exper" + b"imental control")
+d.c == 1 and d.proto_ctype == 255 and d.exid == 0x65787065 and \
+    bytes(d.payload) == b"rimental control"
+
+= GUE - variant 1 dissects the payload as a bare IPv4 packet
+
+p = IP() / UDP(sport=50000, dport=6080) / IP(src="192.168.1.1",
+                                             dst="192.168.1.2") / \
+    UDP(sport=1234, dport=4321) / b"ip payload"
+q = IP(bytes(p))
+isinstance(q[UDP].payload, IP) and q[UDP].payload.src == "192.168.1.1"
+
+= GUE - variant 1 with an invalid IP version stays visible (frames 19/20)
+
+d19 = GUE(b"Pnot an ip packet at all")
+d20 = GUE(b"\x7fversion 7")
+isinstance(d19, GUEDirect) and isinstance(d20, GUEDirect) and \
+    bytes(d19.payload) == b"Pnot an ip packet at all" and \
+    bytes(d20.payload) == b"\x7fversion 7"
+
+= GUE - reserved variants 2 and 3 surface the variant field (frames 21/22)
+
+d21 = GUE(b"\x80\x04\x00\x00" + golden1[4:])
+d22 = GUE(b"\xe3\x01\x00\x00" + b"variant three")
+d21.variant == 2 and d22.variant == 3 and \
+    d22.surplus == b"variant thre" and bytes(d22.payload) == b"e"
+
+= GUE - golden: REMCSUM private extension (gue-remcsum.pcapng frame 1)
+
+rem = GUE(proto_ctype=4, flags=GUE_FLAG_PRIV,
+          priv=GUEPriv(priv_flags=GUE_PFLAG_REMCSUM,
+                       remcsum_start=20, remcsum_offset=26))
+golden_rem = b"\x02\x04\x00\x01\x80\x00\x00\x00\x00\x14\x00\x1a"
+raw(rem) == golden_rem
+
+= GUE - dissect the REMCSUM extension
+
+d = GUE(golden_rem)
+d.hlen == 2 and d.flags == GUE_FLAG_PRIV and \
+    d.priv.priv_flags == GUE_PFLAG_REMCSUM and \
+    d.priv.remcsum_start == 20 and d.priv.remcsum_offset == 26 and \
+    d.priv.surplus == b""
+
+= GUE - private flags without REMCSUM carry no remcsum fields
+
+p = GUE(proto_ctype=4, flags=GUE_FLAG_PRIV,
+        priv=GUEPriv(priv_flags=0x00001000))
+raw(p) == b"\x01\x04\x00\x01\x00\x00\x10\x00" and \
+    GUE(raw(p)).priv.priv_flags == 0x00001000 and \
+    GUE(raw(p)).priv.remcsum_start is None
+
+= GUE - reserved private flag bits stay raw
+
+raw(GUE(proto_ctype=4, flags=GUE_FLAG_PRIV,
+        priv=GUEPriv(priv_flags=0x00001000, surplus=b"\xde\xad\xbe\xef"))) == \
+    b"\x02\x04\x00\x01\x00\x00\x10\x00\xde\xad\xbe\xef"
+
+= GUE - golden: undecoded extension bytes (gue.pcapng frame 2)
+
+raw(GUE(hlen=1, flags=0x8000, ext_data=b"\xde\xad\xbe\xef")) == \
+    b"\x01\x04\x80\x00\xde\xad\xbe\xef"
+
+= GUE - golden: experimental control ExID 0x12345678 (gue.pcapng frame 6)
+
+raw(GUE(c=1, proto_ctype=255, exid=0x12345678) / b"\xaa\xbb") == \
+    b"\x20\xff\x00\x00\x12\x34\x56\x78\xaa\xbb"
+
+= GUE - malformed: a one-byte GUE header falls back to Raw in a stack
+
+d = IP(bytes(IP() / UDP(sport=50000, dport=6080) / b"\x00"))
+isinstance(d[UDP].payload, Raw)
+
+= GUE - malformed: a header without the flags bytes falls back to Raw
+
+d = IP(bytes(IP() / UDP(sport=50000, dport=6080) / b"\x00\x04"))
+isinstance(d[UDP].payload, Raw)
+
+= GUE - malformed: experimental control too short for the ExID
+
+d = IP(bytes(IP() / UDP(sport=50000, dport=6080) / b"\x20\xff\x00\x00\xaa\xbb"))
+isinstance(d[UDP].payload, Raw)
+
+= GUE - UDP port bindings
+
+(IP() / UDP() / GUE()).dport == GUE_PORT and \
+    (IP() / UDP() / GUE()).sport == GUE_PORT and \
+    any(cls is GUE for fval, cls in UDP(dport=GUE_PORT).payload_guess) and \
+    any(cls is GUE for fval, cls in UDP(sport=GUE_PORT).payload_guess)
+
+= GUE - inner packet dispatch on proto_ctype
+
+d = GUE(golden1)
+isinstance(d.payload, IP) and d.payload.src == "192.168.1.1" and \
+    isinstance(d.payload.payload, UDP)

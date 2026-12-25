@@ -308,25 +308,78 @@ first-diff); regressions block via the cache.
 
 **Phase 4.1 landed:** `gen-scapy-pkg` — 217 modules of the 339-protocol
 gap set (122 have no extractable IR) + generated `__init__.py` class
-registry, committed at `scapy/proto_audit/`. **Phase 4.3 kit done:**
-[eCPRI](../upstream/scapy/ecpri/) — upstream-format module (header,
-msg-type dispatch, C-bit concatenation, one-way delay measurement),
-15/15 UTscapy tests, tshark 4.6 cross-dissection agreement; PR text
-and submission steps in the kit README. Subsequent families follow
-the same pattern (one PR per family): sFlow
-([#5366](https://github.com/secdev/scapy/pull/5366)), TWAMP
-([#5378](https://github.com/secdev/scapy/pull/5378), verified against
-Wireshark's own generator and capture set) and NVMe/TCP
-([#5380](https://github.com/secdev/scapy/pull/5380), TP 8000 — the
-byte-exact rebuild of Wireshark's 1325-frame golden coverage capture
-plus a 24-field tshark cross-dissection with 0 semantic mismatches)
-followed.
+registry, committed at `scapy/proto_audit/`. **Phase 4.3 kits done and
+verified:** eCPRI, sFlow, TWAMP and NVMe/TCP (the NVMe/TCP kit rebuilt
+Wireshark's 1325-frame golden coverage capture byte-identically and
+cross-dissected it against tshark with 0 semantic mismatches).
+
+**Phase 4.3 reframed (2026-12): in-repo completion, not upstream.** The
+four kits were prepared for secdev/scapy (eCPRI #5365, sFlow #5366,
+TWAMP #5378, NVMe/TCP #5380, all open); the campaign direction changed:
+the proto-audit tool is completed **entirely in this repo**. The
+`scapy/proto_audit/` package is the home — the kit-quality modules land
+there as *hand-written layers* (`scapy/handwritten/`, claimed in
+`handwritten.toml`), the generator skips their protocols and copies
+them in, and the drift gate stays a full-tree byte-diff. Their UTscapy
+suites run as the `proto-audit-scapy-handwritten` gate. New families
+(GUE next — Wireshark's dissector is master-only, so the oracle is the
+`tshark-master` flake output built from the same nixpkgs) land the same
+way. See Phase 5 for the full-coverage completion plan.
 
 **Acceptance:** ✅ `nix build .#proto-audit-scapy-pkg` produces the
-importable package (drift + smoke gate). First upstream kit complete
-and verified (`upstream/scapy/ecpri/`); **submitted:
-[secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365)** —
-see `docs/upstream-contribution.md`.
+importable package (drift + smoke gate). Kits complete and verified
+(`upstream/scapy/` — the submitted-PR record); the in-repo home is the
+package itself (Phase 5).
+
+### Phase 5 — In-repo completion (the campaign direction since
+2026-12): every curated protocol usable from this repo
+
+1. **Hand-written layers in the package**: `scapy/handwritten/` +
+   `handwritten.toml` (module → protocol claims + class list);
+   `gen-scapy-pkg` skips claimed protocols, copies the modules into the
+   package and merges their classes into the registry. The drift gate
+   remains the full-tree byte-diff; the smoke gate gains a
+   class-list-vs-module introspection check so the manifest cannot
+   rot. The four Phase 4.3 kits land here first.
+2. **UTscapy gate**: every hand-written layer's suite runs in nix
+   (`proto-audit-scapy-handwritten`), the golden bytes already proven
+   against Wireshark's generators.
+3. **Post-4.6 oracles**: dissectors newer than the released
+   wireshark-cli (GUE) verify against `tshark-master` — the flake's
+   nixpkgs wireshark-cli derivation pinned to a Wireshark master
+   commit (`nix/proto-audit-tshark-master.nix`).
+4. **No-IR coverage**: the 139 gap protocols with no extractable IR
+   get IR from the sources this repo already owns — the in-tree Lua
+   dissectors (the wireshark-plugin pack families: ITCH, PITCH, SBE,
+   EOBI, SoupBinTCP, Falcon, UET, iSCSI, SRP, SSP, …), the OMI Lua
+   dissectors, the kernel UAPI headers (netlink route/sock_diag/
+   netfilter attributes) — via a Lua-dissector IR extractor and the
+   existing extractor hardening. Ratchets: package module count,
+   `proto-audit-scapy-build` byte-exact count.
+5. **Completion bar**: every curated protocol either has a native
+   scapy layer, a generated module, or a hand-written layer — the
+   `proto-audit-scapy-pkg` gate plus a coverage report (`gen-scapy-pkg`
+   prints the remaining no-IR list) makes the gap legible and frozen.
+
+**Acceptance:** `nix build .#proto-audit-scapy-pkg` green with the
+hand-written layers in-tree; `.#proto-audit-scapy-handwritten` green;
+the no-IR count dropping under ratchets.
+
+**Status (first pass):** the four Phase 4.3 kits are absorbed and
+GUE is the first new hand-written layer (draft-ietf-intarea-gue-09,
+`scapy/handwritten/gue.py` + 32-test suite). Its P flag is bit 0 of
+the big-endian flags word and REMCSUM is bit 31 of the private-flags
+word (the kernel's `htons(1<<0)` / `htonl(1<<31)` — the golden
+captures pin both; tshark displays `flags.reserved` mask-shifted, so
+field comparisons shift by one). Verified against the Wireshark
+master dissector (`proto-audit-tshark-master`, rev 6aae7897): golden
+rebuilds of all 24 `gue_coverage.pcap` frames plus the `gue.pcapng`/
+`gue-remcsum.pcapng` frames byte-exact; 204 semantic field checks
+against the PDML, 0 mismatches; 3244 mutation/truncation trials with
+0 crashes. Variant 1 hands dissection straight to IP/IPv6 via
+`dispatch_hook` (invalid inner IP versions stay visible as
+`GUEDirect`); truncated headers fall back to Raw through the stack,
+matching the dissector's expert-info behavior.
 
 ## 5. Milestones
 
@@ -334,9 +387,10 @@ see `docs/upstream-contribution.md`.
 |---|---|
 | M1 (Phase 0) | ✅ Bucket table for all 390 failures; ratchet gate in CI (`proto-audit-scapy-crossgen`) |
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
-| M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) |
+| M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) — 114 after the OCSP route correction (Phase 5: OCSP rides HTTP, not TCP:80) |
 | M4 (Phase 3) | ✅ First byte-exact build ratchet (410/567; `proto-audit-scapy-build` gate); 0 first-diff |
-| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (217 layers, drift + smoke gate); upstream PRs submitted — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) |
+| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (217 layers, drift + smoke gate); kits verified — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) (submitted; the in-repo home is the package) |
+| M6 (Phase 5) | ⬜ Hand-written layers absorbed into the package (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; no-IR count 139 → ratcheting down |
 
 ## 6. Non-goals
 
@@ -370,10 +424,10 @@ see `docs/upstream-contribution.md`.
    `proto-audit-scapy-build` nix gate, 0 first-diff; generator defaults
    mirrored with the pcap serializer — address strings, LE fields,
    end-mark sentinels, tailpad; discovery memoization as a bonus).
-7. ⬜→◐ Phase 4: importable `scapy/proto_audit/` package + upstream PRs
-   — 4.1/4.2/4.4 done (`gen-scapy-pkg`, `proto-audit-scapy-pkg` drift +
-   smoke gate, docs); 4.3 kits verified and submitted — eCPRI
-   ([secdev/scapy#5365](https://github.com/secdev/scapy/pull/5365)),
-   sFlow ([secdev/scapy#5366](https://github.com/secdev/scapy/pull/5366),
-   which also frees the IANA sFlow port 6343 from scapy's netflow bind);
-   subsequent families follow `docs/upstream-contribution.md`.
+7. ◐→⬜ Phase 4/5: importable `scapy/proto_audit/` package ✅ (4.1/4.2/4.4 + the
+   four verified kits); direction change 2026-12 — the campaign completes
+   in this repo (no upstream): Phase 5 absorbs the kits as hand-written
+   package layers, gates their UTscapy suites, verifies post-4.6
+   dissectors against `tshark-master`, and ratchets the 139 no-IR gap
+   protocols down via the in-tree Lua dissector extractor and kernel
+   UAPI hardening.
