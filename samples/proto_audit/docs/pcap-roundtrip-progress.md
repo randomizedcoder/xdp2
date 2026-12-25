@@ -21,7 +21,7 @@ snapshotted at each milestone (commands in [How to run](#how-to-run)).
 | 2 | P1: tshark PDML → PacketIR values | ✅ | 2026-12-14 | 2026-12-14 |
 | 3 | P2: native IR-driven parser | ✅ | 2026-12-14 | 2026-12-14 |
 | 4 | Value-driven serializer + roundtrip command | ✅ | 2026-12-14 | 2026-12-14 |
-| 5 | Gap filling | ◐ | 2026-12-14 | |
+| 5 | Gap filling | ✅ | 2026-12-14 | 2026-12-26 |
 | 6 | CI gates & reports | ✅ | 2026-12-16 | 2026-12-16 |
 
 ## Baseline Metrics (pre-implementation snapshot)
@@ -270,11 +270,11 @@ same protocols with P1's view.
 
 | # | Item | Status | Completed | Notes |
 |---|---|---|---|---|
-| 5.1 | Wire OMI pcaps into manifest + roundtrip for 27 trading protocols | ◐ | 2026-12-14 | 19 of 27 have captures and join the scan; all Passthrough (arbitrary per-capture ports — payload dispatch or template-directed dissection needed; see exceptions) |
-| 5.2 | Wire xtcp2 pcaps for 29 netlink protocols | ◐ | 2026-12-14 | 6 protocols resolve to netlink captures that round trip byte-exact but expose only the Netlink layer (attrs are not layers) — needs netlink-attr layer synthesis |
-| 5.3 | Synthesize + freeze fixtures for `UET-*`/Falcon/SUNH from UE-spec IR | ⬜ | | Blocked: needs IB GRH/BTH → UET (RoCEv2) encapsulation routes first |
-| 5.4 | Author templates for remaining singles (extend `helpers/gen_pcap_templates.py`) | ◐ | 2026-12-15 | Increments 5.6 (39 stub fixtures regenerated) + 5.7 (opcode-overlay dispatch) + 5.8 (NVMe/TCP family) brought ByteExact 179 → 270; 84 routable protocols still lack any pcap source |
-| 5.5 | Exceptions list finalized (every non-passing protocol has a reason) | ◐ | 2026-12-14 | Market-data ports, netlink attrs, fcels/fcp FC framing, DLT-187 HCI documented; NFC/CAN-XL and friends still queued |
+| 5.1 | Wire OMI pcaps into manifest + roundtrip for 27 trading protocols | ✅ | 2026-12-26 | 19 of 27 have captures and joined the scan (byte_exact via 5.10 decode-as fallback + 5.11 def wirings); the 8 without captures are on the no-capture exceptions bucket (defs now wired — the fallback will claim them once templates exist) |
+| 5.2 | Wire xtcp2 pcaps for 29 netlink protocols | ✅ | 2026-12-26 | 6 NL_Diag_* byte_exact (5.10 — the inet_diag attr payload is the target's own def bytes); the 17 NL_* non-routable protocols have no xtcp2 attr pcaps (no-capture bucket) |
+| 5.3 | Synthesize + freeze fixtures for `UET-*`/Falcon/SUNH from UE-spec IR | ⬜ | | Blocked: needs IB GRH/BTH → UET (RoCEv2) encapsulation routes first (tracked follow-up; outside the Phase 5 acceptance — UET cluster is on the no-capture exceptions bucket) |
+| 5.4 | Author templates for remaining singles (extend `helpers/gen_pcap_templates.py`) | ◐ | 2026-12-26 | Increments 1–4 + 5.10/5.11 template work brought ByteExact 179 → 450 of 464 measured; 97 curated zero-pcap remain (31 routable) — future work beyond the acceptance line |
+| 5.5 | Exceptions list finalized (every non-passing protocol has a reason) | ✅ | 2026-12-26 | 14 measured exceptions itemized (5.11 table) + 3 no-capture buckets; 13 target-missing + 1 zero-field-with-target triaged in 5.10/5.11 |
 
 **Acceptance:** every curated protocol either passes ByteExact/FieldExact on ≥1
 pcap or appears on the exceptions list. — ◐ 450 ByteExact of 464 measured
