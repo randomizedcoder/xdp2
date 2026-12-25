@@ -13,10 +13,10 @@ for every protocol). The families:
 | SAS | SAS_Identify (1) | T10 SAS-3 | **done** — `lua/sas_ssp.lua` |
 | ATA FIS | ATA_H2D_FIS, ATA_D2H_FIS (2) | T13 Serial ATA | **done** — `lua/ata_fis.lua` |
 | Falcon | Falcon-Base-ACK, Falcon-Ext-ACK, Falcon-NACK, Falcon-Packet-Type-OV, Falcon-Pull-Data, Falcon-Pull-Request, Falcon-Push-Data, Falcon-Resync, Falcon-Version-OV (9) | OCP-NET Falcon Rev 0.9 + our falcon.h (BSD-2) | **done** — `lua/falcon.lua` (udp.port 7777) |
-| GUE | GUE (1) | RFC 8926 | **done** — `lua/gue.lua` (udp.port 6080) |
-| NATS | NATS (1) | NATS wire protocol | **done** — `lua/nats.lua` (tcp.port 4222) |
-| NETCONF | NETCONF (1) | RFC 6241/6242 | **done** — `lua/netconf.lua` (tcp.port 830) |
-| DSA/EDSA | DSA, EDSA (2) | Linux net/dsa/tag_dsa.c | **done** — `lua/dsa_edsa.lua` (dsa: name; edsa: ethertype 0xDADA) |
+| GUE | GUE (1) | RFC 8926 | **done** — `lua/gue.lua` (udp.port 6080). *Upstream: master gained `packet-gue.c` 2026-08-19 (post-4.6.4) — MR not needed* |
+| NATS | NATS (1) | NATS wire protocol | **done** — `lua/nats.lua` (tcp.port 4222). *Upstream: master gained a full `packet-nats.c` 2025-11-17 — MR not needed* |
+| NETCONF | NETCONF (1) | RFC 6241/6242 | **done** — `lua/netconf.lua` (tcp.port 830). *First MR package prepared: `upstream/wireshark/netconf/`* |
+| DSA/EDSA | DSA, EDSA (2) | Linux net/dsa/tag_dsa.c | **done** — `lua/dsa_edsa.lua` (dsa: name; edsa: ethertype 0xDADA). *Upstream: master gained `packet-dsa.c` (both modes, wtap encap) 2026-11-18 — MR not needed* |
 | Phonet | Phonet (1) | kernel uapi/linux/phonet.h | **done** — `lua/phonet.lua` (exported_pdu name; 6/6 agreement) |
 | RMON | RMON (1) | RFC 2819 | **done** — `lua/rmon.lua` (exported_pdu name) |
 | ACME | ACME (1) | RFC 8555 | **done** — `lua/acme.lua` (exported_pdu name) |
