@@ -24,7 +24,7 @@ pkgs.wireshark-cli.overrideAttrs (old: rec {
     owner = "wireshark";
     repo = "wireshark";
     rev = "6aae7897f1983c00210193f3f863b719f05638d8";
-    hash = pkgs.lib.fakeHash;
+    hash = "sha256-HTlznMd0+Q3X2oMqFBvy0YLvX1bbo28gQFjIxaNY8FM=";
   };
   patches = [ ];
 })

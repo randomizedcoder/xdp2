@@ -18,11 +18,14 @@ from .can_obd2 import CAN_OBD2
 from .can_tp import CAN_TP
 from .chargen import CHARGEN
 from .cifs import CIFS
+from .cnp import CNP
 from .daytime import DAYTIME
+from .dcbx import DCBX
 from .discard import DISCARD
 from .echo import ECHO
 from .ecpri import eCPRI, ECPRI_IQ_Data, ECPRI_Bit_Seq, ECPRI_RT_Control,\
     ECPRI_Gen_Data_Transfer, ECPRI_One_Way_Delay_Measure
+from .elmi import ELMI
 from .eobi_tradereport import EOBI_TradeReport
 from .eobi_v3_heartbeat import EOBI_v3_Heartbeat
 from .eobi_v3_orderadd import EOBI_v3_OrderAdd
@@ -61,8 +64,10 @@ from .fcp_srr import FCP_SRR
 from .fcp_txrdy import FCP_TXRDY
 from .fddi import FDDI
 from .ftp import FTP
+from .g8032 import G8032
 from .geneve_opt import GENEVE_OPT
 from .glbp import GLBP
+from .goose import GOOSE
 from .gre6 import GRE6
 from .gre_cisco import GRE_Cisco
 from .gre_wccpv2 import GRE_WCCPv2
@@ -111,6 +116,8 @@ from .l2tp_avp import L2TP_AVP
 from .l2tpv3 import L2TPv3
 from .lisp_control import LISP_Control
 from .lldp_802_1ab import LLDP_802_1AB
+from .lldp_ext_dot1 import LLDP_EXT_DOT1
+from .lldp_ext_dot3 import LLDP_EXT_DOT3
 from .lmp import LMP
 from .m2pa import M2PA
 from .marker import MARKER
@@ -124,6 +131,8 @@ from .msdp import MSDP
 from .msdp_sa import MSDP_SA
 from .mstp import MSTP
 from .mysql import MySQL
+from .nas_5gs import NAS_5GS
+from .nas_eps import NAS_EPS
 from .nats import NATS
 from .netconf import NETCONF
 from .nfsv4 import NFSv4
@@ -162,6 +171,7 @@ from .nvme_rdma_cm_rep import NVMe_RDMA_CM_Rep
 from .nvme_rdma_cm_req import NVMe_RDMA_CM_Req
 from .ocsp import OCSP
 from .opc_da import OPC_DA
+from .opc_ua import OPCUA
 from .ospfv3 import OSPFv3
 from .owamp import OWAMP
 from .pcp import PCP
@@ -176,6 +186,7 @@ from .pop3 import POP3
 from .postgresql import PostgreSQL
 from .ppp_ccp import PPP_CCP
 from .ppp_ipv6cp import PPP_IPv6CP
+from .ptp_v1 import PTP_V1
 from .pvst import PVST
 from .pwe3 import PWE3
 from .radius_acct import RADIUS_ACCT
@@ -279,7 +290,9 @@ __all__ = [
     "CAN_TP",
     "CHARGEN",
     "CIFS",
+    "CNP",
     "DAYTIME",
+    "DCBX",
     "DISCARD",
     "ECHO",
     "eCPRI",
@@ -288,6 +301,7 @@ __all__ = [
     "ECPRI_RT_Control",
     "ECPRI_Gen_Data_Transfer",
     "ECPRI_One_Way_Delay_Measure",
+    "ELMI",
     "EOBI_TradeReport",
     "EOBI_v3_Heartbeat",
     "EOBI_v3_OrderAdd",
@@ -326,8 +340,10 @@ __all__ = [
     "FCP_TXRDY",
     "FDDI",
     "FTP",
+    "G8032",
     "GENEVE_OPT",
     "GLBP",
+    "GOOSE",
     "GRE6",
     "GRE_Cisco",
     "GRE_WCCPv2",
@@ -378,6 +394,8 @@ __all__ = [
     "L2TPv3",
     "LISP_Control",
     "LLDP_802_1AB",
+    "LLDP_EXT_DOT1",
+    "LLDP_EXT_DOT3",
     "LMP",
     "M2PA",
     "MARKER",
@@ -391,6 +409,8 @@ __all__ = [
     "MSDP_SA",
     "MSTP",
     "MySQL",
+    "NAS_5GS",
+    "NAS_EPS",
     "NATS",
     "NETCONF",
     "NFSv4",
@@ -440,6 +460,7 @@ __all__ = [
     "NVMe_RDMA_CM_Req",
     "OCSP",
     "OPC_DA",
+    "OPCUA",
     "OSPFv3",
     "OWAMP",
     "PCP",
@@ -454,6 +475,7 @@ __all__ = [
     "PostgreSQL",
     "PPP_CCP",
     "PPP_IPv6CP",
+    "PTP_V1",
     "PVST",
     "PWE3",
     "RADIUS_ACCT",

@@ -79,6 +79,7 @@ thirdparty/cppfront/cppfront-compiler
 # Rust build artifacts
 **/target/
 result
+result-*
 
 # Large per-run perf-results artifacts. Keep the analysis docs +
 # aggregated CSVs / snapshot logs; the raw per-run JSONs and

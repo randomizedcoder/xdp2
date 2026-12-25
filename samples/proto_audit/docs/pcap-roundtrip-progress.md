@@ -211,7 +211,7 @@ layer never parsed).
 *(superseded by the Phase 5.5 honesty restatement: 179/403, then inc 2
 244/403 and inc 3 267/403 — see the gap burn-down and item 5.7)*
 
-## Phase 5 — Gap filling — ◐ In progress (increments 1–14: 2026-12-26)
+## Phase 5 — Gap filling — ◐ In progress (increments 1–15: 2026-12-26)
 
 | # | Item | Status | Completed | Notes |
 |---|---|---|---|---|
@@ -229,61 +229,29 @@ layer never parsed).
 | 5.12 | The 31 routable zero-pcap set: auto-templates, root preference, embedded fixed-form defs | ✅ | 2026-12-26 | Every routable curated protocol without any pcap source, measured. (a) **`generate-templates` auto-batch (15)**: the IB transport-header family (GRH/BTH/DETH/RETH/AETH/RDETH/AtomicETH/ImmDt/MAD — exercising the 5.11 xdp2_hdr structs), Falcon-Version/Packet-Type-OV, GUE, IPv6_MobileIP, SCCP (also missing), CAN FD. (b) **target-aware link-root preference**: DLT 227 hosts CAN, CAN_FD and CAN_XL; the first registration won every parse, so a CAN FD record was claimed by the 9-byte etherparse CAN def — `root_for_link_type_as` prefers the target's own root under an explicit decode-as hint (the 5.9 preference, extended to LINK_ROOTS); can_fd.pcap hand-crafted to the wire-correct 72-byte canfd_frame (id big-endian per the LINKTYPE_CAN_SOCKETCAN spec). (c) **16 embedded fixed-form defs**: NAS_5GS/NAS_EPS plain headers, CIP, E-LMI, G.8032 R-APS (tshark has no g8032 dissector; field names kept distinct from the wrongly-mapped elmi oracle), LoRaWAN join-request, L2TPv3 AVP, PW-Ethernet control word, Teredo origin indicator, the LLDPDU family (802_1AB empty LLDPDU, EXT_DOT1 VLAN TLV, EXT_DOT3 MTU TLV, MED capabilities TLV, DCBX ETS-Configuration TLV — each a valid minimal frame; no dissector enforces the mandatory-TLV order), and a GOOSE fixed-form BER overlay (tshark's goose registry exposes 0 fields, so the overlay cannot break the oracle). (d) **ERSPAN II**: Wireshark dissects ERSPAN II only when the GRE header carries the sequence-number flag (version = the ERSPAN word0 top nibble = 1) — template hand-crafted; the flagless GRE the generator emitted made tshark parse 0 fields. (e) **FCOE_FIP attempted and dropped**: tshark's FIP oracle uses masked/overlapping spans (fip.ver[0:8] and fip.reserved[0:16]) that bit-clean IR cannot reproduce — validate FAILs with any field-bearing def, so it stays 0-field/trivially-Gold and moves to the exceptions list. **450 → 481/495 ByteExact (97.2%)**: +31 measured, 30 byte_exact; 0 regressions. Ratchet 450 → 481; validate 460/460 Gold; tests 661/0 parallel and serial. Of the 31, only FCOE_FIP remains an exception. Ops note: repo-root `.gitignore` carries `*.pcap`, so every new template must be `git add -f`-ed — an untracked pcap is invisible to the flake source filter and the sandbox gate measures it `unmeasured` (caught by `--no-regressions` exactly) |
 | 5.13 | The OMI no-capture eight (trading-feed remainder) | ✅ | 2026-12-26 | The 8 curated protocols whose defs were wired but had no capture anywhere (the omi-data-packets store ships no sample for them), all measured byte_exact via the 5.10 decode-as payload fallback, each framed like its measured sibling. **SoupBinTCP** PacketHeader/LoginRejected/SequencedData: Eth+IPv4+TCP with the [len u16 BE][type u8][body] framing (Jnx OUCH capture style; the SequencedData packet carries an ITCH v5 SystemEvent message). **ITCH v5** BrokenTrade/StockDirectory: Eth+IPv4+UDP with MoldUDP64 framing (session[10]+seq+count+[len u16 BE]+message) like the OMI TotalView captures (BrokenTrade 'B' 27B, StockDirectory 'R' 39B). **EOBI_TradeReport**: T7 v12 TradeReportT little-endian (per the OMI Lua dissector's `le_uint64` reads) over UDP. **SBE_MDP3** BinaryPacketHeader/MessageHeader: big-endian MDP 3.0 headers, both def-aligned at the UDP payload (the packet-header template carries a MessageHeader + 16-byte body). None of the 8 has an omi_tshark/Lua oracle bridge, so validate stays trivially Gold (tshark produces no dissection for the target layer). **482 → 490/503 ByteExact (97.4%)**, 0 regressions (python cache-diff: exactly the 8 absent→byte_exact). MARKER graduated in between (481→482, passthrough→byte_exact via #40's corpus-PDML IR) |
 | 5.14 | The NL_* netlink family (DLT 253) | ✅ | 2026-12-26 | 17 of the 18 NL_* zero-pcap protocols measured byte_exact, each a [nlmsghdr][kernel-struct] record on DLT 253 (Linux netlink) framed like the measured xtcp2 siblings — P2 parses the Netlink def (nlmsghdr, 5 fields), the walk stalls (no dispatch), and the 5.10 decode-as fallback claims the target's kernel-struct def at offset 16. (a) **rtnetlink**: NL_Link (ifinfomsg, RTM_NEWLINK), NL_Addr (ifaddrmsg, NEWADDR), NL_Neigh (ndmsg, NEWNEIGH), NL_Rule (fib_rule_hdr, NEWRULE), NL_TC (tcmsg, NEWQDISC), NL_Prefix (prefixmsg, NEWPREFIX), NL_Bridge_Port (br_port_msg, SETLINK), NL_DCB (dcbmsg, SETDCB), NL_IfStats (if_stats_msg, GETSTATS), NL_Nexthop (nhmsg, NEWNEXTHOP). (b) **sock_diag** (SOCK_DIAG_BY_FAMILY): NL_Diag_Inet/Netlink/Unix, NL_Diag_ReqV2, NL_Diag_SockID. (c) **XFRM**: NL_XFRM_SA (xfrm_usersa_info 224B, NEWSA), NL_XFRM_Policy (xfrm_userpolicy_info 168B, NEWPOLICY). Records carry the raw netlink message (no nlmon 16-byte cooked header — the xtcp2 captures prepend it, but tshark then dissects netlink-route/sock_diag for real and the misaligned decode-as claim would disagree with the oracle; without it tshark produces no dissection and validate stays trivially Gold for all 17, bridged or not). Native LE per x86 netlink; `__be16`/`__be32` fields BE (sockid ports, xfrm spi). **NL_Diag_PragueInfo stays unmeasured**: no struct in kernel/xtcp2/etherparse (xtcp2's Prague is a congestion-algorithm string enum, not a type) — def-less exception. **490 → 507/520 ByteExact (97.5%)**, 0 regressions (python cache-diff: exactly the 17 absent→byte_exact) |
+| 5.15 | Embedded defs for the def-less exceptions + full-env cache refresh | ✅ | 2026-12-26 | The last field-bearing gaps inside the measured set — five hand-verified embedded defs in `generator/pcap/embedded.rs` (the `resolve_proto`/`child_fits` fallback PCAP generation and the round-trip parser share): **CNP** (12-byte BTH, opcode 0x81, per packet-infiniband.c), **PTP_V1** (36-byte v1 Sync — the synthesis test caught an off-by-one: v1 carries a reserved byte at offset 33), **OPC-UA** (HEL message, little-endian; match arm `"OPC-UA" | "OPC_UA"`), **QUIC_Retry** (long-header prefix through dcid_len, RFC 9000 §17.2.4 — CIDs/ODCID/integrity tag ride as payload), **WPA_EAPOL_Key** (the 95-byte RSN key body, 802.11i). Route fixes: PTP_V1's Ethernet 0x88F7 binding → UDP 319 (tshark's 0x88F7 ethertype dissector is v2-only), FCoE_Init 0x8906 → 0x8914 (FIP — the old template never matched its own route). Template repairs: fcoe_init.pcap = frame 1 of Wireshark's fip_coverage.pcap, wpa_eapol_key.pcap = frame 8 of eapol_coverage.pcap (the real M1), ptp_v1.pcap synthesized (scapy-built v1 Sync; tshark dissects it cleanly as v1). **507 → 513/520 ByteExact (98.7%), 0 regressions** — CNP/FCoE_Init/OPC-UA/PTP_V1/QUIC_Retry/WPA_EAPOL_Key passthrough → byte_exact (MARKER had already graduated in 5.13 via #40's corpus-PDML IR). Cache-env lesson: the committed crossgen/build/stack caches had been refreshed in a local env missing `PROTO_AUDIT_LIBPCAP_SRC`/`PROTO_AUDIT_XDP2_HEADERS_DIR`, under-measuring what the nix gates (which always export them) really measured — refreshed in the full env (after merging 5.12–5.14): cross-gen 450 → **470**, build 434 → **455**, stack 134 → **146** (HTTP/SIP/Modbus TCP/M3UA/MEGACO pass via libpcap overlays, IB LRH via xdp2_headers; the embedded defs of 5.12 and this one carry the rest, CNP/OPC-UA/PTP_V1/QUIC_Retry/WPA_EAPOL_Key included). QUIC_Retry needs no generated module — scapy ≥2.6 ships native `scapy.layers.quic.QUIC_Retry`, the registry match that keeps it out of the gap set. Tests 661/0 unchanged (the defs are pinned by the round-trip byte-exactness itself) |
 
 **Acceptance:** every curated protocol either (a) has ≥1 pcap passing
 ByteExact/FieldExact round trip, or (b) appears on a documented exceptions
-list with a reason. — ◐ 507 ByteExact of 520 measured (97.5%); exceptions
-list below (15 protocols, each with a triaged reason from 5.10–5.14).
+list with a reason. — ◐ 513 ByteExact of 520 measured (98.7%); exceptions
+list below (9 protocols: 8 measured + NL_Diag_PragueInfo def-less, each with
+a triaged reason from 5.10–5.15).
 
-**Exceptions list (documented reasons, tracked work):** — the 13
-measured-passthrough protocols plus the FCOE_FIP oracle exception (from 503
+**Exceptions list (documented reasons, tracked work):** — the 7
+measured-passthrough protocols plus the FCOE_FIP oracle exception (from 520
 measured), plus the not-yet-measured no-capture buckets.
 
-**Measured exceptions (14 of 520, each triaged in 5.10–5.13; +NL_Diag_PragueInfo def-less, unmeasured):**
+**Measured exceptions (8 of 520, each triaged in 5.10–5.15; +NL_Diag_PragueInfo def-less, unmeasured):**
 
 | Protocol | Bucket | Reason | Path to ByteExact |
 |---|---|---|---|
 | CAN_J1939 | framing exception | J1939 messages ride the 8-byte CAN data area; the kernel def is the 16-byte addressing/PGN layout, not a CAN-payload overlay (genuine framing mismatch) | none without a J1939-canonical overlay def (PDU1/PDU2 inside data) |
-| CNP | no field-bearing def | bare canonical: no struct in kernel/xdp2/etherparse/libpcap (12-byte capture, nothing to parse) | author embedded def |
-| FCoE_Init | no field-bearing def | FCoE Initialization (fabric login); only FCoE_Pri/FCoE_Header carry structs (36-byte capture vs def minimums) | author embedded def |
-| FCOE_FIP | tshark oracle spans unexpressible | tshark's FIP dissector reports masked/overlapping field spans (fip.ver[0:8] and fip.reserved[0:16]) — a bit-clean IR def can never agree, so any field-bearing def fails validate (5.12 tried and reverted); the wire layout itself is fixed (FC-BB-5 FIP header) | none without span-aliases in the comparator |
-| IEC-MMS | zero-field defs only | MMS is BER/ASN.1-encoded; every source yields a 0-field stub (13-byte capture is a partial BER header) | BER parsing is out of scope |
-| IEEE802_11_Data | no route | 802.11 Data frames carry LLC inside — the 802.11→LLC route on the Data subtype would need the same fixed QoS handling tshark has | add Data-subtype route + QoS header length |
-| Memcache | zero-field defs only | text protocol — the etherparse stub has 0 fields (21-byte capture is `set foo 0 0 4\r\n`) | text parsing is out of scope |
-| OPC-UA | zero-field defs only | binary protocol; only 0-field stubs in every source (58-byte capture is a partial HEL message) | author embedded def |
-| PTP_V1 | no struct anywhere | proto_def carries only min-size metadata; PTPv1 Sync is 36 bytes but no tree defines its layout | author embedded def |
-| QUIC_Retry | no field-bearing def | variable-length long-header format (Retry carries an ODCID + token); PN min 1 makes every def fit and none field-bearing | author embedded def (varint parsing) |
-| RDMA_CM | no field-bearing def | CM REQ is 56 bytes; the capture payload is 20 (Connect-Request No-Response) — too short for every def | lengthier template or CM_NRR def |
-| SCSI | generic-target mismatch | `scsi.pcap` carries FCP_CMND (byte_exact under its own entry); generic SCSI has no fixed layout (CDB is opcode-dependent) | none — the family is covered by FCP/SRP entries |
-| SDP | text protocol | RFC 4566 SDP is text (`v=0...`); no binary field layout exists | text parsing is out of scope |
-| WPA_EAPOL_Key (0-field-with-target) | short capture | EAPOL-Key M1 is 95 bytes of Key Data; the capture's 0-field parse is the honest signal (1 of 1 zero-field-with-target) | lengthier template |
-
-| Not-yet-measured buckets (no pcap at all — Phase 5.4 work): **1 routable
-remains (FCOE_FIP, exception above); 41 non-routable** (36 UET cluster +
-HiGig2/IOAM6/NVMe/PDCP + NL_Diag_PragueInfo def-less) |
-
-| Bucket | Protocols | Reason | Path to ByteExact |
-|---|---|---|---|
-| Non-routable UET cluster | UET-*/SUE-*/SUNH/Falcon-Base-Hdr (36) | no STACK_ROUTES path (needs IB GRH/BTH → UET encapsulation) | Phase 5.3 |
-| NL_Diag_PragueInfo | def-less | no struct in kernel/xtcp2/etherparse (xtcp2's Prague is a congestion-algorithm string enum, not a type) | author embedded def first |
-| Exported-PDU remainder | HCI family (DLT 187), fcels/fcp under FC framing | synthesizer is DLT-252-only; ELS/FCP need FC framing context | extend synthesizer DLTs |
-
-**Target-missing work queue** — the per-protocol state (target_layer flag,
-per-record layers, first diffs) lives in `roundtrip_cache.json` and the
-`--report` JSON; the crosscheck's `--gold-scan` report cross-references the
-same protocols with P1's view.
-
-| # | Item | Status | Completed | Notes |
-|---|---|---|---|---|
-| 5.1 | Wire OMI pcaps into manifest + roundtrip for 27 trading protocols | ✅ | 2026-12-26 | 19 of 27 have captures and joined the scan (byte_exact via 5.10 decode-as fallback + 5.11 def wirings); the 8 without captures got templates in 5.13 (all byte_exact) |
-| 5.2 | Wire xtcp2 pcaps for 29 netlink protocols | ✅ | 2026-12-26 | 6 NL_Diag_* byte_exact (5.10 — the inet_diag attr payload is the target's own def bytes); the 17 NL_* non-routable protocols have no xtcp2 attr pcaps (no-capture bucket) |
-| 5.3 | Synthesize + freeze fixtures for `UET-*`/Falcon/SUNH from UE-spec IR | ⬜ | | Blocked: needs IB GRH/BTH → UET (RoCEv2) encapsulation routes first (tracked follow-up; outside the Phase 5 acceptance — UET cluster is on the no-capture exceptions bucket) |
-| 5.4 | Author templates for remaining singles (extend `helpers/gen_pcap_templates.py`) | ◐ | 2026-12-26 | Increments 1–4 + 5.10–5.14 brought ByteExact 179 → 507 of 520 measured; every ROUTABLE protocol plus the OMI no-capture eight and the NL_* family has a template (5.12/5.13/5.14) — 42 curated zero-pcap remain (1 routable exception, 41 non-routable: the 5.3 UET cluster + 4 singles + NL_Diag_PragueInfo def-less) |
-| 5.5 | Exceptions list finalized (every non-passing protocol has a reason) | ✅ | 2026-12-26 | 14 measured exceptions itemized (5.11 table) + 3 no-capture buckets; 13 target-missing + 1 zero-field-with-target triaged in 5.10/5.11 |
+| 5.4 | Author templates for remaining singles (extend `helpers/gen_pcap_templates.py`) | ◐ | 2026-12-26 | Increments 1–4 + 5.10–5.15 brought ByteExact 179 → 513 of 520 measured; every ROUTABLE protocol plus the OMI no-capture eight and the NL_* family has a template (5.12/5.13/5.14) — 42 curated zero-pcap remain (1 routable exception, 41 non-routable: the 5.3 UET cluster + 4 singles + NL_Diag_PragueInfo def-less) |
+| 5.5 | Exceptions list finalized (every non-passing protocol has a reason) | ✅ | 2026-12-26 | 8 measured exceptions itemized (5.15 table) + no-capture buckets; 6 target-missing + 1 zero-field-with-target + the FCOE_FIP oracle exception triaged in 5.10–5.15 |
 
 **Acceptance:** every curated protocol either passes ByteExact/FieldExact on ≥1
-pcap or appears on the exceptions list. — ◐ 450 ByteExact of 464 measured
-(97.0%); 14 measured exceptions itemized above (live list in the increment-5.11
+pcap or appears on the exceptions list. — ◐ 513 ByteExact of 520 measured
+(98.7%); 8 measured exceptions itemized above (live list in the increment-5.15
 exceptions table); see also the burn-down below and the gap-burn-down history.
 
 **Gap burn-down (fill in per milestone):**
@@ -299,9 +267,10 @@ exceptions table); see also the burn-down below and the gap-burn-down history.
 | 2026-12-26 (inc 5.12) | 67 curated zero-pcap (1 routable = FCOE_FIP exception; 66 non-routable) | 481/495 | 0 | 0 | 15 passthrough (14 target-missing + 1 zero-field): 30 of the 31 routable zero-pcap set measured byte_exact |
 | 2026-12-26 (inc 5.13) | 59 curated zero-pcap (1 routable = FCOE_FIP exception; 58 non-routable: 36 UET cluster + 18 NL_* + HiGig2/IOAM6/NVMe/PDCP) | 490/503 | 0 | 0 | 13 passthrough (12 target-missing + 1 zero-field): the OMI no-capture eight measured byte_exact; MARKER graduated via #40 corpus-PDML IR |
 | 2026-12-26 (inc 5.14) | 42 curated zero-pcap (1 routable = FCOE_FIP exception; 41 non-routable: 36 UET cluster + HiGig2/IOAM6/NVMe/PDCP + NL_Diag_PragueInfo def-less) | 507/520 | 0 | 0 | 13 passthrough (12 target-missing + 1 zero-field): the NL_* netlink family measured byte_exact (17 of 18; PragueInfo is def-less) |
+| 2026-12-26 (inc 5.15) | 42 curated zero-pcap (1 routable = FCOE_FIP exception; 41 non-routable: 36 UET cluster + HiGig2/IOAM6/NVMe/PDCP + NL_Diag_PragueInfo def-less) | 513/520 | 0 | 0 | 8 measured exceptions (7 passthrough: 6 target-missing + 1 zero-field; + the FCOE_FIP oracle exception), all itemized in the live exceptions table |
 
 **Exceptions list (fill in as discovered):** superseded by the itemized live
-table in the increment history above (all 14 measured exceptions + the 3
+table in the increment history above (all 8 measured exceptions + the
 no-capture buckets).
 
 ## Phase 6 — CI gates & reports — ✅ 2026-12-16

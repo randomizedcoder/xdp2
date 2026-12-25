@@ -39,4 +39,4 @@ class FCoE_Init(Packet):
 
 
 from scapy.layers.l2 import Ether
-bind_layers(Ether, FCoE_Init, type=35078)
+bind_layers(Ether, FCoE_Init, type=35092)
