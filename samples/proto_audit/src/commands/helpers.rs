@@ -475,7 +475,18 @@ pub(crate) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::Prot
     // uses (see resolve_proto), so the IR should agree with them: prefer the
     // embedded def whenever it is at least as detailed as anything the
     // extractors produced (this also covers the case where no extractor
-    // produced any fields).
+    // produced any fields). The libpcap overlay is a last resort only —
+    // PDML-derived defs must not displace primary layouts (see
+    // build_rich_ir_candidates for the iSCSI case).
+    if let Some(ldef) = try_extract("libpcap", proto, paths) {
+        if !ldef.fields.is_empty()
+            && best.as_ref().map_or(true, |b| ldef.fields.len() > b.fields.len())
+        {
+            let mut ldef = ldef;
+            ldef.generation_source = Some("libpcap".to_string());
+            best = Some(ldef);
+        }
+    }
     if let Some(edef) = crate::generator::pcap::embedded_proto(proto) {
         if !edef.fields.is_empty()
             && best
@@ -543,6 +554,23 @@ pub(crate) fn build_rich_ir_candidates(proto: &str, paths: &SourcePaths) -> Vec<
     for (i, source) in source_priority.iter().enumerate() {
         if let Some(def) = try_extract(source, proto, paths) {
             cands.push((i, def));
+        }
+    }
+    // Last-resort sources only when no primary source produced
+    // fields — the libpcap overlays (PDML-derived) can carry MORE
+    // fields than the primary defs (iSCSI: 40+ PDML names) and would
+    // displace them in the most-fields-first ranking, breaking the
+    // opcode-overlay match (the overlay def must restate the parent's
+    // dispatch field at the same offset, which the PDML layout does
+    // not). As a last resort they are exactly right: Modbus TCP's only
+    // field-bearing def is its 7-byte MBAP libpcap overlay.
+    if !cands.iter().any(|(_, d)| !d.fields.is_empty()) {
+        if let Some(ldef) = try_extract("libpcap", proto, paths) {
+            if !ldef.fields.is_empty() {
+                let mut ldef = ldef;
+                ldef.generation_source = Some("libpcap".to_string());
+                cands.push((source_priority.len(), ldef));
+            }
         }
     }
     // Embedded defs only when no source produced fields (same rule as

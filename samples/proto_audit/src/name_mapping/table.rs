@@ -353,12 +353,14 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .libpcap("l2cap_header", "pcap/proto_audit/l2cap.h"),
         // ── InfiniBand ──
         PN::new("IB LRH", 8)
+            .xdp2_hdr("ib_lrh", "xdp2/proto_defs/infiniband/proto_ib_lrh.h")
             .xdp2("xdp2_parse_ib_lrh")
             .scapy("IB_LRH")
             .tshark("infiniband.lrh")
             .etherparse("IB_LRHHeader", "src/proto_audit/ib_lrh.rs")
             .libpcap("ib_lrh_header", "pcap/proto_audit/ib_lrh.h"),
         PN::new("IB GRH", 40)
+            .xdp2_hdr("ib_grh", "xdp2/proto_defs/infiniband/proto_ib_grh.h")
             .xdp2("xdp2_parse_ib_grh")
             .scapy("IB_GRH")
             .tshark("infiniband.grh")
@@ -367,6 +369,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .kernel("ib_grh", "rdma/ib_verbs.h")
             .rdma("ibv_grh", "infiniband/verbs.h"),
         PN::new("IB BTH", 12)
+            .xdp2_hdr("ib_bth", "xdp2/proto_defs/infiniband/proto_ib_bth.h")
             .xdp2("xdp2_parse_ib_bth")
             .kernel("rxe_bth", "drivers/infiniband/sw/rxe/rxe_hdr.h")
             .scapy("IB_BTH")
@@ -805,42 +808,49 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .libpcap("bt_avdtp_header", "pcap/proto_audit/bt_avdtp.h"),
         // ── InfiniBand (extended transport headers) ──
         PN::new("IB DETH", 8)
+            .xdp2_hdr("ib_deth", "xdp2/proto_defs/infiniband/proto_ib_deth.h")
             .xdp2("xdp2_parse_ib_deth")
             .kernel("rxe_deth", "drivers/infiniband/sw/rxe/rxe_hdr.h")
             .scapy("IB_DETH").tshark("infiniband.deth")
             .etherparse("IB_DETHHeader", "src/proto_audit/ib_deth.rs")
             .libpcap("ib_deth_header", "pcap/proto_audit/ib_deth.h"),
         PN::new("IB RETH", 16)
+            .xdp2_hdr("ib_reth", "xdp2/proto_defs/infiniband/proto_ib_reth.h")
             .xdp2("xdp2_parse_ib_reth")
             .kernel("ib_reth", "rdma/ib_hdrs.h")
             .scapy("IB_RETH").tshark("infiniband.reth")
             .etherparse("IB_RETHHeader", "src/proto_audit/ib_reth.rs")
             .libpcap("ib_reth_header", "pcap/proto_audit/ib_reth.h"),
         PN::new("IB AETH", 4)
+            .xdp2_hdr("ib_aeth", "xdp2/proto_defs/infiniband/proto_ib_aeth.h")
             .xdp2("xdp2_parse_ib_aeth")
             .kernel("rxe_aeth", "drivers/infiniband/sw/rxe/rxe_hdr.h")
             .scapy("IB_AETH").tshark("infiniband.aeth")
             .etherparse("IB_AETHHeader", "src/proto_audit/ib_aeth.rs")
             .libpcap("ib_aeth_header", "pcap/proto_audit/ib_aeth.h"),
         PN::new("IB RDETH", 4)
+            .xdp2_hdr("ib_rdeth", "xdp2/proto_defs/infiniband/proto_ib_rdeth.h")
             .xdp2("xdp2_parse_ib_rdeth")
             .kernel("rxe_rdeth", "drivers/infiniband/sw/rxe/rxe_hdr.h")
             .scapy("IB_RDETH").tshark("infiniband.rdeth")
             .etherparse("IB_RDETHHeader", "src/proto_audit/ib_rdeth.rs")
             .libpcap("ib_rdeth_header", "pcap/proto_audit/ib_rdeth.h"),
         PN::new("IB AtomicETH", 28)
+            .xdp2_hdr("ib_atomiceth", "xdp2/proto_defs/infiniband/proto_ib_atomiceth.h")
             .xdp2("xdp2_parse_ib_atomiceth")
             .kernel("ib_atomic_eth", "rdma/ib_hdrs.h")
             .scapy("IB_AtomicETH").tshark("infiniband.atomiceth")
             .etherparse("IB_AtomicETHHeader", "src/proto_audit/ib_atomiceth.rs")
             .libpcap("ib_atomiceth_header", "pcap/proto_audit/ib_atomiceth.h"),
         PN::new("IB ImmDt", 4)
+            .xdp2_hdr("ib_immdt", "xdp2/proto_defs/infiniband/proto_ib_immdt.h")
             .xdp2("xdp2_parse_ib_immdt")
             .kernel("rxe_immdt", "drivers/infiniband/sw/rxe/rxe_hdr.h")
             .scapy("IB_ImmDt").tshark("infiniband.immdt")
             .etherparse("IB_ImmDtHeader", "src/proto_audit/ib_immdt.rs")
             .libpcap("ib_immdt_header", "pcap/proto_audit/ib_immdt.h"),
         PN::new("IB MAD", 24)
+            .xdp2_hdr("ib_mad", "xdp2/proto_defs/infiniband/proto_ib_mad.h")
             .xdp2("xdp2_parse_ib_mad")
             .kernel("ib_mad_hdr", "rdma/ib_mad.h")
             .scapy("IB_MAD").tshark("infiniband.mad").variable()
@@ -1061,6 +1071,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .libpcap("qinq_header", "pcap/proto_audit/qinq.h"),
         PN::new("WoL", 102)
             .xdp2("xdp2_parse_wol").tshark("wol")
+            .xdp2_hdr("wol_hdr", "xdp2/proto_defs/management/proto_wol.h")
             .etherparse("WOLHeader", "src/proto_audit/wol.rs")
             .libpcap("wol_header", "pcap/proto_audit/wol.h"),
         PN::new("HomePlug-AV", 4)

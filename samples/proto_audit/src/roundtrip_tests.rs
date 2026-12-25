@@ -1867,9 +1867,15 @@ fn decode_as_payload_fallback_claims_carrier_payload() {
         return;
     };
     let ctx = crate::packet_parser::P2Context::new(&paths);
-    // ITCH AddOrder rides UDP on an arbitrary OMI capture port.
-    let data = std::fs::read("pcap_templates/AddOrderNoMpidAttributionMessage.pcap")
-        .unwrap();
+    // ITCH AddOrder rides UDP on an arbitrary OMI capture port (the OMI
+    // pcaps dir is optional — skip when the external source is absent).
+    let Some(omi) = paths.omi_pcaps_dir.as_ref() else {
+        eprintln!("skip: no PROTO_AUDIT_OMI_PCAPS_DIR");
+        return;
+    };
+    let file = omi
+        .join("Nasdaq/Bx.Equities.TotalView.Itch.v5.0/AddOrderNoMpidAttributionMessage.pcap");
+    let data = std::fs::read(&file).unwrap();
     let f = crate::pcapfile::read_pcap(&data).unwrap();
     let generic = crate::packet_parser::parse_packet(
         &f.packets[0].data,
