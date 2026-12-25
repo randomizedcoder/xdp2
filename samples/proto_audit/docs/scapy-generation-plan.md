@@ -408,9 +408,56 @@ env (the committed ones predated the local `PROTO_AUDIT_LIBPCAP_SRC`/
 measured all along). Together with the round-trip plan's embedded-def
 increments (5.12's fixed-form defs) this lands: package 253 → **264 of
 339** (no-IR 86 → **75**), build 434 → **455** byte-exact, stack 134
-→ **146** chained, cross-gen 450 → **470**. `gen-scapy-pkg` now
+→ **146** chained, cross-gen 450 → **470**. A final corpus sweep of the
+remaining 75 (every tshark slot cross-checked against the corpus layer
+names — the systematic pass, not the manual one) claims four more —
+gPTP → ptp (802.1AS is a PTPv2 profile: the 34-byte v2 common header
+IS the gPTP header), IEEE802_11_Beacon → wlan.mgt (the beacon fixed
+body; the IEEE802_11_Data → wlan pattern), LLDP_CDP → cdp (direct
+slot), SFLOW_V5 → sflow (capture verified version=5; the module stays
+the hand-written kit, the claim lands IR for cross-gen/build) — and
+fixes an embedded-key bug: #41's LLDP-MED def was keyed "LLDP_MED"
+while build_rich_ir passes the raw canonical "LLDP-MED" (the round-trip
+side normalized, so it measured fine; the IR side never fired). That
+lands package 264 → **268 of 339** (no-IR 75 → **71**), build 455 →
+**460** byte-exact, stack 146 → **148** chained, cross-gen 470 →
+**475**.
+
+**Status (template-IR claims):** the third leg — the templates the
+round-trip plan built are themselves captures: tshark dissects each
+protocol's own `pcap_templates/*.pcap` under its curated layer, and
+that dissection is exactly the `--pcap` harvest, now automatic
+(`TEMPLATE_IR_CLAIMS` in `commands/helpers.rs`, tried between the
+`--pcap` path and the corpus fallback). The systematic pass (every
+no-IR protocol's template dissected, layer + version + content
+verified) claims 44: GTP_U_V1 (version 1) and GTPv2-C (version 2),
+RTCP_RR (PT 201) / RTCP_SR (PT 200), VRRP_IPv6 (version 3), SNMPv3
+(msgVersion 3), DoH (a DNS body over HTTP — what its `dns` slot names),
+the SCTP/SS7 set (BSSGP, S1AP's SUA cousin, Diameter_S6a, SUA), the
+app-protocol set (Babel, AMT, AYIYA, BMP, CFLOW, CMP, COPS, Cassandra,
+Collectd, Elasticsearch-cousins, EtherNet_IP, Kafka, Matter, Memcache,
+MongoDB, Redis, XMPP, ZeroMQ, Zigbee ZCL/ZDP), the IEC 61850/CYM
+family (IEC-MMS, IEC-SV, R_GOOSE, OAM_LBM, OAM_LTM, RPKI_RTR, PCEP,
+T38, TIME, FINGER, WHOIS, NNTP-cousins), gNMI/gNOI/gRPC (the `grpc`
+slot — the shared HTTP/2 framing). Rejected with cause: TZSP_V2
+(template is version 1), NTS (plain NTP v4), RDMA_CM (the template is
+the iWARP MPA handshake, not a CM message), DTLS_13/Thread/XCP (no
+layer under stock dissection), GTP_Prime/MPLS-OAM (layer, zero named
+fields), DoT (body stays encrypted), EAP_AKA/EAP_SIM (empty body —
+the def would be the generic EAP header), SixInFour/SixToFour (the
+slot never appears as a proto element), H323 (only Q.931), RTMP
+(rtmpt), EtherType_TSN (rtag), RTP_H264/H265/MPEG (`rtp.pt` decode-as
++ codec payloads — the template-repair follow-up), and the ASN.1-nested
+six (S1AP/NGAP/H245/T38/NNTP/Elasticsearch dissect fine but
+`flatten_fields` keeps only the direct field level, all size-0
+metadata for them — extraction hardening, not a claim problem). This
+lands package 268 → **312 of 339** (no-IR 71 → **27**), build 460 →
+**489** byte-exact, stack 148 → **186** chained, cross-gen 475 →
+**516**, and the round-trip gains two byte-exact targets (IEC-MMS and
+Memcache parse for real now — passthrough → byte_exact, 513 → **515**).
+`gen-scapy-pkg` now
 prints the remaining no-IR list (the Phase 5 worklist). The remaining
-75 are slot-less in every source the repo owns — they exist only as
+27 are slot-less in every source the repo owns — they exist only as
 Wireshark C dissectors, so their paths are the Lua/ASN.1 extractors or
 hand-written layers.
 
@@ -421,9 +468,9 @@ hand-written layers.
 | M1 (Phase 0) | ✅ Bucket table for all 390 failures; ratchet gate in CI (`proto-audit-scapy-crossgen`) |
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
 | M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) — 114 after the OCSP route correction (Phase 5: OCSP rides HTTP, not TCP:80) |
-| M4 (Phase 3) | ✅ Byte-exact build ratchet (`proto-audit-scapy-build` gate) — 410 → **455** with the Phase 5 corpus-IR claims + embedded defs; 0 first-diff |
-| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (258 modules: 253 generated + 5 hand-written; drift + smoke gate); kits verified — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) (submitted; the in-repo home is the package) |
-| M6 (Phase 5) | ⏳ Under way: hand-written layers absorbed (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; corpus-PDML IR claims + embedded defs land the no-IR drop (121 → 86 → **75**); stack 114 → **146**, cross-gen 418 → **470** |
+| M4 (Phase 3) | ✅ Byte-exact build ratchet (`proto-audit-scapy-build` gate) — 410 → **489** with the Phase 5 corpus-IR + template-IR claims; 0 first-diff |
+| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (306 modules: 301 generated + 5 hand-written; drift + smoke gate); kits verified — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) (submitted; the in-repo home is the package) |
+| M6 (Phase 5) | ⏳ Under way: hand-written layers absorbed (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; corpus-PDML IR claims + template-IR claims + embedded defs land the no-IR drop (121 → 86 → 71 → **27**); stack 114 → **186**, cross-gen 418 → **516** |
 
 ## 6. Non-goals
 

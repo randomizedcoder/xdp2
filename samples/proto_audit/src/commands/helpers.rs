@@ -77,6 +77,95 @@ const CORPUS_IR_CLAIMS: &[(&str, &str)] = &[
     ("RADIUS_COA", "radius"),
 ];
 
+/// Phase 5 template-IR claims: curated protocols whose every extractor
+/// comes up empty get IR from tshark's dissection of their own
+/// `pcap_templates/` capture — the templates were built for the
+/// round-trip plan and dissect under the protocol's curated tshark layer
+/// (each claim verified: the right layer appears, and the version/content
+/// matches the canonical — GTP_U_V1 is version 1, GTPv2-C is version 2,
+/// RTCP_RR is PT 201 / RTCP_SR is PT 200, VRRP_IPv6 is version 3,
+/// SNMPv3 is msgVersion 3, the DoH template carries a DNS body over
+/// HTTP, which is what its `dns` slot names).
+/// Allowlisted because a wrong template is worse than none — rejected
+/// with cause: TZSP_V2 (template is version 1), NTS (plain NTP v4, no
+/// RFC 8915 extension fields), RDMA_CM (the template is the iWARP MPA
+/// handshake, not a Connection Manager message), DTLS_13/Thread/XCP
+/// (no layer under stock dissection), GTP_Prime/MPLS-OAM (layer but no
+/// named fields), DoT (the DNS body stays encrypted under TLS),
+/// EAP_AKA/EAP_SIM (the EAP body is empty — the def would be the generic
+/// EAP header), SixInFour/SixToFour (tshark shows the inner ipv6 layer;
+/// the slot never appears as a proto element), H323 (template dissects
+/// only Q.931), RTMP (template dissects as rtmpt — the HTTP-tunnel
+/// variant), EtherType_TSN (dissected as rtag, not ieee8021cb),
+/// RTP_H264/H265/MPEG (need `rtp.pt` decode-as + valid codec payloads —
+/// the template-repair follow-up), HiGig2/PDCP (no template yet).
+/// Also unclaimed — the dissectors nest their real fields under named
+/// ASN.1 wrappers (S1AP/NGAP/H245/T38/NNTP/Elasticsearch dissect fine,
+/// but `flatten_fields` keeps only the direct field level, and their
+/// direct fields are all size-0 metadata, so the extraction yields
+/// nothing): extraction hardening, not a claim problem.
+const TEMPLATE_IR_CLAIMS: &[&str] = &[
+    "AMT", "ASTERIX", "AYIYA", "BMP", "BSSGP", "Babel", "CFLOW", "CMP",
+    "COPS", "Cassandra", "Collectd", "Diameter_S6a", "DoH",
+    "EtherNet_IP", "FINGER", "GTP_U_V1", "GTPv2-C", "IEC-MMS",
+    "IEC-SV", "Kafka", "Matter", "Memcache", "MongoDB",
+    "OAM_LBM", "OAM_LTM", "PCEP", "RPKI_RTR", "RTCP_RR", "RTCP_SR",
+    "R_GOOSE", "Redis", "SNMPv3", "SUA", "TIME",
+    "TP-Link-SmartHome", "VRRP_IPv6", "WHOIS", "XMPP", "ZeroMQ",
+    "Zigbee_ZCL", "Zigbee_ZDP", "gNMI", "gNOI", "gRPC",
+];
+
+/// Find the protocol's own template capture — the round-trip plan's
+/// `load_pcap_template` directory resolution minus the parse (tshark
+/// reads the file itself).
+fn template_pcap_path(proto: &str) -> Option<std::path::PathBuf> {
+    let filenames: Vec<String> =
+        crate::generator::template_filename_candidates(proto)
+            .into_iter()
+            .map(|base| format!("{}.pcap", base))
+            .collect();
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(d) = std::env::var("PROTO_AUDIT_PCAP_TEMPLATES") {
+        dirs.push(std::path::PathBuf::from(d));
+    } else {
+        dirs.push(std::path::PathBuf::from("pcap_templates"));
+        dirs.push(std::path::PathBuf::from(
+            "samples/proto_audit/pcap_templates",
+        ));
+        if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
+            dirs.push(std::path::PathBuf::from(&manifest).join("pcap_templates"));
+        }
+    }
+    for dir in &dirs {
+        for fname in &filenames {
+            let p = dir.join(fname);
+            if p.exists() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Dissect the protocol's own template capture with tshark and harvest
+/// its layout — the same extraction the `audit --pcap` path performs.
+fn try_template_ir(
+    proto: &str,
+    slot: &str,
+    paths: &SourcePaths,
+) -> Option<ir::ProtocolDef> {
+    let path = template_pcap_path(proto)?;
+    let hints = extractors::tshark::decode_as_hints(proto);
+    let xml =
+        extractors::tshark::run_tshark_with_hints(&path, &paths.tshark_bin, 10, &hints)
+            .ok()?;
+    let packets = extractors::tshark::parse_pdml(&xml).ok()?;
+    let pdml = extractors::tshark::extract_protocol_from_pdml(&packets, slot)?;
+    let mut def = extractors::tshark::to_protocol_def(&pdml);
+    def.name = proto.to_string();
+    Some(def)
+}
+
 /// The corpus PDML store parsed once per process: dissector name →
 /// ProtocolDef (first dissected occurrence, same rule as
 /// extract_all_protocols_from_pdml). Empty when the env var is unset
@@ -260,6 +349,16 @@ pub(crate) fn try_extract(
                 Some(def)
             }) {
                 return Some(def);
+            }
+            // Phase 5 template path: dissect the protocol's own
+            // round-trip template capture (allowlisted —
+            // TEMPLATE_IR_CLAIMS; each claim's dissection was reviewed).
+            if TEMPLATE_IR_CLAIMS.contains(&proto) {
+                if let Some(slot) = names.as_ref().and_then(|n| n.tshark) {
+                    if let Some(def) = try_template_ir(proto, slot, paths) {
+                        return Some(def);
+                    }
+                }
             }
             // Phase 5 corpus fallback (scapy-generation-plan.md §4): curated
             // protocols whose extractors all came up empty adopt the layout
