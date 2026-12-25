@@ -724,6 +724,20 @@ pub(crate) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::Prot
         }
     }
 
+    // The DPDK net-header struct fills the same last-resort role when
+    // nothing else produced fields (HiGig2/PDCP — see
+    // build_rich_ir_candidates) and outranks the PDML overlay: it is a
+    // genuine struct source, not a dissection snapshot. Guarded the same
+    // conservative way so DTLS/TLS/eCPRI keep their primary defs.
+    if best.as_ref().map_or(true, |b| b.fields.is_empty()) {
+        if let Some(ddef) = try_extract("dpdk", proto, paths) {
+            if !ddef.fields.is_empty() {
+                let mut ddef = ddef;
+                ddef.generation_source = Some("dpdk".to_string());
+                best = Some(ddef);
+            }
+        }
+    }
     // Consider the curated embedded definition as a candidate. Embedded defs
     // are hand-written to be PCAP/tshark-correct and are what PCAP generation
     // uses (see resolve_proto), so the IR should agree with them: prefer the
@@ -811,6 +825,21 @@ pub(crate) fn build_rich_ir_candidates(proto: &str, paths: &SourcePaths) -> Vec<
             cands.push((i, def));
         }
     }
+    // DPDK net-header structs join the last-resort tier (a genuine struct
+    // source, checked before the PDML overlays): the walk's def choice
+    // must not shift for dpdk-mapped protocols whose primaries already
+    // serve them (DTLS/TLS/eCPRI via etherparse/scapy) — HiGig2 and PDCP
+    // have no primary def anywhere, their DPDK struct is the only
+    // field-bearing one.
+    if !cands.iter().any(|(_, d)| !d.fields.is_empty()) {
+        if let Some(ddef) = try_extract("dpdk", proto, paths) {
+            if !ddef.fields.is_empty() {
+                let mut ddef = ddef;
+                ddef.generation_source = Some("dpdk".to_string());
+                cands.push((source_priority.len(), ddef));
+            }
+        }
+    }
     // Last-resort sources only when no primary source produced
     // fields — the libpcap overlays (PDML-derived) can carry MORE
     // fields than the primary defs (iSCSI: 40+ PDML names) and would
@@ -845,7 +874,7 @@ pub(crate) fn build_rich_ir_candidates(proto: &str, paths: &SourcePaths) -> Vec<
         if names.variable_length {
             def = def.with_variable_length();
         }
-        cands.push((source_priority.len() + 1, def));
+        cands.push((source_priority.len() + 2, def));
     }
     cands.sort_by(|a, b| {
         // Demote foreign-tree hybrids below own-named defs (the predicate is

@@ -2529,6 +2529,32 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 .with_default_value("0"),
         ])),
         // ── E-LMI (MEF 16): version + message type + first IE header ──
+        // ── RDMA_CM (iWARP MPA Request frame, RFC 5044) ──
+        // Matches tshark's iwarp_mpa oracle field-for-field: the 16-byte
+        // key-request identifier, the flags nibble (marker/crc/reject/
+        // enhanced + reserved), revision, and the private-data length.
+        "RDMA_CM" => Some(
+            ProtocolDef::new("RDMA_CM", 160) // 20-byte MPA request frame
+                .with_fields(vec![
+                    FieldDef::new("key_req_hi", 0, 64, FieldType::Uint)
+                        .with_endian(Endian::Big)
+                        .with_default_value("5583238258176794450"), // "MPA ID Re"
+                    FieldDef::new("key_req_lo", 64, 64, FieldType::Uint)
+                        .with_endian(Endian::Big)
+                        .with_default_value("5943164370211103021"), // "q Frame"
+                    FieldDef::new("marker_flag", 128, 1, FieldType::Uint)
+                        .with_default_value("0"),
+                    FieldDef::new("crc_flag", 129, 1, FieldType::Uint).with_default_value("0"),
+                    FieldDef::new("rej_flag", 130, 1, FieldType::Uint).with_default_value("0"),
+                    FieldDef::new("enhanced_flag", 131, 1, FieldType::Uint)
+                        .with_default_value("0"),
+                    FieldDef::new("res", 132, 4, FieldType::Uint).with_default_value("0"),
+                    FieldDef::new("rev", 136, 8, FieldType::Uint).with_default_value("1"),
+                    FieldDef::new("pdlength", 144, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
+                        .with_default_value("0"),
+                ]),
+        ),
         "ELMI" => Some(ProtocolDef::new("ELMI", 32).with_fields(vec![
             FieldDef::new("version", 0, 8, FieldType::Enum)
                 .with_endian(Endian::Big)
