@@ -200,6 +200,7 @@ pub fn parse_packet_as(
                 first_fit = Some((cand.clone(), parsed.clone()));
             }
             let avail_after = data.len().saturating_sub(offset + parsed.header_len);
+            let avail = data.len().saturating_sub(offset);
             let dbg = std::env::var("P2_DEBUG").is_ok();
             if dbg {
                 eprintln!(
@@ -241,6 +242,34 @@ pub fn parse_packet_as(
                     break;
                 }
                 None => {
+                    // Decode-as room: a LEAF candidate that consumes the
+                    // whole record starves a decode-as target whose defs
+                    // fit only part of it (CAN's 16-byte kernel frame def
+                    // vs the 9-byte etherparse one — UDS/ISO-TP/OBD2 ride
+                    // the frame payload). A dispatching parent is exempt:
+                    // its child may arrive as an opcode overlay that
+                    // re-describes the parent's own bytes (the iSCSI BHS
+                    // *is* the opcode PDU), so "no room" would skip a
+                    // correct def. Yield to a shorter def that leaves the
+                    // target room; the greedy one remains the fallback
+                    // when nothing shorter fits.
+                    if let Some(t) = target {
+                        if t != proto
+                            && offset + parsed.header_len == data.len()
+                            && ctx
+                                .def_candidates(t)
+                                .iter()
+                                .any(|c| (c.min_header_bits as usize + 7) / 8 < avail)
+                        {
+                            if dbg {
+                                eprintln!(
+                                    "[p2]   retry: {} consumes the record; decode-as target {} needs room",
+                                    cand.name, t
+                                );
+                            }
+                            continue;
+                        }
+                    }
                     def = Some((cand, parsed)); // leaf: no child to starve
                     break;
                 }
@@ -258,6 +287,14 @@ pub fn parse_packet_as(
                     data.len().saturating_sub(offset)
                 );
             }
+            // Decode-as payload fallback: the walk stalled on a layer
+            // with no def of its own. When an explicit target names a
+            // protocol whose def fits the remaining bytes, dissect them
+            // as the target (Wireshark's "Decode As" — e.g. a stock
+            // DLT's root protocol has no IR def, but the scan's target
+            // does). Never fires without a target, so untargeted parses
+            // keep the bytes verbatim.
+            decode_as_fallback(ctx, target, &proto, data, offset, &mut layers);
             break;
         };
         // Resolve the next layer before fixing this layer's display length:
@@ -329,11 +366,66 @@ pub fn parse_packet_as(
             }
             None => {
                 layers.push(parsed.layer);
+                // Decode-as payload fallback: the carrier parsed but
+                // routes nowhere (market data on arbitrary per-capture
+                // ports — ITCH/EOBI/PITCH over UDP/TCP — payload
+                // protocols with no static route: Modbus, SDP, SCSI,
+                // ISUP…). With an explicit target whose def fits the
+                // remaining payload bytes, dissect them as the target
+                // — Wireshark's "Decode As" semantics. Untargeted
+                // parses keep payloads verbatim (no phantom layers:
+                // netlink-attr captures stay the Netlink layer).
+                decode_as_fallback(
+                    ctx,
+                    target,
+                    &def.name,
+                    data,
+                    offset + parsed.header_len,
+                    &mut layers,
+                );
                 break;
             }
         }
     }
     layers
+}
+
+/// Decode-as payload fallback, shared by the two stall points of
+/// [`parse_packet_as`] (no def for the current layer; carrier with no
+/// route to a child): try the TARGET's def candidates on the
+/// remaining bytes and push the first one that fits with ≥1 field.
+/// Only ever called with an explicit target hint.
+fn decode_as_fallback(
+    ctx: &P2Context,
+    target: Option<&str>,
+    current: &str,
+    data: &[u8],
+    offset: usize,
+    layers: &mut Vec<LayerInstance>,
+) {
+    let Some(target) = target else { return };
+    if target == current || offset >= data.len() {
+        return;
+    }
+    for cand in ctx.def_candidates(target) {
+        if cand.name == current {
+            continue;
+        }
+        if let Some(parsed) = parse_layer(data, offset, &cand) {
+            if !parsed.layer.fields.is_empty() {
+                if std::env::var("P2_DEBUG").is_ok() {
+                    eprintln!(
+                        "[p2] decode-as fallback: {} at offset {} ({} fields)",
+                        target,
+                        offset,
+                        parsed.layer.fields.len()
+                    );
+                }
+                layers.push(parsed.layer);
+                return;
+            }
+        }
+    }
 }
 
 /// One parsed layer plus the header length used for chaining.
