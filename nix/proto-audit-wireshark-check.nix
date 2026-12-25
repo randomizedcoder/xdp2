@@ -7,6 +7,11 @@
 # the §3 gates use (dev headers + glib), with -fsyntax-only. A scaffold
 # that does not compile is a generator bug — the check fails the build.
 #
+# Also generates + compile-tests the opcode-dispatch FAMILY scaffold
+# (`--family scsi.srp`: one merged packet-srp.c for the 10 SRP message
+# types, switch + value_string from the curated spec opcode table) —
+# the SRP-shape generator follow-up to the Phase-3 A/B.
+#
 # Inputs:
 #   protoAuditSources  the flake's pinned source set (tshark = the
 #                      wireshark-cli, kernelSrc, scapyPython, …)
@@ -14,6 +19,7 @@
 #
 # Output:
 #   $out/scaffolds/packet-<name>.c   the generated scaffolds
+#                                    (+ packet-srp-family.c)
 #   $out/logs/summary.txt            pass/fail counts
 
 { pkgs, protoAuditSources, proto-audit-bin
@@ -39,7 +45,7 @@ let
     # no reason to fail on them, and their Lua stays the reference
     "RMON" "ACME" "EST" "AIS" "OPC_DA" "HTTP3"
   ];
-  packCount = toString (builtins.length packProtos);
+  packCount = toString ((builtins.length packProtos) + 1);
 in
 pkgs.runCommand "proto-audit-wireshark-check" {
   nativeBuildInputs = [
@@ -85,6 +91,29 @@ pkgs.runCommand "proto-audit-wireshark-check" {
       echo "COMPILE-FAIL: $p" >>$out/logs/failures.txt
     fi
   done
+
+  # Opcode-dispatch family scaffold (the SRP-shape generator follow-up):
+  # ONE merged packet-<family>.c for every protocol mapping to the
+  # tshark layer — shared hf union, per-message functions, dispatcher
+  # switch + value_string from the curated spec opcode table.
+  fam_c=$out/scaffolds/packet-srp-family.c
+  if ! proto-audit generate --target wireshark-c --family scsi.srp \
+      --specs-dir ${../samples/proto_audit/specs} \
+      --output "$fam_c" $genFlags >>$out/logs/generate.log 2>&1; then
+    echo "GEN-FAIL: family scsi.srp" >>$out/logs/failures.txt
+    failed=$((failed + 1))
+  elif clang -fsyntax-only -fPIC \
+      -I${../samples/proto_audit/wireshark-c} \
+      -I$wsDev/include \
+      -I$wsDev/include/wireshark \
+      -I${pkgs.glib.dev}/include/glib-2.0 \
+      -I${pkgs.glib.out}/lib/glib-2.0/include \
+      "$fam_c" 2>>$out/logs/compile.log; then
+    passed=$((passed + 1))
+  else
+    failed=$((failed + 1))
+    echo "COMPILE-FAIL: family scsi.srp" >>$out/logs/failures.txt
+  fi
 
   echo "wireshark-c scaffold check: $passed passed, $failed failed (of ${packCount})" | tee $out/logs/summary.txt
   if [ "$failed" -ne 0 ]; then

@@ -82,12 +82,21 @@ fn main() -> Result<()> {
         } => cmd_generate_etherparse_patches(output_dir, protos.as_deref(), min_fields, dry_run, &paths),
         Commands::Generate {
             proto,
+            family,
             from_json,
             target,
             dry_run,
             output,
             paths,
-        } => cmd_generate(&proto, from_json, &target, dry_run, output, &paths),
+        } => cmd_generate(
+            proto.as_deref(),
+            family.as_deref(),
+            from_json,
+            &target,
+            dry_run,
+            output,
+            &paths,
+        ),
         Commands::List { tier, json } => cmd_list(&tier, json),
         Commands::Matrix {
             protos,

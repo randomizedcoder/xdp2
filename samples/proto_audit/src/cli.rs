@@ -49,6 +49,11 @@ pub(crate) struct SourcePaths {
     #[arg(long, env = "PROTO_AUDIT_SCAPY_HELPER")]
     pub(crate) scapy_helper: Option<PathBuf>,
 
+    /// Path to the curated spec files (specs/*.md; used by
+    /// `generate --family` for the opcode tables)
+    #[arg(long, env = "PROTO_AUDIT_SPECS_DIR")]
+    pub(crate) specs_dir: Option<PathBuf>,
+
     /// Python binary
     #[arg(long, env = "PROTO_AUDIT_PYTHON", default_value = "python3")]
     pub(crate) python: String,
@@ -259,7 +264,13 @@ pub(crate) enum Commands {
     Generate {
         /// Protocol name or path to IR JSON
         #[arg(long)]
-        proto: String,
+        proto: Option<String>,
+
+        /// Opcode-dispatch family (tshark layer, e.g. "scsi.srp"):
+        /// generate ONE merged wireshark-c scaffold for every protocol
+        /// mapping to that layer (alternative to --proto)
+        #[arg(long, conflicts_with = "proto")]
+        family: Option<String>,
 
         /// Path to IR JSON file (alternative to --proto)
         #[arg(long)]

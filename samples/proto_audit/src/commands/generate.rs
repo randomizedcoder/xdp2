@@ -9,13 +9,37 @@ use crate::{
 use super::helpers::*;
 
 pub(crate) fn cmd_generate(
-    proto: &str,
+    proto: Option<&str>,
+    family: Option<&str>,
     from_json: Option<PathBuf>,
     target: &str,
     dry_run: bool,
     output: Option<PathBuf>,
     paths: &SourcePaths,
 ) -> Result<()> {
+    // Opcode-dispatch family mode: one merged wireshark-c scaffold for
+    // every protocol mapping to the tshark layer (the SRP shape).
+    if let Some(layer) = family {
+        if target != "wireshark-c" {
+            anyhow::bail!("--family is only supported with --target wireshark-c");
+        }
+        let generated = generate_family_scaffold(layer, paths)?;
+        if dry_run {
+            println!("{}", generated);
+        } else if let Some(path) = output {
+            std::fs::write(&path, &generated)
+                .with_context(|| format!("writing {}", path.display()))?;
+            eprintln!("Wrote: {}", path.display());
+        } else {
+            println!("{}", generated);
+        }
+        return Ok(());
+    }
+
+    let proto = proto.ok_or_else(|| {
+        anyhow::anyhow!("--proto, --from-json, or --family is required")
+    })?;
+
     // PCAP target has a different output path (binary, not text)
     if target == "pcap" {
         let protocol_def = if let Some(json_path) = from_json {
@@ -1066,4 +1090,149 @@ struct GenerateAllStats {
     tshark_pdml: usize,
     tshark_registry: usize,
     skipped: usize,
+}
+
+/// Build the merged family scaffold for an opcode-dispatch family:
+/// every name-table protocol mapping to `layer` ("scsi.srp" → the 10
+/// SRP message IUs). Each member's discriminator byte (byte 0 of its
+/// IU) is read from its template pcap through the P2 parser, so the
+/// dispatcher's `switch` and the value_string come out filled where
+/// the audited templates exist.
+fn generate_family_scaffold(layer: &str, paths: &SourcePaths) -> Result<String> {
+    let table = name_mapping::protocol_table();
+    let pns: Vec<name_mapping::ProtocolNames> = name_mapping::protocol_table()
+        .into_iter()
+        .filter(|pn| pn.tshark == Some(layer))
+        .collect();
+    if pns.is_empty() {
+        anyhow::bail!(
+            "no name-table protocols map to tshark layer '{}'",
+            layer
+        );
+    }
+
+    // The family's spec opcode table (specs/<family>.md, our curated
+    // field reference): kernel-struct name → (opcode, label).
+    let fam = layer.rsplit('.').next().unwrap_or(layer);
+    let opcodes = parse_spec_opcodes(&specs_dir(paths), fam);
+
+    let mut members: Vec<generator::wireshark_c::FamilyMember> = Vec::new();
+    for pn in &pns {
+        match build_rich_ir(&pn.canonical, paths) {
+            Ok(def) => {
+                let (opcode, label) = pn
+                    .kernel_struct
+                    .and_then(|ks| opcodes.get(ks))
+                    .map(|(op, label)| (Some(*op), Some(label.clone())))
+                    .unwrap_or((None, None));
+                members.push(generator::wireshark_c::FamilyMember {
+                    canonical: pn.canonical.to_string(),
+                    def,
+                    opcode,
+                    label,
+                });
+            }
+            Err(e) => eprintln!(
+                "note: skipping {} for family {} (no IR: {})",
+                pn.canonical, layer, e
+            ),
+        }
+    }
+    if members.is_empty() {
+        anyhow::bail!(
+            "no member of family '{}' has an IR definition",
+            layer
+        );
+    }
+
+    Ok(generator::generate_wireshark_c_family(layer, &members))
+}
+
+/// Where the curated spec files live: explicit --specs-dir (env
+/// PROTO_AUDIT_SPECS_DIR), then the checked-in `specs/` fallbacks.
+fn specs_dir(paths: &SourcePaths) -> std::path::PathBuf {
+    if let Some(d) = &paths.specs_dir {
+        return d.clone();
+    }
+    if let Ok(m) = std::env::var("CARGO_MANIFEST_DIR") {
+        return std::path::PathBuf::from(m).join("specs");
+    }
+    std::path::PathBuf::from("specs")
+}
+
+/// Parse a family's opcode table from its spec markdown. Rows look
+/// like (specs/srp.md "## Opcodes"):
+///
+/// ```text
+/// | 0x02 | SCSI Command | `srp_cmd` (48 B fixed) |
+/// ```
+///
+/// Returns kernel-struct name → (opcode, spec label). The struct name
+/// is the join key to the name table (`.kernel("srp_cmd", ...)`).
+fn parse_spec_opcodes(
+    dir: &std::path::Path,
+    fam: &str,
+) -> std::collections::BTreeMap<String, (u8, String)> {
+    let mut out = std::collections::BTreeMap::new();
+    let path = dir.join(format!("{}.md", fam));
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return out;
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("| 0x").or_else(|| line.strip_prefix("|0x")) else {
+            continue;
+        };
+        let cols: Vec<&str> = line.split('|').map(str::trim).collect();
+        if cols.len() < 4 {
+            continue;
+        }
+        let Some(op) = u8::from_str_radix(rest.split_whitespace().next().unwrap_or(""), 16)
+            .ok()
+            .or_else(|| {
+                cols[1]
+                    .strip_prefix("0x")
+                    .and_then(|h| u8::from_str_radix(h, 16).ok())
+            })
+        else {
+            continue;
+        };
+        let label = cols[2].trim().to_string();
+        let Some(s) = cols[3].split('`').nth(1).map(str::to_string) else {
+            continue;
+        };
+        out.insert(s, (op, label));
+    }
+    out
+}
+
+#[cfg(test)]
+mod family_tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_spec_opcodes() {
+        let dir = std::env::temp_dir().join("proto-audit-spec-opcodes-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("srp.md"),
+            "## Opcodes (`enum srp_opcode`)\n\n\
+             | Opcode | Message | Structure |\n\
+             |-------:|---------|-----------|\n\
+             | 0x00 | Login Request | `srp_login_req` (64 B) |\n\
+             | 0x02 | SCSI Command | `srp_cmd` (48 B fixed) |\n\
+             | 0xc2 | Login Reject | `srp_login_rej` (32 B) |\n\n\
+             (not a table row: | 0xff | bogus | `nope` |\n\
+             missing struct: | 0x7e | Weird | (none) |\n",
+        )
+        .unwrap();
+        let m = parse_spec_opcodes(&dir, "srp");
+        assert_eq!(m.len(), 3);
+        assert_eq!(m["srp_login_req"], (0x00, "Login Request".to_string()));
+        assert_eq!(m["srp_cmd"], (0x02, "SCSI Command".to_string()));
+        assert_eq!(m["srp_login_rej"], (0xc2, "Login Reject".to_string()));
+        // no spec file → empty, not an error
+        assert!(parse_spec_opcodes(&dir, "nope").is_empty());
+    }
 }

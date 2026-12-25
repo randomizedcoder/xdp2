@@ -424,6 +424,11 @@ the IR does not carry spec value tables).
   (`nix build .#proto-audit-wireshark-check`) generates all 39 gap
   protocols and compile-tests each against the pinned wireshark-cli
   4.6.4 dev headers — **39/39 pass**.
+- **Family mode** (`--family <layer>`, the SRP-shape follow-up): one
+  merged scaffold per opcode-dispatch family — shared hf union,
+  per-message functions, dispatcher switch + `value_string` from the
+  spec opcode table. Gate-checked as a 40th artifact
+  (`packet-srp-family.c`) — see the A/B′ note below.
 
 **Acceptance (both clauses met):**
 
@@ -479,12 +484,32 @@ boundary is informative and honest:
   fill-in overhead (labels, `pn_`-prefix renames), so hand-porting
   the small Lua is already trivial.
 
+**Follow-up (SRP shape, done):** the generator now emits opcode-dispatch
+families directly — `generate --target wireshark-c --family scsi.srp`
+produces ONE merged `packet-srp.c`: shared hf union (same name +
+width = one hf; a name recurring at different widths numbered
+`reserved1..n`), one guarded-add helper, one function per message,
+and a dispatcher whose `switch` + `value_string` come from the
+curated spec opcode table (`specs/<family>.md`, joined to the IR by
+kernel-struct name). A/B′ on the same terms (timer to first clean
+`cc -fsyntax-only`, scripted label/name/col fill-ins, one compile-fix
+cycle counted): **163 s hand, 234 s old per-message scaffolds + merge,
+2 s family scaffold** — the opcode-merge loss is gone (0.70× →
+~80×); the scaffold compiles clean out of the box. What still needs
+the human: display labels beyond the mechanical ones, expert info,
+the registration handoff — the same remainder both arms always had.
+Also generalized `plan_add`: whole-byte aligned fields read up to 8
+bytes as `FT_UINT64` (the SRP `tag` class — previously a hand TODO),
+and whole-byte reads carry mask 0 instead of a no-op 0xFF.
+
 Practical rule for future packets: **use the scaffold when the
-family is flat or mask-heavy; hand-port when it needs opcode-merge
-or is tiny.** Artifacts for the five A/B pairs live at
-`/tmp/ab/arm-{a,b}` (session-scope; reproducible from the recorded
-commands: `generate --target wireshark-c --proto <P>` per protocol
-+ `cc -fsyntax-only` with the gate's include set).
+family is flat or mask-heavy; use `--family` when it is an
+opcode-dispatch family; hand-port when it is tiny.** Artifacts for
+the five A/B pairs live at `/tmp/ab/arm-{a,b}` + the follow-up at
+`/tmp/ab/arm-b2` (session-scope; reproducible from the recorded
+commands: `generate --target wireshark-c --proto <P>` per protocol —
+or `--family <layer>` — + `cc -fsyntax-only` with the gate's
+include set).
 
 ### Phase 4 — Adversarial differential testing (quality tooling, ongoing) 🟨
 
@@ -550,7 +575,7 @@ the corpus found nothing to report against 4.6.4.
 | M1 (Phase 1) | 16 families dissect in stock tshark from a plugin dir; packaged & documented — **met**: `wireshark-plugin/`, `nix build .#proto-audit-wireshark-plugin` (smoke-gated), smoke 39/39 |
 | M2 | First family upstreamed (Falcon) — validated by §3 test on stock build — **code-complete** (`wireshark-c/packet-falcon.c`), the GitLab MR itself pending |
 | M3 | 5 families upstreamed; `dissectors.md` rows re-classified — **code-complete for all 9 families locally** (34/39 protocols §3-gated); the upstreamed count itself pending the MRs |
-| M4 | Scaffold generator used for ≥ 3 ports — **met twice over**: the 9 C ports were hand-derived from one gate template (`nix/proto-audit-c-plugin.nix`), and the Phase-3 timed comparison (§ Phase 3) ported AIS, SAS/ATA, and Falcon from `generate --target wireshark-c` scaffolds 1.9–3.3× faster than by hand |
+| M4 | Scaffold generator used for ≥ 3 ports — **met twice over**: the 9 C ports were hand-derived from one gate template (`nix/proto-audit-c-plugin.nix`), and the Phase-3 timed comparison (§ Phase 3) ported AIS, SAS/ATA, and Falcon from `generate --target wireshark-c` scaffolds 1.9–3.3× faster than by hand; the SRP-shape follow-up (`--family`) then removed the one opcode-merge loss (A/B′: 2 s vs 163 s hand) |
 | M5 | Mutation corpus in CI; first upstream bug reports filed — **corpus gate exists and is green** (`nix build .#proto-audit-mutation-check`: 464 protocols, 22 k mutants, 0 findings vs P2 and stock tshark 4.6.4; nightly scheduling is repo-external infra); no upstream report yet — nothing found to report (upstreamed-count style: pending the first real hit) |
 
 ## 6. Non-goals

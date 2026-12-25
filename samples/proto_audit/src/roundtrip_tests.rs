@@ -1517,6 +1517,7 @@ fn env_paths() -> Option<crate::SourcePaths> {
         pppd_src: var("PROTO_AUDIT_PPPD_SRC"),
         rdma_src: var("PROTO_AUDIT_RDMA_SRC"),
         scapy_helper: var("PROTO_AUDIT_SCAPY_HELPER"),
+        specs_dir: var("PROTO_AUDIT_SPECS_DIR"),
         python: std::env::var("PROTO_AUDIT_PYTHON").unwrap_or_else(|_| "python3".into()),
         tshark_bin: std::env::var("PROTO_AUDIT_TSHARK_BIN").unwrap_or_else(|_| "tshark".into()),
         pcap: var("PROTO_AUDIT_PCAP"),
