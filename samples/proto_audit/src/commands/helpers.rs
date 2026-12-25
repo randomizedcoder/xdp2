@@ -7,6 +7,129 @@ use crate::{
     extractors, generator, ir, name_mapping, type_mapping, SourcePaths,
 };
 
+/// Curated corpus-PDML IR claims (Phase 5, scapy-generation-plan.md §4).
+///
+/// The corpus PDML store (PROTO_AUDIT_PCAP_CORPUS — tshark dissections of
+/// the Wireshark sample captures, pre-extracted at nix build time) holds
+/// real dissected layouts for ~300 dissectors. A curated protocol whose
+/// own extractors all come up empty (no C struct, no scapy layer, no
+/// per-capture pcap arg) can adopt one of those layouts — but only when
+/// the capture really shows THIS protocol:
+///
+/// - a tshark slot pointing at a carrier protocol (DCBX → "lldp",
+///   DoT → "dns") would graft a foreign tree;
+/// - a version-mismatched capture is worse than none (the corpus "vrrp"
+///   capture is VRRPv2 with auth fields — wrong for VRRP_IPv6; "snmp" is
+///   a community-string capture — wrong for SNMPv3; "ptp" is v2 — wrong
+///   for PTP_V1; "xmpp" carries only xml.* fields).
+///
+/// Every entry below was verified against the corpus def's field list:
+/// (canonical, corpus dissector) pairs where the dissected layout IS the
+/// protocol's own header.
+const CORPUS_IR_CLAIMS: &[(&str, &str)] = &[
+    // direct sample captures of the protocol itself
+    ("ESP_NULL", "esp"),
+    ("FCOE_FIP", "fip"),
+    ("FCoE_Init", "fip"),
+    ("FCP", "fcp"),
+    ("FTP", "ftp"),
+    ("H225", "h225"),
+    ("IEC_104", "iec60870_104"),
+    ("IMAP", "imap"),
+    ("ISUP", "isup"),
+    ("LISP_Control", "lisp"),
+    ("LLDP_802_1AB", "lldp"), // 802.1AB IS LLDP
+    ("M2PA", "m2pa"),
+    ("MARKER", "slow"), // slow-proto header + marker subtype
+    ("MGCP_NCS", "mgcp"),
+    ("MPLS_PW_ETH", "pwethcw"),
+    ("MPLS_TP", "mpls"),
+    ("MSDP_SA", "msdp"),
+    ("MySQL", "mysql"),
+    ("NFSv4", "nfs"),
+    ("NNTP", "nntp"),
+    ("PFC", "macc"), // MAC-control header; PFC is opcode 0x0101
+    ("POP3", "pop"),
+    ("PWE3", "pwethcw"),
+    ("PostgreSQL", "pgsql"),
+    ("RANAP", "ranap"),
+    ("RTP_OPUS", "opus"),
+    ("TCAP", "tcap"),
+    ("Telnet", "telnet"),
+    ("WoL", "wol"),
+    ("IEEE802_11_Data", "wlan"), // the generic 802.11 MAC header
+    ("GRE_WCCPv2", "wccp"),
+    // alias names: the capture dissects the protocol under its other name
+    ("CIFS", "smb"), // CIFS is SMB1
+    ("L2TP_AVP", "l2tp"), // l2tp.avp.* fields (L2TPv3)
+    // same header layout, different code semantics
+    ("RADIUS_ACCT", "radius"),
+    ("RADIUS_COA", "radius"),
+];
+
+/// The corpus PDML store parsed once per process: dissector name →
+/// ProtocolDef (first dissected occurrence, same rule as
+/// extract_all_protocols_from_pdml). Empty when the env var is unset
+/// (cargo-test environments) or the directory is missing.
+fn corpus_ir_cache(
+) -> &'static std::collections::HashMap<String, ir::ProtocolDef> {
+    static CACHE: std::sync::OnceLock<
+        std::collections::HashMap<String, ir::ProtocolDef>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        let Some(dir) = std::env::var("PROTO_AUDIT_PCAP_CORPUS")
+            .ok()
+            .filter(|d| !d.is_empty())
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_dir())
+        else {
+            return std::collections::HashMap::new();
+        };
+        let mut cache = std::collections::HashMap::new();
+        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension().and_then(|e| e.to_str()) == Some("xml")
+            })
+            .collect();
+        files.sort(); // deterministic first-occurrence wins
+        for path in files {
+            let Ok(xml) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let Ok(packets) = extractors::tshark::parse_pdml(&xml) else {
+                continue;
+            };
+            for (name, def) in
+                extractors::tshark::extract_all_protocols_from_pdml(&packets)
+            {
+                cache.entry(name).or_insert(def);
+            }
+        }
+        cache
+    })
+}
+
+/// Phase 5 corpus claim lookup: a curated (canonical → dissector) claim
+/// whose corpus def exists, with the curated variable-length flag applied.
+fn try_corpus_ir(proto: &str) -> Option<ir::ProtocolDef> {
+    let dissector = CORPUS_IR_CLAIMS
+        .iter()
+        .find(|(p, _)| *p == proto)
+        .map(|(_, d)| *d)?;
+    let mut def = corpus_ir_cache().get(dissector)?.clone();
+    def.generation_source = Some("tshark-corpus".to_string());
+    if let Some(names) = name_mapping::find_by_canonical(proto) {
+        if names.variable_length {
+            def = def.with_variable_length();
+        }
+    }
+    Some(def)
+}
+
 /// Try to extract a protocol from a single source. Returns None on failure
 /// (missing path, protocol not found) rather than hard error.
 pub(crate) fn try_extract(
@@ -108,16 +231,35 @@ pub(crate) fn try_extract(
                 def.name = proto.to_string();
                 return Some(def);
             }
-            let pcap_path = paths.pcap.as_ref()?;
-            let dissector = names.as_ref().and_then(|n| n.tshark)?;
-            let xml = extractors::tshark::run_tshark(pcap_path, &paths.tshark_bin, 10).ok()?;
-            let packets = extractors::tshark::parse_pdml(&xml).ok()?;
-            let pdml =
-                extractors::tshark::extract_protocol_from_pdml(&packets, dissector)?;
-            let mut def = extractors::tshark::to_protocol_def(&pdml);
-            // Use canonical name, not tshark dissector name
-            def.name = proto.to_string();
-            Some(def)
+            // single-capture path (audit --pcap): only when a pcap is
+            // given does the live dissection run — every failure inside
+            // falls through to the corpus claim below instead of
+            // returning None early.
+            if let Some(def) = paths.pcap.as_ref().and_then(|pcap_path| {
+                let dissector = names.as_ref().and_then(|n| n.tshark)?;
+                let xml =
+                    extractors::tshark::run_tshark(pcap_path, &paths.tshark_bin, 10).ok()?;
+                let packets = extractors::tshark::parse_pdml(&xml).ok()?;
+                let pdml = extractors::tshark::extract_protocol_from_pdml(
+                    &packets,
+                    dissector,
+                )?;
+                let mut def = extractors::tshark::to_protocol_def(&pdml);
+                // Use canonical name, not tshark dissector name
+                def.name = proto.to_string();
+                Some(def)
+            }) {
+                return Some(def);
+            }
+            // Phase 5 corpus fallback (scapy-generation-plan.md §4): curated
+            // protocols whose extractors all came up empty adopt the layout
+            // of a real dissected sample capture from the corpus PDML store.
+            // Claimed one-by-one in CORPUS_IR_CLAIMS — see its doc comment.
+            if let Some(mut def) = try_corpus_ir(proto) {
+                def.name = proto.to_string();
+                return Some(def);
+            }
+            None
         }
         "etherparse" => {
             let src = paths.etherparse_src.as_ref()?;

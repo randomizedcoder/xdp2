@@ -916,21 +916,38 @@ pub(crate) fn cmd_gen_scapy_pkg(
     // (module name, class name, module source) — skip gap protocols with
     // no extractable IR (or IR with no fields, e.g. variable-length-only)
     // and the protocols claimed by a hand-written layer
-    let mut built: Vec<(String, String, String)> = pool.install(|| {
+    enum GapOutcome {
+        Gen(String, String, String),
+        NoIr(String),
+    }
+    let results: Vec<GapOutcome> = pool.install(|| {
         gap.gap
             .par_iter()
             .filter(|name| !claimed.contains(name.as_str()))
-            .filter_map(|name| {
-                let ir = build_rich_ir(name, paths).ok()?;
-                if ir.fields.is_empty() {
-                    return None;
+            .map(|name| {
+                match build_rich_ir(name, paths) {
+                    Ok(ir) if !ir.fields.is_empty() => {
+                        let class = generator::canonical_to_pascal(&ir.name);
+                        let module = generator::generate_scapy(&ir);
+                        GapOutcome::Gen(
+                            generator::canonical_to_snake(&ir.name),
+                            class,
+                            module,
+                        )
+                    }
+                    _ => GapOutcome::NoIr(name.clone()),
                 }
-                let class = generator::canonical_to_pascal(&ir.name);
-                let module = generator::generate_scapy(&ir);
-                Some((generator::canonical_to_snake(&ir.name), class, module))
             })
             .collect()
     });
+    let mut built: Vec<(String, String, String)> = Vec::new();
+    let mut no_ir: Vec<String> = Vec::new();
+    for r in results {
+        match r {
+            GapOutcome::Gen(m, c, s) => built.push((m, c, s)),
+            GapOutcome::NoIr(n) => no_ir.push(n),
+        }
+    }
     built.sort_by(|a, b| a.0.cmp(&b.0));
 
     // A shadowed import or duplicated class name makes the registry
@@ -1052,6 +1069,16 @@ pub(crate) fn cmd_gen_scapy_pkg(
         gap.gap.len(),
         gap.gap.len() - covered
     );
+    if !no_ir.is_empty() {
+        no_ir.sort();
+        eprintln!(
+            "no-IR gap protocols (Phase 5 targets — Lua dissectors, \
+             kernel UAPI, or hand-written layers):"
+        );
+        for row in no_ir.chunks(6) {
+            eprintln!("  {}", row.join(", "));
+        }
+    }
     Ok(())
 }
 
