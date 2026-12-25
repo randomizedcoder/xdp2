@@ -68,6 +68,7 @@ from .g8032 import G8032
 from .geneve_opt import GENEVE_OPT
 from .glbp import GLBP
 from .goose import GOOSE
+from .gptp import gPTP
 from .gre6 import GRE6
 from .gre_cisco import GRE_Cisco
 from .gre_wccpv2 import GRE_WCCPv2
@@ -76,6 +77,7 @@ from .gue import GUE, GUEDirect, GUEPriv
 from .h225 import H225
 from .http3 import HTTP3
 from .iec_104 import IEC_104
+from .ieee802_11_beacon import IEEE802_11_Beacon
 from .ieee802_11_data import IEEE802_11_Data
 from .imap import IMAP
 from .ioam6 import IOAM6
@@ -116,8 +118,10 @@ from .l2tp_avp import L2TP_AVP
 from .l2tpv3 import L2TPv3
 from .lisp_control import LISP_Control
 from .lldp_802_1ab import LLDP_802_1AB
+from .lldp_cdp import LLDP_CDP
 from .lldp_ext_dot1 import LLDP_EXT_DOT1
 from .lldp_ext_dot3 import LLDP_EXT_DOT3
+from .lldp_med import LLDP_MED
 from .lmp import LMP
 from .m2pa import M2PA
 from .marker import MARKER
@@ -344,6 +348,7 @@ __all__ = [
     "GENEVE_OPT",
     "GLBP",
     "GOOSE",
+    "gPTP",
     "GRE6",
     "GRE_Cisco",
     "GRE_WCCPv2",
@@ -354,6 +359,7 @@ __all__ = [
     "H225",
     "HTTP3",
     "IEC_104",
+    "IEEE802_11_Beacon",
     "IEEE802_11_Data",
     "IMAP",
     "IOAM6",
@@ -394,8 +400,10 @@ __all__ = [
     "L2TPv3",
     "LISP_Control",
     "LLDP_802_1AB",
+    "LLDP_CDP",
     "LLDP_EXT_DOT1",
     "LLDP_EXT_DOT3",
+    "LLDP_MED",
     "LMP",
     "M2PA",
     "MARKER",

@@ -39,6 +39,16 @@ const CORPUS_IR_CLAIMS: &[(&str, &str)] = &[
     ("ISUP", "isup"),
     ("LISP_Control", "lisp"),
     ("LLDP_802_1AB", "lldp"), // 802.1AB IS LLDP
+    ("gPTP", "ptp"), // IEEE 802.1AS is a PTPv2 profile: the 34-byte
+    // v2 common header IS the gPTP header (min_header_bytes agrees); the
+    // corpus ptp captures are v2 (rejected for PTP_V1 for exactly this)
+    ("IEEE802_11_Beacon", "wlan.mgt"), // the beacon fixed body: timestamp
+    // + interval + capabilities — the 802.11 management tree, same pattern
+    // as the landed IEEE802_11_Data → wlan generic-MAC claim
+    ("LLDP_CDP", "cdp"), // Cisco Discovery Protocol captures (direct slot)
+    ("SFLOW_V5", "sflow"), // the corpus sflow captures are verified
+    // version=5; the package module stays the hand-written sFlow kit
+    // (handwritten.toml claims it) — the claim lands IR for cross-gen/build
     ("M2PA", "m2pa"),
     ("MARKER", "slow"), // slow-proto header + marker subtype
     ("MGCP_NCS", "mgcp"),
