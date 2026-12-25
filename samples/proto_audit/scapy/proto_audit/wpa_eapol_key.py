@@ -9,8 +9,14 @@ class WPA_EAPOL_Key(Packet):
     name = "WPA_EAPOL_Key"
     PROTOCOL_NAME = "WPA_EAPOL_Key"
     fields_desc = [
-        ByteField("version", 0),
-        ByteEnumField("type", 0, {}),
-        ShortField("len", 0),
+        ByteEnumField("key_descriptor_type", 2, {}),
+        BitField("key_information", 138, 16),
+        ShortField("key_length", 0),
+        LongField("replay_counter", 0),
+        BitField("key_nonce", 0, 256),
+        BitField("key_iv", 0, 128),
+        LongField("key_rsc", 0),
+        LongField("key_id", 0),
+        BitField("key_mic", 0, 128),
+        ShortField("key_data_length", 0),
     ]
-    # Sanitized IR field names: eapol.version → version, eapol.type → type, eapol.len → len

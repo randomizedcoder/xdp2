@@ -2757,6 +2757,131 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
             ],
         )),
 
+        // RoCEv2 Congestion Notification Packet — the 12-byte BTH with
+        // opcode 0x81 (IBA vol.1 A10.4; Wireshark packet-infiniband.c
+        // dissect_infiniband BTH fields, one-for-one).
+        "CNP" => Some(
+            ProtocolDef::new("CNP", 96)
+                .with_fields(vec![
+                    FieldDef::new("opcode", 0, 8, FieldType::Enum)
+                        .with_default_value("129"),
+                    FieldDef::new("se", 8, 1, FieldType::Uint),
+                    FieldDef::new("mig", 9, 1, FieldType::Uint),
+                    FieldDef::new("pad_cnt", 10, 2, FieldType::Uint),
+                    FieldDef::new("tver", 12, 4, FieldType::Uint),
+                    FieldDef::new("p_key", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("reserved", 32, 8, FieldType::Pad),
+                    FieldDef::new("dest_qp", 40, 24, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("a", 64, 1, FieldType::Uint),
+                    FieldDef::new("reserved7", 65, 7, FieldType::Pad),
+                    FieldDef::new("psn", 72, 24, FieldType::Uint).with_endian(Endian::Big),
+                ]),
+        ),
+        // PTPv1 common header (IEEE 1588-2002; Wireshark
+        // dissect_ptp_v1 field order and offsets). v1 rides UDP 319/320,
+        // not the 0x88F7 ethertype (that one is v2-only per tshark).
+        "PTP_V1" => Some(
+            ProtocolDef::new("PTP_V1", 288)
+                .with_fields(vec![
+                    FieldDef::new("version_ptp", 0, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
+                        .with_default_value("1"),
+                    FieldDef::new("version_network", 16, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
+                        .with_default_value("1"),
+                    FieldDef::new("subdomain", 32, 128, FieldType::Bytes),
+                    FieldDef::new("message_type", 160, 8, FieldType::Enum)
+                        .with_default_value("1"),
+                    FieldDef::new("source_communication_technology", 168, 8, FieldType::Uint),
+                    FieldDef::new("source_uuid", 176, 48, FieldType::Bytes),
+                    FieldDef::new("source_port_id", 224, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("sequence_id", 240, 16, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("control_field", 256, 8, FieldType::Enum)
+                        .with_default_value("1"),
+                    FieldDef::new("reserved", 264, 8, FieldType::Pad),
+                    FieldDef::new("flags", 272, 16, FieldType::Flags).with_endian(Endian::Big),
+                ]),
+        ),
+        // OPC-UA binary transport HEL (OPC 10000-6 §7; packet-opcua.c
+        // transport fields). Little-endian u32s; the endpoint URL rides
+        // as payload.
+        "OPC-UA" | "OPC_UA" => Some(
+            ProtocolDef::new("OPC-UA", 256)
+                .with_variable_length()
+                .with_fields(vec![
+                    FieldDef::new("message_type", 0, 24, FieldType::Bytes)
+                        .with_default_value("0x48454c"), // "HEL"
+                    FieldDef::new("chunk_type", 24, 8, FieldType::Bytes)
+                        .with_default_value("0x46"), // 'F'
+                    FieldDef::new("packet_size", 32, 32, FieldType::Uint)
+                        .with_endian(Endian::Little)
+                        .with_default_value("58"),
+                    FieldDef::new("protocol_version", 64, 32, FieldType::Uint)
+                        .with_endian(Endian::Little),
+                    FieldDef::new("receive_buffer_size", 96, 32, FieldType::Uint)
+                        .with_endian(Endian::Little)
+                        .with_default_value("65535"),
+                    FieldDef::new("send_buffer_size", 128, 32, FieldType::Uint)
+                        .with_endian(Endian::Little)
+                        .with_default_value("65535"),
+                    FieldDef::new("max_message_size", 160, 32, FieldType::Uint)
+                        .with_endian(Endian::Little),
+                    FieldDef::new("max_chunk_count", 192, 32, FieldType::Uint)
+                        .with_endian(Endian::Little),
+                    FieldDef::new("endpoint_url_length", 224, 32, FieldType::Uint)
+                        .with_endian(Endian::Little)
+                        .with_default_value("26"),
+                ]),
+        ),
+        // QUIC v1 Retry long header — the fixed prefix through the
+        // destination connection ID length (RFC 9000 §17.2.4; the
+        // CIDs, ODCID and retry integrity tag are variable-length and
+        // ride as payload).
+        "QUIC_Retry" => Some(
+            ProtocolDef::new("QUIC_Retry", 48)
+                .with_variable_length()
+                .with_fields(vec![
+                    FieldDef::new("header_form", 0, 1, FieldType::Uint)
+                        .with_default_value("1"),
+                    FieldDef::new("fixed_bit", 1, 1, FieldType::Uint)
+                        .with_default_value("1"),
+                    FieldDef::new("long_packet_type", 4, 2, FieldType::Enum)
+                        .with_default_value("3"),
+                    FieldDef::new("reserved", 6, 2, FieldType::Pad),
+                    FieldDef::new("version", 8, 32, FieldType::Uint)
+                        .with_endian(Endian::Big)
+                        .with_default_value("1"),
+                    FieldDef::new("dcid_len", 40, 8, FieldType::Uint)
+                        .with_default_value("8"),
+                ]),
+        ),
+        // EAPOL-Key (RSN, descriptor type 2; 802.11i / packet-eapol.c
+        // eapol.keydes.* fields) — the fixed 95-byte body that follows
+        // the 4-byte EAPOL header; Key Data rides as payload.
+        "WPA_EAPOL_Key" => Some(
+            ProtocolDef::new("WPA_EAPOL_Key", 760)
+                .with_variable_length()
+                .with_fields(vec![
+                    FieldDef::new("key_descriptor_type", 0, 8, FieldType::Enum)
+                        .with_default_value("2"),
+                    FieldDef::new("key_information", 8, 16, FieldType::Flags)
+                        .with_endian(Endian::Big)
+                        .with_default_value("138"),
+                    FieldDef::new("key_length", 24, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
+                        .with_default_value("0"),
+                    FieldDef::new("replay_counter", 40, 64, FieldType::Uint)
+                        .with_endian(Endian::Big),
+                    FieldDef::new("key_nonce", 104, 256, FieldType::Bytes),
+                    FieldDef::new("key_iv", 360, 128, FieldType::Bytes),
+                    FieldDef::new("key_rsc", 488, 64, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("key_id", 552, 64, FieldType::Uint).with_endian(Endian::Big),
+                    FieldDef::new("key_mic", 616, 128, FieldType::Bytes),
+                    FieldDef::new("key_data_length", 744, 16, FieldType::Uint)
+                        .with_endian(Endian::Big)
+                        .with_default_value("0"),
+                ]),
+        ),
         _ => None,
     }
 }

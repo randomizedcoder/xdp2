@@ -9,16 +9,17 @@ class SCCP(Packet):
     name = "SCCP"
     PROTOCOL_NAME = "SCCP"
     fields_desc = [
-        ByteEnumField("msg_type", 0, {}),
-        ByteField("class_", 0),
-        ByteField("ptr1", 0),
-        ByteField("ptr2", 0),
-        ByteField("ptr3", 0),
-        ByteField("called_len", 0),
-        ByteField("called_ai", 0),
-        ByteField("called_ssn", 0),
-        ByteField("calling_len", 0),
-        ByteField("calling_ai", 0),
-        ByteField("calling_ssn", 0),
+        ByteField("sccp_message_type", 0),
+        ByteField("sccp_slr", 0),
+        ByteField("sccp_class", 0),
+        ByteField("sccp_variable_pointer1", 0),
+        ByteField("sccp_optional_pointer", 0),
+        ByteField("sccp_parameter_length", 0),
+        BitField("_pad8", 0, 40),
+        ByteField("sccp_parameter_length_2", 0),
+        BitField("_pad14", 0, 576),
+        ByteField("sccp_parameter_length_3", 0),
+        IntField("_pad87", 0),
+        ByteField("sccp_end_optional_param", 0),
     ]
-    # Sanitized IR field names: class → class_
+    # Sanitized IR field names: sccp_parameter_length → sccp_parameter_length_2, sccp_parameter_length → sccp_parameter_length_3

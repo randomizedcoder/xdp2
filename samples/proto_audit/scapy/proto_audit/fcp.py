@@ -9,14 +9,13 @@ class FCP(Packet):
     name = "FCP"
     PROTOCOL_NAME = "FCP"
     fields_desc = [
-        BitField("_pad0", 0, 8),
-        ByteField("lun", 0),
-        BitField("_pad1", 0, 48),
-        ByteField("crn", 0),
-        ByteField("taskattr", 0),
-        ByteField("taskmgmt", 0),
-        ByteField("addlcdblen", 0),
-        BitField("_pad2", 0, 128),
-        IntField("dl", 0),
+        ByteField("_pad0", 0),
+        ByteField("fcp_lun", 0),
+        BitField("_pad2", 0, 48),
+        ByteField("fcp_crn", 0),
+        ByteField("fcp_taskattr", 0),
+        ByteField("fcp_taskmgmt", 0),
+        ByteField("fcp_addlcdblen", 0),
+        BitField("_pad12", 0, 128),
+        IntField("fcp_dl", 0),
     ]
-    # Sanitized IR field names: fcp.lun → lun, fcp.crn → crn, fcp.taskattr → taskattr, fcp.taskmgmt → taskmgmt, fcp.addlcdblen → addlcdblen, fcp.dl → dl

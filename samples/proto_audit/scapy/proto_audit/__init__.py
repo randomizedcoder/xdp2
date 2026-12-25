@@ -18,6 +18,7 @@ from .can_obd2 import CAN_OBD2
 from .can_tp import CAN_TP
 from .chargen import CHARGEN
 from .cifs import CIFS
+from .cnp import CNP
 from .daytime import DAYTIME
 from .discard import DISCARD
 from .echo import ECHO
@@ -162,6 +163,7 @@ from .nvme_rdma_cm_rep import NVMe_RDMA_CM_Rep
 from .nvme_rdma_cm_req import NVMe_RDMA_CM_Req
 from .ocsp import OCSP
 from .opc_da import OPC_DA
+from .opc_ua import OPCUA
 from .ospfv3 import OSPFv3
 from .owamp import OWAMP
 from .pcp import PCP
@@ -176,6 +178,7 @@ from .pop3 import POP3
 from .postgresql import PostgreSQL
 from .ppp_ccp import PPP_CCP
 from .ppp_ipv6cp import PPP_IPv6CP
+from .ptp_v1 import PTP_V1
 from .pvst import PVST
 from .pwe3 import PWE3
 from .radius_acct import RADIUS_ACCT
@@ -279,6 +282,7 @@ __all__ = [
     "CAN_TP",
     "CHARGEN",
     "CIFS",
+    "CNP",
     "DAYTIME",
     "DISCARD",
     "ECHO",
@@ -440,6 +444,7 @@ __all__ = [
     "NVMe_RDMA_CM_Req",
     "OCSP",
     "OPC_DA",
+    "OPCUA",
     "OSPFv3",
     "OWAMP",
     "PCP",
@@ -454,6 +459,7 @@ __all__ = [
     "PostgreSQL",
     "PPP_CCP",
     "PPP_IPv6CP",
+    "PTP_V1",
     "PVST",
     "PWE3",
     "RADIUS_ACCT",
