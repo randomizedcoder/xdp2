@@ -689,6 +689,13 @@
           inherit pkgs protoAuditSources proto-audit-bin;
         };
 
+        # tshark from Wireshark master — the empirical oracle for
+        # protocols whose dissectors are newer than the released
+        # wireshark-cli (4.6.x), e.g. GUE (packet-gue.c, 2026-11).
+        proto-audit-tshark-master = import ./nix/proto-audit-tshark-master.nix {
+          inherit pkgs;
+        };
+
         # Generate all C headers and compile-test with clang -target bpf
         proto-audit-c-check = pkgs.runCommand "proto-audit-c-check" {
           nativeBuildInputs = [
@@ -985,10 +992,18 @@
             protoAuditSources.scapyPython
           ];
           pkgSrc = ./samples/proto_audit/scapy/proto_audit;
+          handwrittenSrc = ./samples/proto_audit/scapy/handwritten;
         } ''
           mkdir -p $out
 
-          # Fresh generation from current IR
+          # Stage the hand-written kit where the generator looks for it
+          # (the parent of --outdir): generation copies these modules in
+          # over the generated ones and claims their protocols.
+          mkdir -p $out/pkg
+          cp -r $handwrittenSrc $out/pkg/handwritten
+
+          # Fresh generation from current IR (the hand-written layers of
+          # scapy/handwritten/ are copied in by the generator)
           proto-audit gen-scapy-pkg --outdir $out/pkg/proto_audit 2>$out/generate.log
           echo "generated $(ls $out/pkg/proto_audit | wc -l) files (modules + __init__.py)" >&2
 
@@ -1000,14 +1015,25 @@
             exit 1
           fi
 
-          # Smoke test: import the whole tree, instantiate + build every class
-          python3 - "$out/pkg" <<'EOF'
+          # Smoke test: import the whole tree, instantiate + build every
+          # Packet class (field classes only import), and cross-check the
+          # hand-written manifest against the modules' actual classes so
+          # handwritten.toml cannot rot.
+          python3 - "$out/pkg" "$handwrittenSrc" <<'EOF'
           import sys
           sys.path.insert(0, sys.argv[1])
+          import importlib
+          import tomllib
+
           import proto_audit
-          ok = fail = 0
+          from scapy.packet import Packet
+
+          ok = fail = imported = 0
           for cls_name in proto_audit.__all__:
               cls = getattr(proto_audit, cls_name)
+              if not issubclass(cls, Packet):
+                  imported += 1
+                  continue
               try:
                   pkt = cls()
                   bytes(pkt)
@@ -1015,11 +1041,64 @@
               except Exception as e:
                   print(f"FAIL {cls_name}: {e!r}")
                   fail += 1
-          print(f"proto_audit package smoke: {ok} classes import+instantiate+build, {fail} fail")
-          sys.exit(1 if fail else 0)
+          print(f"proto_audit package smoke: {ok} packet classes import+instantiate+build, {imported} field classes import, {fail} fail")
+          if fail:
+              sys.exit(1)
+
+          # Hand-written manifest cross-check: every listed class must
+          # exist in the module, and every public Packet/Field subclass
+          # the module defines must be listed.
+          manifest = tomllib.load(open(sys.argv[2] + "/handwritten.toml", "rb"))
+          for module, entry in manifest.items():
+              mod = importlib.import_module(f"proto_audit.{module}")
+              mod_classes = {
+                  name for name in dir(mod)
+                  if isinstance(getattr(mod, name, None), type)
+                  and not name.startswith("_")
+                  and getattr(mod, name).__module__ == mod.__name__
+              }
+              listed = set(entry["classes"])
+              missing = listed - mod_classes
+              unlisted = mod_classes - listed
+              if missing or unlisted:
+                  print(f"handwritten.toml rot in {module}: "
+                      f"missing={sorted(missing)} unlisted={sorted(unlisted)}")
+                  sys.exit(1)
+          print(f"handwritten manifest: {len(manifest)} module(s), classes verified")
           EOF
 
           echo "scapy package gate passed; importable package in $out/pkg"
+        '';
+
+        # UTscapy suites of the hand-written layers (Phase 5): every
+        # test/*.uts suite in scapy/handwritten/ runs against the
+        # committed package tree (drift is gated by proto-audit-scapy-pkg)
+        # — the shipped layers must pass their own golden-byte and
+        # round-trip tests.
+        proto-audit-scapy-handwritten = pkgs.runCommand "proto-audit-scapy-handwritten" {
+          nativeBuildInputs = [
+            protoAuditSources.scapyPython
+          ];
+          handwrittenSrc = ./samples/proto_audit/scapy/handwritten;
+          pkgParent = ./samples/proto_audit/scapy;
+        } ''
+          mkdir -p $out
+          ok=0
+          for uts in $handwrittenSrc/test/*.uts; do
+            name=$(basename "$uts")
+            echo "=== UTscapy $name" >&2
+            if PYTHONPATH=$pkgParent python3 -m scapy.tools.UTscapy -t "$uts" -F \
+                >"$out/$name.log" 2>&1; then
+              grep -aE 'Campaign|ended successfully' "$out/$name.log" || true
+              ok=$((ok+1))
+            else
+              echo "UTscapy suite FAILED: $name" >&2
+              cat "$out/$name.log" >&2
+              exit 1
+            fi
+          done
+          echo "$ok/$ok hand-written UTscapy suites passed" >&2
+          echo "hand-written layer suites: $ok passed" > $out/summary.txt
         '';
 
         # Wireshark Lua plugin pack (wireshark-upstream-plan Phase 1 —
@@ -1327,7 +1406,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-wireshark-check proto-audit-mutation-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin proto-audit-ais-plugin proto-audit-nats-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-wireshark-check proto-audit-tshark-master proto-audit-mutation-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-scapy-handwritten proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin proto-audit-ais-plugin proto-audit-nats-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation

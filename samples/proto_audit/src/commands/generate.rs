@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::{
     discovery::{self, DiscoveryState, Tier, TierFilter},
@@ -790,11 +790,55 @@ pub(crate) fn cmd_gen_patches(
     Ok(())
 }
 
+/// One hand-written layer claim from `handwritten.toml`.
+#[derive(Debug, serde::Deserialize)]
+struct HandwrittenLayer {
+    /// Canonical protocol names this module replaces (the generator
+    /// skips IR generation for them).
+    protocols: Vec<String>,
+    /// Every class the module exports — merged into the package
+    /// `__init__` registry. The nix gate cross-checks the list against
+    /// the module's actual Packet/Field classes on import.
+    classes: Vec<String>,
+}
+
+fn load_handwritten(
+    dir: &Path,
+) -> Result<Vec<(String, HandwrittenLayer)>> {
+    let manifest = dir.join("handwritten.toml");
+    if !manifest.exists() {
+        return Ok(Vec::new());
+    }
+    let content = std::fs::read_to_string(&manifest)
+        .with_context(|| format!("reading {}", manifest.display()))?;
+    let map: std::collections::BTreeMap<String, HandwrittenLayer> =
+        toml::from_str(&content)
+            .with_context(|| format!("parsing {}", manifest.display()))?;
+    let mut out = Vec::new();
+    for (module, layer) in map {
+        let path = dir.join(format!("{}.py", module));
+        anyhow::ensure!(
+            path.exists(),
+            "handwritten.toml claims {} but {} is missing",
+            module,
+            path.display()
+        );
+        anyhow::ensure!(
+            !layer.classes.is_empty(),
+            "handwritten.toml: {} lists no classes", module
+        );
+        out.push((module, layer));
+    }
+    Ok(out)
+}
+
 /// Generate the importable `scapy/proto_audit/` package (Phase 4.1 of
 /// scapy-generation-plan.md): one module per scapy-gap protocol with
 /// extractable IR, plus an `__init__.py` exporting the class registry.
-/// The committed tree is the source for upstream PRs; regenerate with
-/// this command whenever IR or the generator changes (the
+/// The committed tree is the in-repo home of the layers — the
+/// `scapy/handwritten/` kit modules (Phase 5) are copied in over any
+/// generated module for the protocols they claim. Regenerate whenever
+/// IR, the generator or a hand-written layer changes (the
 /// `proto-audit-scapy-pkg` nix gate fails on drift).
 pub(crate) fn cmd_gen_scapy_pkg(
     out_dir: Option<PathBuf>,
@@ -810,6 +854,55 @@ pub(crate) fn cmd_gen_scapy_pkg(
         gap.total
     );
 
+    let out_dir =
+        out_dir.unwrap_or_else(|| PathBuf::from("samples/proto_audit/scapy/proto_audit"));
+    let handwritten_dir = out_dir
+        .parent()
+        .map(|p| p.join("handwritten"))
+        .unwrap_or_else(|| PathBuf::from("samples/proto_audit/scapy/handwritten"));
+    let handwritten = load_handwritten(&handwritten_dir)?;
+    let claimed: std::collections::HashSet<&str> = handwritten
+        .iter()
+        .flat_map(|(_, layer)| layer.protocols.iter().map(|s| s.as_str()))
+        .collect();
+    if !handwritten.is_empty() {
+        eprintln!(
+            "gen-scapy-pkg: {} hand-written layer(s) claiming {} protocol(s): {}",
+            handwritten.len(),
+            claimed.len(),
+            handwritten
+                .iter()
+                .map(|(m, _)| m.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        // claims must name real curated protocols — a typo would
+        // silently re-enable generation for the un-claimed one
+        let curated: std::collections::HashSet<String> = name_mapping::protocol_table()
+            .into_iter()
+            .map(|p| p.canonical.to_string())
+            .collect();
+        for (module, layer) in &handwritten {
+            for name in &layer.protocols {
+                anyhow::ensure!(
+                    curated.contains(name),
+                    "handwritten.toml: {} claims unknown protocol {} \
+                     (must be a canonical name from the curated table)",
+                    module,
+                    name
+                );
+                if !gap.gap.iter().any(|g| g == name) {
+                    eprintln!(
+                        "gen-scapy-pkg: warning: {} claims {} which is not in \
+                         the scapy-gap set (native layer exists?)",
+                        module,
+                        name
+                    );
+                }
+            }
+        }
+    }
+
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(
             std::env::var("CROSSGEN_WORKERS")
@@ -822,9 +915,11 @@ pub(crate) fn cmd_gen_scapy_pkg(
 
     // (module name, class name, module source) — skip gap protocols with
     // no extractable IR (or IR with no fields, e.g. variable-length-only)
+    // and the protocols claimed by a hand-written layer
     let mut built: Vec<(String, String, String)> = pool.install(|| {
         gap.gap
             .par_iter()
+            .filter(|name| !claimed.contains(name.as_str()))
             .filter_map(|name| {
                 let ir = build_rich_ir(name, paths).ok()?;
                 if ir.fields.is_empty() {
@@ -840,6 +935,10 @@ pub(crate) fn cmd_gen_scapy_pkg(
 
     // A shadowed import or duplicated class name makes the registry
     // silently wrong — fail loudly instead.
+    let mut seen_modules: std::collections::HashSet<&str> =
+        built.iter().map(|(m, _, _)| m.as_str()).collect();
+    let mut seen_classes: std::collections::HashSet<&str> =
+        built.iter().map(|(_, c, _)| c.as_str()).collect();
     for pair in built.windows(2) {
         if pair[0].0 == pair[1].0 {
             anyhow::bail!(
@@ -858,22 +957,47 @@ pub(crate) fn cmd_gen_scapy_pkg(
             );
         }
     }
+    for (module, layer) in &handwritten {
+        anyhow::ensure!(
+            seen_modules.insert(module.as_str()),
+            "hand-written module name collides with a generated one: {}",
+            module
+        );
+        for class in &layer.classes {
+            anyhow::ensure!(
+                seen_classes.insert(class.as_str()),
+                "class name collision on hand-written {}: {}",
+                module,
+                class
+            );
+        }
+    }
 
-    let registry: Vec<(String, String)> = built
+    // registry: generated (one class each) + hand-written (many)
+    let mut registry: Vec<generator::PkgRegistryEntry> = built
         .iter()
-        .map(|(m, c, _)| (m.clone(), c.clone()))
+        .map(|(m, c, _)| (m.clone(), vec![c.clone()]))
         .collect();
+    for (module, layer) in &handwritten {
+        registry.push((module.clone(), layer.classes.clone()));
+    }
+    registry.sort_by(|a, b| a.0.cmp(&b.0));
     let init = generator::generate_scapy_pkg_init(&registry);
-
-    let out_dir =
-        out_dir.unwrap_or_else(|| PathBuf::from("samples/proto_audit/scapy/proto_audit"));
 
     if dry_run {
         println!("would write {} to:", out_dir.display());
         for (module, class, _) in &built {
             println!("  {}.py ({})", module, class);
         }
-        println!("  __init__.py ({} classes)", built.len());
+        for (module, layer) in &handwritten {
+            println!(
+                "  {}.py (hand-written, {} classes: {})",
+                module,
+                layer.classes.len(),
+                layer.protocols.join(", ")
+            );
+        }
+        println!("  __init__.py ({} classes)", registry.len());
         return Ok(());
     }
 
@@ -884,15 +1008,49 @@ pub(crate) fn cmd_gen_scapy_pkg(
         std::fs::write(&path, source)
             .with_context(|| format!("writing {}", path.display()))?;
     }
+    for (module, _) in &handwritten {
+        let src = handwritten_dir.join(format!("{}.py", module));
+        let dst = out_dir.join(format!("{}.py", module));
+        std::fs::copy(&src, &dst).with_context(|| {
+            format!("copying {} -> {}", src.display(), dst.display())
+        })?;
+    }
     let init_path = out_dir.join("__init__.py");
     std::fs::write(&init_path, &init)
         .with_context(|| format!("writing {}", init_path.display()))?;
 
+    // stale files from a previous run (a renamed hand-written layer, a
+    // re-claimed protocol) must not linger in the committed tree — the
+    // drift gate would fail on them anyway, name them here.
+    let expected: std::collections::HashSet<String> = registry
+        .iter()
+        .map(|(m, _)| format!("{}.py", m))
+        .chain(std::iter::once("__init__.py".to_string()))
+        .collect();
+    if let Ok(entries) = std::fs::read_dir(&out_dir) {
+        for entry in entries.flatten() {
+            if let Some(name) = entry.file_name().to_str() {
+                if name.ends_with(".py") && !expected.contains(name) {
+                    eprintln!(
+                        "gen-scapy-pkg: removing stale {} (not in the current registry)",
+                        name
+                    );
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+
+    let covered = built.len() + claimed.len();
     eprintln!(
-        "\nWrote {} modules + __init__.py to {} ({} gap protocols had no extractable IR)",
+        "\nWrote {} generated + {} hand-written modules and __init__.py to {} \
+         ({} of {} gap protocols covered; {} had no extractable IR)",
         built.len(),
+        handwritten.len(),
         out_dir.display(),
-        gap.gap.len() - built.len()
+        covered,
+        gap.gap.len(),
+        gap.gap.len() - covered
     );
     Ok(())
 }

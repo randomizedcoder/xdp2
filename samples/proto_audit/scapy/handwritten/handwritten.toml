@@ -1,0 +1,96 @@
+# Hand-written scapy layers of the proto_audit package
+# (scapy-generation-plan.md Phase 5).
+#
+# Each entry is a module in this directory that `gen-scapy-pkg` copies
+# into scapy/proto_audit/ in place of the generated modules for the
+# claimed protocols:
+#
+#   [module]
+#   protocols = canonical names the layer replaces (IR generation is
+#               skipped for them; the names must exist in the curated
+#               table — typos fail the generator)
+#   classes   = every class the module exports — merged into the
+#               package __init__ registry; the nix gate imports the
+#               module and fails when a listed class is missing or a
+#               public Packet/Field subclass is unlisted
+#
+# Suites live in test/<module>.uts and run as the
+# proto-audit-scapy-handwritten nix gate. The verification record of
+# each layer (golden-capture rebuilds, tshark cross-dissection, fuzz
+# robustness) lives in README.md.
+
+[ecpri]
+protocols = ["eCPRI"]
+classes = [
+    "eCPRI",
+    "ECPRI_IQ_Data",
+    "ECPRI_Bit_Seq",
+    "ECPRI_RT_Control",
+    "ECPRI_Gen_Data_Transfer",
+    "ECPRI_One_Way_Delay_Measure",
+]
+
+[sflow]
+protocols = ["sFlow", "SFLOW_V5"]
+classes = [
+    "sFlowDatagram",
+    "sFlowFlowSample",
+    "sFlowCountersSample",
+    "sFlowExpandedFlowSample",
+    "sFlowExpandedCountersSample",
+    "sFlowRawPacketHeader",
+    "sFlowEthernetFrame",
+    "sFlowExtendedSwitch",
+    "sFlowExtendedRouter",
+    "sFlowGenericInterfaceCounters",
+    "sFlowEthernetCounters",
+    "sFlowVlanCounters",
+    "sFlowUnknownSample",
+    "sFlowUnknownRecord",
+]
+
+[twamp]
+protocols = ["TWAMP"]
+classes = [
+    "TWAMPServerGreeting",
+    "TWAMPSetupResponse",
+    "TWAMPServerStart",
+    "TWAMPRequestTWSession",
+    "TWAMPAcceptSession",
+    "TWAMPStartSessions",
+    "TWAMPStartSessionsAck",
+    "TWAMPStopSessions",
+    "TWAMPTestSender",
+    "TWAMPTestReflector",
+    "OWAMPTest",
+    "TWAMPErrorEstimate",
+    "TWAMPTimeStampField",
+    "TWAMPAddressField",
+]
+
+[nvme]
+protocols = [
+    "NVMe_TCP",
+    "NVMe_TCP_ICReq",
+    "NVMe_TCP_ICResp",
+    "NVMe_TCP_R2T",
+    "NVMe_TCP_Data",
+    "NVMe_TCP_Rsp",
+]
+classes = [
+    "NVMeTCP",
+    "NVMeTCPICReq",
+    "NVMeTCPICResp",
+    "NVMeTCPH2CTerm",
+    "NVMeTCPC2HTerm",
+    "NVMeTCPCapsuleCmd",
+    "NVMeTCPCapsuleResp",
+    "NVMeTCPR2T",
+    "NVMeTCPH2CData",
+    "NVMeTCPC2HData",
+    "NVMeCommand",
+    "NVMeCompletion",
+    "NVMeSgl",
+    "NVMeSglKeyed",
+    "NVMeSglField",
+]
