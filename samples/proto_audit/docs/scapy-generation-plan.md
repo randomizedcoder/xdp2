@@ -365,13 +365,29 @@ package itself (Phase 5).
 hand-written layers in-tree; `.#proto-audit-scapy-handwritten` green;
 the no-IR count dropping under ratchets.
 
+**Status (first pass):** the four Phase 4.3 kits are absorbed and
+GUE is the first new hand-written layer (draft-ietf-intarea-gue-09,
+`scapy/handwritten/gue.py` + 32-test suite). Its P flag is bit 0 of
+the big-endian flags word and REMCSUM is bit 31 of the private-flags
+word (the kernel's `htons(1<<0)` / `htonl(1<<31)` — the golden
+captures pin both; tshark displays `flags.reserved` mask-shifted, so
+field comparisons shift by one). Verified against the Wireshark
+master dissector (`proto-audit-tshark-master`, rev 6aae7897): golden
+rebuilds of all 24 `gue_coverage.pcap` frames plus the `gue.pcapng`/
+`gue-remcsum.pcapng` frames byte-exact; 204 semantic field checks
+against the PDML, 0 mismatches; 3244 mutation/truncation trials with
+0 crashes. Variant 1 hands dissection straight to IP/IPv6 via
+`dispatch_hook` (invalid inner IP versions stay visible as
+`GUEDirect`); truncated headers fall back to Raw through the stack,
+matching the dissector's expert-info behavior.
+
 ## 5. Milestones
 
 | Milestone | Metric |
 |---|---|
 | M1 (Phase 0) | ✅ Bucket table for all 390 failures; ratchet gate in CI (`proto-audit-scapy-crossgen`) |
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
-| M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) |
+| M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) — 114 after the OCSP route correction (Phase 5: OCSP rides HTTP, not TCP:80) |
 | M4 (Phase 3) | ✅ First byte-exact build ratchet (410/567; `proto-audit-scapy-build` gate); 0 first-diff |
 | M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (217 layers, drift + smoke gate); kits verified — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) (submitted; the in-repo home is the package) |
 | M6 (Phase 5) | ⬜ Hand-written layers absorbed into the package (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; no-IR count 139 → ratcheting down |

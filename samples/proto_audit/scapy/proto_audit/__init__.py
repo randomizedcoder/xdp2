@@ -60,7 +60,7 @@ from .glbp import GLBP
 from .gre6 import GRE6
 from .gre_cisco import GRE_Cisco
 from .gtp_v0 import GTP_V0
-from .gue import GUE
+from .gue import GUE, GUEDirect, GUEPriv
 from .http3 import HTTP3
 from .ioam6 import IOAM6
 from .ipv6_rpl import IPv6_RPL
@@ -291,6 +291,8 @@ __all__ = [
     "GRE_Cisco",
     "GTP_V0",
     "GUE",
+    "GUEDirect",
+    "GUEPriv",
     "HTTP3",
     "IOAM6",
     "IPv6_RPL",

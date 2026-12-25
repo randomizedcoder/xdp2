@@ -94,3 +94,11 @@ classes = [
     "NVMeSglKeyed",
     "NVMeSglField",
 ]
+
+[gue]
+protocols = ["GUE"]
+classes = [
+    "GUE",
+    "GUEDirect",
+    "GUEPriv",
+]
