@@ -250,9 +250,10 @@ measured), plus the not-yet-measured no-capture buckets.
 | 5.5 | Exceptions list finalized (every non-passing protocol has a reason) | ✅ | 2026-12-26 | 8 measured exceptions itemized (5.15 table) + no-capture buckets; 6 target-missing + 1 zero-field-with-target + the FCOE_FIP oracle exception triaged in 5.10–5.15 |
 
 **Acceptance:** every curated protocol either passes ByteExact/FieldExact on ≥1
-pcap or appears on the exceptions list. — ◐ 513 ByteExact of 520 measured
-(98.7%); 8 measured exceptions itemized above (live list in the increment-5.15
-exceptions table); see also the burn-down below and the gap-burn-down history.
+pcap or appears on the exceptions list. — ◐ 515 ByteExact of 520 measured
+(99.0%); 6 measured exceptions itemized above (live list in the increment-5.15
+exceptions table, minus IEC-MMS/Memcache resolved by 5.16); see also the
+burn-down below and the gap-burn-down history.
 
 **Gap burn-down (fill in per milestone):**
 
@@ -268,6 +269,7 @@ exceptions table); see also the burn-down below and the gap-burn-down history.
 | 2026-12-26 (inc 5.13) | 59 curated zero-pcap (1 routable = FCOE_FIP exception; 58 non-routable: 36 UET cluster + 18 NL_* + HiGig2/IOAM6/NVMe/PDCP) | 490/503 | 0 | 0 | 13 passthrough (12 target-missing + 1 zero-field): the OMI no-capture eight measured byte_exact; MARKER graduated via #40 corpus-PDML IR |
 | 2026-12-26 (inc 5.14) | 42 curated zero-pcap (1 routable = FCOE_FIP exception; 41 non-routable: 36 UET cluster + HiGig2/IOAM6/NVMe/PDCP + NL_Diag_PragueInfo def-less) | 507/520 | 0 | 0 | 13 passthrough (12 target-missing + 1 zero-field): the NL_* netlink family measured byte_exact (17 of 18; PragueInfo is def-less) |
 | 2026-12-26 (inc 5.15) | 42 curated zero-pcap (1 routable = FCOE_FIP exception; 41 non-routable: 36 UET cluster + HiGig2/IOAM6/NVMe/PDCP + NL_Diag_PragueInfo def-less) | 513/520 | 0 | 0 | 8 measured exceptions (7 passthrough: 6 target-missing + 1 zero-field; + the FCOE_FIP oracle exception), all itemized in the live exceptions table |
+| 2026-12-26 (inc 5.16) | 42 curated zero-pcap (unchanged — the scapy-generation plan's template-IR increment, not a template one) | 515/520 | 0 | 0 | 6 measured exceptions (5 passthrough: 4 target-missing + 1 zero-field; + the FCOE_FIP oracle exception): IEC-MMS and Memcache flip passthrough → byte_exact — the new template-IR defs (scapy-generation-plan Phase 5 third leg) give their round-trip a real parse target |
 
 **Exceptions list (fill in as discovered):** superseded by the itemized live
 table in the increment history above (all 8 measured exceptions + the

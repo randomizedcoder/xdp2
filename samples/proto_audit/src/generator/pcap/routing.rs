@@ -665,7 +665,10 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("PIMv6", "IPv6", "next_header", 103),
     ("VXLAN_GPB", "UDP", "dst_port", 4789),
     ("DNS_TCP", "TCP", "dst_port", 53),
-    ("DoH", "TCP", "dst_port", 80),
+    // DoH rides HTTP; 8080 (an http dissector port) keeps the bind off
+    // TCP's scapy-default dport 80 — claiming the default steals every
+    // sport-only build (the TWAMP kit's TCP(sport=862) greeting hit it)
+    ("DoH", "TCP", "dst_port", 8080),
     ("DoT", "TCP", "dst_port", 853),
     // FCP (SCSI via FC) rides its parent FC frame — see the FC-family routes below
     ("FCOE_FIP", "Ethernet", "ether_type", 0x8914),
