@@ -200,6 +200,7 @@ pub fn parse_packet_as(
                 first_fit = Some((cand.clone(), parsed.clone()));
             }
             let avail_after = data.len().saturating_sub(offset + parsed.header_len);
+            let avail = data.len().saturating_sub(offset);
             let dbg = std::env::var("P2_DEBUG").is_ok();
             if dbg {
                 eprintln!(
@@ -241,6 +242,34 @@ pub fn parse_packet_as(
                     break;
                 }
                 None => {
+                    // Decode-as room: a LEAF candidate that consumes the
+                    // whole record starves a decode-as target whose defs
+                    // fit only part of it (CAN's 16-byte kernel frame def
+                    // vs the 9-byte etherparse one — UDS/ISO-TP/OBD2 ride
+                    // the frame payload). A dispatching parent is exempt:
+                    // its child may arrive as an opcode overlay that
+                    // re-describes the parent's own bytes (the iSCSI BHS
+                    // *is* the opcode PDU), so "no room" would skip a
+                    // correct def. Yield to a shorter def that leaves the
+                    // target room; the greedy one remains the fallback
+                    // when nothing shorter fits.
+                    if let Some(t) = target {
+                        if t != proto
+                            && offset + parsed.header_len == data.len()
+                            && ctx
+                                .def_candidates(t)
+                                .iter()
+                                .any(|c| (c.min_header_bits as usize + 7) / 8 < avail)
+                        {
+                            if dbg {
+                                eprintln!(
+                                    "[p2]   retry: {} consumes the record; decode-as target {} needs room",
+                                    cand.name, t
+                                );
+                            }
+                            continue;
+                        }
+                    }
                     def = Some((cand, parsed)); // leaf: no child to starve
                     break;
                 }

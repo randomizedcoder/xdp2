@@ -1569,7 +1569,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .xdp2("xdp2_parse_sflow")
             .tshark("sflow").variable()
             .rfcs(&[3176])
-            .etherparse("sFlowHeader", "src/proto_audit/sflow.rs")
+            .etherparse("SflowHeader", "src/proto_audit/sflow.rs")
             .libpcap("sflow_header", "pcap/proto_audit/sflow.h"),
         PN::new("GTPv2-C", 8)
             .xdp2("xdp2_parse_gtpv2_c")
@@ -1627,17 +1627,17 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
         // ── Phase 5b: Telecom / Signaling ──
         PN::new("SCCP", 5)
             .xdp2("xdp2_parse_sccp").tshark("sccp").variable()
-            .etherparse("SCCPHeader", "src/proto_audit/sccp.rs")
+            .etherparse("SccpHeader", "src/proto_audit/sccp.rs")
             .libpcap("sccp_header", "pcap/proto_audit/sccp.h"),
         PN::new("M3UA", 8)
             .xdp2("xdp2_parse_m3ua").scapy("M3UA").tshark("m3ua").variable()
             .rfcs(&[4666])
-            .etherparse("M3UAHeader", "src/proto_audit/m3ua.rs")
+            .etherparse("M3uaHeader", "src/proto_audit/m3ua.rs")
             .libpcap("m3ua_header", "pcap/proto_audit/m3ua.h"),
         PN::new("M2PA", 8)
             .xdp2("xdp2_parse_m2pa").tshark("m2pa").variable()
             .rfcs(&[4165])
-            .etherparse("M2PAHeader", "src/proto_audit/m2pa.rs")
+            .etherparse("M2paHeader", "src/proto_audit/m2pa.rs")
             .libpcap("m2pa_header", "pcap/proto_audit/m2pa.h"),
         PN::new("SUA", 8)
             .xdp2("xdp2_parse_sua").tshark("sua").variable()
@@ -1646,7 +1646,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .libpcap("sua_header", "pcap/proto_audit/sua.h"),
         PN::new("ISUP", 3)
             .xdp2("xdp2_parse_isup").tshark("isup").variable()
-            .etherparse("ISUPHeader", "src/proto_audit/isup.rs")
+            .etherparse("IsupHeader", "src/proto_audit/isup.rs")
             .libpcap("isup_header", "pcap/proto_audit/isup.h"),
         PN::new("TCAP", 2)
             .xdp2("xdp2_parse_tcap").tshark("tcap").variable()
@@ -1684,7 +1684,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
         PN::new("MEGACO", 4)
             .xdp2("xdp2_parse_megaco").scapy("MEGACO").tshark("megaco").variable()
             .rfcs(&[3525])
-            .etherparse("MEGACOHeader", "src/proto_audit/megaco.rs")
+            .etherparse("MegacoHeader", "src/proto_audit/megaco.rs")
             .libpcap("megaco_header", "pcap/proto_audit/megaco.h"),
         PN::new("H323", 3)
             .xdp2("xdp2_parse_h323").tshark("h323").variable()
@@ -1766,7 +1766,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .libpcap("radiotap_header", "pcap/proto_audit/radiotap.h"),
         PN::new("PPI", 8)
             .xdp2("xdp2_parse_ppi").tshark("ppi").variable()
-            .etherparse("PPIHeader", "src/proto_audit/ppi.rs")
+            .etherparse("PpiHeader", "src/proto_audit/ppi.rs")
             .libpcap("ppi_header", "pcap/proto_audit/ppi.h"),
         PN::new("AVTP", 12)
             .xdp2("xdp2_parse_avtp").scapy("AVTP").tshark("avtp").variable()
@@ -1811,7 +1811,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
         // ── Database / Application ──
         PN::new("MySQL", 4)
             .xdp2("xdp2_parse_mysql").tshark("mysql").variable()
-            .etherparse("MySQLHeader", "src/proto_audit/mysql.rs")
+            .etherparse("MysqlHeader", "src/proto_audit/mysql.rs")
             .libpcap("mysql_header", "pcap/proto_audit/mysql.h"),
         PN::new("PostgreSQL", 5)
             .xdp2("xdp2_parse_postgresql").tshark("pgsql").variable()
@@ -1987,7 +1987,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
         // ── Storage / SAN ──
         PN::new("FCP", 24)
             .xdp2("xdp2_parse_fcp").tshark("fcp").variable()
-            .etherparse("FCPHeader", "src/proto_audit/fcp.rs")
+            .etherparse("FcpHeader", "src/proto_audit/fcp.rs")
             .libpcap("fcp_header", "pcap/proto_audit/fcp.h"),
         PN::new("FCOE_FIP", 2)
             .xdp2("xdp2_parse_fcoe_fip").tshark("fip").variable()
@@ -2369,28 +2369,36 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
 
         // SoupBinTCP transport (wraps ITCH/OUCH payloads)
         PN::new("SoupBinTCP_PacketHeader", 3)
+            .etherparse("SoupBinTCP_PacketHeaderHeader", "src/proto_audit/soupbintcp_packetheader.rs")
             .omi("PacketHeaderT", "nasdaq/Nasdaq.Common.SoupBinTcp.Ouch.v3.0.h"),
         PN::new("SoupBinTCP_LoginRequest", 46)
+            .etherparse("SoupBinTCP_LoginRequestHeader", "src/proto_audit/soupbintcp_loginrequest.rs")
             .omi("LoginRequestPacketT", "nasdaq/Nasdaq.Common.SoupBinTcp.Ouch.v3.0.h"),
         PN::new("SoupBinTCP_LoginAccepted", 30)
+            .etherparse("SoupBinTCP_LoginAcceptedHeader", "src/proto_audit/soupbintcp_loginaccepted.rs")
             .omi("LoginAcceptedPacketT", "nasdaq/Nasdaq.Common.SoupBinTcp.Ouch.v3.0.h"),
         PN::new("SoupBinTCP_LoginRejected", 1)
+            .etherparse("SoupBinTCP_LoginRejectedHeader", "src/proto_audit/soupbintcp_loginrejected.rs")
             .omi("LoginRejectedPacketT", "nasdaq/Nasdaq.Common.SoupBinTcp.Ouch.v3.0.h"),
         PN::new("SoupBinTCP_SequencedData", 1)
+            .etherparse("SoupBinTCP_SequencedDataHeader", "src/proto_audit/soupbintcp_sequenceddata.rs")
             .omi("SequencedDataPacketT", "nasdaq/Nasdaq.Common.SoupBinTcp.Ouch.v3.0.h"),
 
         // Nasdaq ITCH v5.0 (TotalView) — market data feed
         PN::new("ITCH v5 SystemEvent", 6)
             .xdp2("xdp2_parse_itch_v5_system_event")
+            .etherparse("ITCH_v5_SystemEventHeader", "src/proto_audit/itch_v5_systemevent.rs")
             .omi("SystemEventMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h"),
         PN::new("ITCH v5 StockDirectory", 26)
             .xdp2("xdp2_parse_itch_v5_stock_directory")
+            .etherparse("ITCH_v5_StockDirectoryHeader", "src/proto_audit/itch_v5_stockdirectory.rs")
             .omi("StockDirectoryMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h"),
         // tshark dissector name for ITCH v5.0 OMI Lua (shared across all messages).
         // Per-message sub-field extraction is a Phase 2b refinement; current
         // extraction returns a superset of the packet including session/seq/header.
         PN::new("ITCH v5 StockTradingAction", 19)
             .xdp2("xdp2_parse_itch_v5_stock_trading_action")
+            .etherparse("ITCH_v5_StockTradingActionHeader", "src/proto_audit/itch_v5_stocktradingaction.rs")
             .omi("StockTradingActionMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h")
             .tshark("nasdaq.nsmequities.totalview.itch.v5.0.lua")
             .omi_tshark(
@@ -2400,6 +2408,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             ),
         PN::new("ITCH v5 AddOrder", 30)
             .xdp2("xdp2_parse_itch_v5_add_order")
+            .etherparse("ITCH_v5_AddOrderHeader", "src/proto_audit/itch_v5_addorder.rs")
             .omi("AddOrderNoMpidAttributionMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h")
             .tshark("nasdaq.nsmequities.totalview.itch.v5.0.lua")
             .omi_tshark(
@@ -2409,9 +2418,11 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             ),
         PN::new("ITCH v5 AddOrderMPID", 34)
             .xdp2("xdp2_parse_itch_v5_add_order_mpid")
+            .etherparse("ITCH_v5_AddOrderMPIDHeader", "src/proto_audit/itch_v5_addordermpid.rs")
             .omi("AddOrderWithMpidAttributionMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h"),
         PN::new("ITCH v5 OrderExecuted", 25)
             .xdp2("xdp2_parse_itch_v5_order_executed")
+            .etherparse("ITCH_v5_OrderExecutedHeader", "src/proto_audit/itch_v5_orderexecuted.rs")
             .omi("OrderExecutedMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h")
             .tshark("nasdaq.nsmequities.totalview.itch.v5.0.lua")
             .omi_tshark(
@@ -2421,12 +2432,15 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             ),
         PN::new("ITCH v5 OrderExecutedWithPrice", 30)
             .xdp2("xdp2_parse_itch_v5_order_executed_with_price")
+            .etherparse("ITCH_v5_OrderExecutedWithPriceHeader", "src/proto_audit/itch_v5_orderexecutedwithprice.rs")
             .omi("OrderExecutedWithPriceMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h"),
         PN::new("ITCH v5 OrderCancel", 17)
             .xdp2("xdp2_parse_itch_v5_order_cancel")
+            .etherparse("ITCH_v5_OrderCancelHeader", "src/proto_audit/itch_v5_ordercancel.rs")
             .omi("OrderCancelMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h"),
         PN::new("ITCH v5 OrderDelete", 13)
             .xdp2("xdp2_parse_itch_v5_order_delete")
+            .etherparse("ITCH_v5_OrderDeleteHeader", "src/proto_audit/itch_v5_orderdelete.rs")
             .omi("OrderDeleteMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h")
             .tshark("nasdaq.nsmequities.totalview.itch.v5.0.lua")
             .omi_tshark(
@@ -2436,6 +2450,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             ),
         PN::new("ITCH v5 OrderReplace", 29)
             .xdp2("xdp2_parse_itch_v5_order_replace")
+            .etherparse("ITCH_v5_OrderReplaceHeader", "src/proto_audit/itch_v5_orderreplace.rs")
             .omi("OrderReplaceMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h")
             .tshark("nasdaq.nsmequities.totalview.itch.v5.0.lua")
             .omi_tshark(
@@ -2445,18 +2460,22 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             ),
         PN::new("ITCH v5 NonCrossTrade", 38)
             .xdp2("xdp2_parse_itch_v5_non_cross_trade")
+            .etherparse("ITCH_v5_NonCrossTradeHeader", "src/proto_audit/itch_v5_noncrosstrade.rs")
             .omi("NonCrossTradeMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h"),
         PN::new("ITCH v5 CrossTrade", 39)
             .xdp2("xdp2_parse_itch_v5_cross_trade")
+            .etherparse("ITCH_v5_CrossTradeHeader", "src/proto_audit/itch_v5_crosstrade.rs")
             .omi("CrossTradeMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h"),
         PN::new("ITCH v5 BrokenTrade", 19)
             .xdp2("xdp2_parse_itch_v5_broken_trade")
+            .etherparse("ITCH_v5_BrokenTradeHeader", "src/proto_audit/itch_v5_brokentrade.rs")
             .omi("BrokenTradeMessageT", "nasdaq/Nasdaq.Equities.TotalView.Itch.v5.0.h"),
 
         // CBOE PITCH v2 (BYX Equities Depth-of-Book — chosen because OMI ships
         // Byx sample PCAPs; Bzx has identical wire layout but no PCAPs.)
         PN::new("PITCH v2 AddOrderShort", 26)
             .xdp2("xdp2_parse_pitch_v2_add_order_short")
+            .etherparse("PITCH_v2_AddOrderShortHeader", "src/proto_audit/pitch_v2_addordershort.rs")
             .omi("AddOrderShortMessageT", "cboe/Cboe.Byx.Equities.DepthOfBook.Pitch.v2.41.29.h")
             .tshark("cboe.byx.equities.depthofbook.pitch.v2.41.29.lua")
             .omi_tshark(
@@ -2466,26 +2485,32 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             ),
         PN::new("PITCH v2 AddOrderLong", 34)
             .xdp2("xdp2_parse_pitch_v2_add_order_long")
+            .etherparse("PITCH_v2_AddOrderLongHeader", "src/proto_audit/pitch_v2_addorderlong.rs")
             .omi("AddOrderLongMessageT", "cboe/Cboe.Byx.Equities.DepthOfBook.Pitch.v2.41.29.h"),
         PN::new("PITCH v2 OrderExecuted", 26)
             .xdp2("xdp2_parse_pitch_v2_order_executed")
+            .etherparse("PITCH_v2_OrderExecutedHeader", "src/proto_audit/pitch_v2_orderexecuted.rs")
             .omi("OrderExecutedMessageT", "cboe/Cboe.Byx.Equities.DepthOfBook.Pitch.v2.41.29.h"),
 
         // CME Simple Binary Encoding (MDP 3.0) — little-endian
         PN::new("SBE_MDP3_MessageHeader", 8)
+            .etherparse("SBE_MDP3_MessageHeaderHeader", "src/proto_audit/sbe_mdp3_messageheader.rs")
             .omi("MessageHeaderT", "cme/Cme.Futures.Mdp3.Sbe.v1.13.h"),
         PN::new("SBE_MDP3_BinaryPacketHeader", 12)
+            .etherparse("SBE_MDP3_BinaryPacketHeaderHeader", "src/proto_audit/sbe_mdp3_binarypacketheader.rs")
             .omi("BinaryPacketHeaderT", "cme/Cme.Futures.Mdp3.Sbe.v1.13.h"),
 
         // Eurex T7 EOBI (Enhanced Order Book Interface) — little-endian
         // v12.0 entry kept for c-struct coverage; no sample PCAPs in omi-data-packets for v12.
         PN::new("EOBI_TradeReport", 16)
+            .etherparse("EOBI_TradeReportHeader", "src/proto_audit/eobi_tradereport.rs")
             .omi("TradeReportT", "eurex/Eurex.Derivatives.Eobi.T7.v12.0.h"),
 
         // Eurex T7 EOBI v3.0 — messages with full c-struct + Lua + PCAP triangle.
         // Lua proto name lowercased = `eurex.derivatives.eobi.t7.v3.0.lua`;
         // per-message PDML field follows the same struct-name lowercase pattern.
         PN::new("EOBI_v3_OrderAdd", 40)
+            .etherparse("EOBI_v3_OrderAddHeader", "src/proto_audit/eobi_v3_orderadd.rs")
             .omi("OrderAddT", "eurex/Eurex.Derivatives.Eobi.T7.v3.0.h")
             .tshark("eurex.derivatives.eobi.t7.v3.0.lua")
             .omi_tshark(
@@ -2494,6 +2519,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
                 "eurex.derivatives.eobi.t7.v3.0.orderadd",
             ),
         PN::new("EOBI_v3_SnapshotOrder", 24)
+            .etherparse("EOBI_v3_SnapshotOrderHeader", "src/proto_audit/eobi_v3_snapshotorder.rs")
             .omi("SnapshotOrderT", "eurex/Eurex.Derivatives.Eobi.T7.v3.0.h")
             .tshark("eurex.derivatives.eobi.t7.v3.0.lua")
             .omi_tshark(
@@ -2502,6 +2528,7 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
                 "eurex.derivatives.eobi.t7.v3.0.snapshotorder",
             ),
         PN::new("EOBI_v3_Heartbeat", 8)
+            .etherparse("EOBI_v3_HeartbeatHeader", "src/proto_audit/eobi_v3_heartbeat.rs")
             .omi("HeartbeatT", "eurex/Eurex.Derivatives.Eobi.T7.v3.0.h")
             .tshark("eurex.derivatives.eobi.t7.v3.0.lua")
             .omi_tshark(
