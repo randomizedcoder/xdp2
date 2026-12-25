@@ -263,6 +263,7 @@ from .uet_ses_std_som_ov import UETSESStdSOMOV
 from .uet_ses_withdata_response import UETSESWithDataResponse
 from .vxlan_gbp import VXLAN_GBP
 from .vxlan_gpb import VXLAN_GPB
+from .websocket import WebSocket
 from .wol import WoL
 from .wpa_eapol_key import WPA_EAPOL_Key
 from .y1731 import Y1731
@@ -558,6 +559,7 @@ __all__ = [
     "UETSESWithDataResponse",
     "VXLAN_GBP",
     "VXLAN_GPB",
+    "WebSocket",
     "WoL",
     "WPA_EAPOL_Key",
     "Y1731",

@@ -601,7 +601,10 @@ pub(super) fn try_discovered_route(
 /// Prefers kernel fields (most accurate struct layout), supplemented by scapy defaults.
 pub(crate) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::ProtocolDef> {
     // Try each source in priority order
-    let source_priority = ["kernel", "xdp2_headers", "ue_spec", "xtcp2", "omi", "scapy", "tshark", "etherparse"];
+    let source_priority = [
+        "kernel", "xdp2_headers", "ue_spec", "xtcp2", "omi", "kaitai", "scapy", "tshark",
+        "etherparse",
+    ];
     let mut best: Option<ir::ProtocolDef> = None;
 
     for source in &source_priority {
@@ -679,7 +682,8 @@ pub(crate) fn all_fields_foreign(d: &ir::ProtocolDef) -> bool {
 /// — the fits-aware walk picks the def that matches the wire.
 pub(crate) fn build_rich_ir_candidates(proto: &str, paths: &SourcePaths) -> Vec<ir::ProtocolDef> {
     let source_priority = [
-        "kernel", "xdp2_headers", "ue_spec", "xtcp2", "omi", "scapy", "tshark", "etherparse",
+        "kernel", "xdp2_headers", "ue_spec", "xtcp2", "omi", "kaitai", "scapy", "tshark",
+        "etherparse",
     ];
     let mut cands: Vec<(usize, ir::ProtocolDef)> = Vec::new();
     for (i, source) in source_priority.iter().enumerate() {

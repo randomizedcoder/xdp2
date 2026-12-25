@@ -391,14 +391,19 @@ is worse than none: a tshark slot on a carrier protocol grafts a
 foreign tree (DCBX → "lldp", DoT → "dns", XMPP → xml.* only) and a
 version-mismatched capture lies (the corpus "vrrp" is V2 with auth
 fields — wrong for VRRP_IPv6; "snmp" is a community-string capture —
-wrong for SNMPv3; "ptp" is v2 — wrong for PTP_V1). Landed 34 claims
-(CIFS/smb, IEC_104, ISUP, RANAP, M2PA, TCAP, MySQL, PostgreSQL, FTP,
-IMAP, POP3, Telnet, RADIUS ACCT/COA, ESP_NULL, FCP, FIP ×2, LISP,
-WCCP, 802.11 data, LLDP 802.1AB, MPLS-TP/PW, PFC/MARKER via
-MAC-control, NFS, MSDP, MGCP, WoL, Opus): package 218 → **252 of
-339** (no-IR 121 → 87), build 410 → **433** byte-exact, stack 114 →
-**133** chained, cross-gen 418 → **449**. `gen-scapy-pkg` now prints
-the remaining no-IR list (the Phase 5 worklist).
+wrong for SNMPv3; "ptp" is v2 — wrong for PTP_V1). Landed 34 corpus
+claims + kaitai WebSocket (CIFS/smb, IEC_104, ISUP, RANAP, M2PA, TCAP,
+MySQL, PostgreSQL, FTP, IMAP, POP3, Telnet, RADIUS ACCT/COA, ESP_NULL,
+FCP, FIP ×2, LISP, WCCP, 802.11 data, LLDP 802.1AB, MPLS-TP/PW,
+PFC/MARKER via MAC-control, NFS, MSDP, MGCP, WoL, Opus): package 218 →
+**253 of 339** (no-IR 121 → 86), build 410 → **434** byte-exact, stack
+114 → **134** chained, cross-gen 418 → **450** (the kaitai source
+joined the priority list — only `websocket.ksy` matches a curated name
+by stem, so the blast radius was one module). `gen-scapy-pkg` now
+prints the remaining no-IR list (the Phase 5 worklist). The remaining
+86 are slot-less in every source the repo owns — they exist only as
+Wireshark C dissectors, so their paths are the Lua/ASN.1 extractors or
+hand-written layers.
 
 ## 5. Milestones
 
@@ -407,9 +412,9 @@ the remaining no-IR list (the Phase 5 worklist).
 | M1 (Phase 0) | ✅ Bucket table for all 390 failures; ratchet gate in CI (`proto-audit-scapy-crossgen`) |
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
 | M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) — 114 after the OCSP route correction (Phase 5: OCSP rides HTTP, not TCP:80) |
-| M4 (Phase 3) | ✅ Byte-exact build ratchet (`proto-audit-scapy-build` gate) — 410 → **433** with the Phase 5 corpus-IR claims; 0 first-diff |
+| M4 (Phase 3) | ✅ Byte-exact build ratchet (`proto-audit-scapy-build` gate) — 410 → **434** with the Phase 5 corpus-IR claims; 0 first-diff |
 | M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (246 modules, drift + smoke gate); kits verified — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) (submitted; the in-repo home is the package) |
-| M6 (Phase 5) | ⏳ Under way: hand-written layers absorbed (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; corpus-PDML IR claims land the first no-IR drop (121 → 87); stack 114 → **133**, cross-gen 418 → **449** |
+| M6 (Phase 5) | ⏳ Under way: hand-written layers absorbed (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; corpus-PDML IR claims land the first no-IR drop (121 → 86); stack 114 → **134**, cross-gen 418 → **450** |
 
 ## 6. Non-goals
 
