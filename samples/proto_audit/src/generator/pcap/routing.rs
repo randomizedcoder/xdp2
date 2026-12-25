@@ -64,6 +64,26 @@ pub fn root_for_link_type(dlt: u32) -> Option<&'static str> {
         .map(|(root, _)| *root)
 }
 
+/// Root preference under a decode-as target: some DLTs host several root
+/// protocols (DLT 227 = CAN, CAN_FD and CAN_XL all register it; classic CAN
+/// wins for generic parses because it is declared first). When an explicit
+/// target names one of this DLT's roots, prefer the target's own root — a
+/// CAN FD record that classic CAN can also claim would otherwise never
+/// reach the CAN FD layer. Without a matching target the generic first
+/// registration stands.
+pub fn root_for_link_type_as(dlt: u32, target: Option<&str>) -> Option<&'static str> {
+    if let Some(t) = target {
+        let key = route_key(t);
+        if let Some((root, _)) = LINK_ROOTS
+            .iter()
+            .find(|(root, d)| *d == dlt && route_key(root) == key)
+        {
+            return Some(root);
+        }
+    }
+    root_for_link_type(dlt)
+}
+
 /// The stack routing table: (child, parent, parent_dispatch_field,
 /// dispatch_value). P2 (`packet_parser`) walks packets by these routes; the
 /// generator builds stacks with them.
