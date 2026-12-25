@@ -2663,8 +2663,12 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 .with_endian(Endian::Big)
                 .with_default_value("0"),
         ])),
-        // LLDP-MED Capabilities TLV (OUI 00-12-BB, subtype 1)
-        "LLDP_MED" => Some(ProtocolDef::new("LLDP_MED", 88).with_fields(vec![
+        // LLDP-MED Capabilities TLV (OUI 00-12-BB, subtype 1).
+        // Both spellings: build_rich_ir passes the raw canonical (hyphen —
+        // "LLDP-MED") while routing normalizes to "lldp_med"; a lone
+        // underscore key never fired for the canonical (LLDP-MED stayed
+        // no-IR) — the OPC-UA arm pattern applies.
+        "LLDP-MED" | "LLDP_MED" => Some(ProtocolDef::new("LLDP_MED", 88).with_fields(vec![
             FieldDef::new("tlv_type", 0, 7, FieldType::Enum)
                 .with_endian(Endian::Big)
                 .with_default_value("127"),
