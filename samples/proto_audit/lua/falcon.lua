@@ -44,7 +44,7 @@
 if _G["_proto_audit_pack_falcon"] then return end
 _G["_proto_audit_pack_falcon"] = true
 local PKT_TYPES = {
-    [0] = "Pull Request", [3] = "Pull Data", [5] = "Push Data",
+    [0] = "Pull Request", [1] = "Reserved (base header)", [3] = "Pull Data", [5] = "Push Data",
     [6] = "Resync", [8] = "NACK", [9] = "Base ACK", [10] = "Extended ACK",
 }
 local PROTO_TYPES = { [2] = "RDMA", [3] = "NVMe" }
@@ -309,9 +309,27 @@ function nack.dissector(tvb, pinfo, tree)
     t:add(nkf.ulp_nack_code, tvb(39, 1))
 end
 
+-- ── Reserved / base header (falcon_base_hdr, 24 bytes: the bare base
+-- header with no message payload — packet_type 1; the name-table
+-- Falcon-Base-Hdr .tshark() maps to this Lua Proto) ──
+local base_hdr_p, bhf = msg_proto("falcon.base_hdr", "Falcon Base Header")
+bhf.reserved_word16 = ProtoField.uint32("falcon.base_hdr.reserved_word16", "Reserved (timestamp_t1 position)", base.HEX)
+bhf.reserved_word20 = ProtoField.uint32("falcon.base_hdr.reserved_word20", "Reserved (timestamp_t2 position)", base.HEX)
+
+function base_hdr_p.dissector(tvb, pinfo, tree)
+    pinfo.cols.protocol = "Falcon"
+    pinfo.cols.info = "Falcon Base Header"
+    local t = tree:add(base_hdr_p, tvb())
+    add_base(t, tvb, bhf, "reserved_word16", "reserved_word20")
+    if tvb:len() > 24 then
+        t:add(bhf.reserved_word16, tvb(24, 4))
+    end
+end
+
 -- ── Dispatcher: registered on udp.port 7777 (FALCON_UDP_PORT_NUM) ──
 local MSG_BY_TYPE = {
     [0] = { proto = "falcon.pull_request", len = 32 },
+    [1] = { proto = "falcon.base_hdr", len = 24 },
     [3] = { proto = "falcon.pull_data", len = 24 },
     [5] = { proto = "falcon.push_data", len = 28 },
     [6] = { proto = "falcon.resync", len = 32 },

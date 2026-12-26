@@ -2332,13 +2332,14 @@ fn test_wireshark_c_falcon_layers_match_name_table() {
             }
         }
     }
-    // 9 protocols in the table carry falcon.* layer names
-    // (Falcon-Base-Hdr models the shared preamble and has no layer
-    // of its own).
+    // 10 protocols in the table carry falcon.* layer names
+    // (Falcon-Base-Hdr = the packet_type-1 reserved preamble, which
+    // the plugin now registers as its own layer — lua/falcon.lua and
+    // packet-falcon.c both dissect it).
     assert_eq!(
         falcon_layers.len(),
-        9,
-        "expected 9 falcon.* layers in the name table"
+        10,
+        "expected 10 falcon.* layers in the name table"
     );
     for (canonical, tshark) in falcon_layers {
         let quoted = format!("\"{}\"", tshark);
