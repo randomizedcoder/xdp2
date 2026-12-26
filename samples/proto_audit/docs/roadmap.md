@@ -128,15 +128,18 @@ with XDP2 as the primary beneficiary.
 ### Done: PCAP Round-Trip Validation (Phase 5/6 of the [round-trip plan](pcap-roundtrip-plan.md))
 
 Corpus round-trip, per-source pcap parse, and multi-parse validation
-approaches ([validation.md](validation.md) #5–#8) are implemented: 403
-protocols measured, 338 ByteExact locally (345 under the Nix gate), 80%
-share gate + count ratchet + per-protocol no-regression gate wired into
-`nix build .#proto-audit-pcap-roundtrip`, and approach #5 (generated-vs-
-corpus framing comparison via `proto-audit framing`) measures structural
-validity against real captures (246 protocols with corpus captures, 196
-exact). The remaining passthrough set is
-dominated by hard blockers (arbitrary-port trading protocols, DLT-187 HCI,
-netlink-attr layers, RoCEv2-routed UET/Falcon).
+approaches ([validation.md](validation.md) #5–#8) are implemented: 563
+protocols measured, **560 ByteExact (99.5%)**, 3 passthrough, 0 fails
+(Phase 5 gap filling closed 2026-12-26: 179 → 560 across increments
+1–19), 80% share gate + count ratchet (`roundtrip_baseline` = 560) +
+per-protocol no-regression gate wired into `nix build
+.#proto-audit-pcap-roundtrip`, and approach #5 (generated-vs-corpus
+framing comparison via `proto-audit framing`) measures structural validity
+against real captures (246 protocols with corpus captures, 196 exact).
+The remaining passthrough set is 3 items, each with a documented reason
+(CAN_J1939 framing, SCSI generic-target, SDP text); the historical hard
+blockers (arbitrary-port trading protocols, netlink-attr layers, the
+UET/Falcon cluster) all closed in increments 5.10–5.19.
 
 ### Done: Dissector framework for the no-stock-dissector backlog — 460/460
 
