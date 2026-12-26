@@ -16,3 +16,7 @@ class SUNH(Packet):
         ShortField("daddr", 0),
     ]
     # Sanitized IR field names: __anon_union → __anon_union_2
+
+
+from scapy.layers.l2 import Ether
+bind_layers(Ether, SUNH, type=34907)

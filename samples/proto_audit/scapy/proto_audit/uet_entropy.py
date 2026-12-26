@@ -12,3 +12,7 @@ class UETEntropy(Packet):
         ShortField("entropy", 0),
         ShortField("rsvd", 0),
     ]
+
+
+from scapy.layers.inet import UDP
+bind_layers(UDP, UETEntropy, dport=4793)

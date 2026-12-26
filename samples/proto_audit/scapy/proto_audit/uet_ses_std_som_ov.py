@@ -9,11 +9,25 @@ class UETSESStdSOMOV(Packet):
     name = "UET-SES-Std-SOM-OV"
     PROTOCOL_NAME = "UET-SES-Std-SOM-OV"
     fields_desc = [
-        BitField("cmn", 0, 144),
+        BitField("rsvd1", 0, 2),
+        BitField("opcode", 0, 6),
+        BitField("version", 0, 2),
+        BitField("delivery_complete", 0, 1),
+        BitField("initiator_error", 0, 1),
+        BitField("relative_addressing", 0, 1),
+        BitField("hdr_data_present", 0, 1),
+        BitField("end_of_msg", 0, 1),
+        BitField("start_of_msg", 0, 1),
+        ShortField("message_id", 0),
+        ByteField("ri_generation", 0),
+        BitField("job_id", 0, 24),
+        BitField("rsvd2", 0, 4),
+        BitField("pid_on_fep", 0, 12),
+        BitField("rsvd3", 0, 4),
+        BitField("resource_index", 0, 12),
         LongField("buffer_offset", 0),
         IntField("initiator", 0),
-        BitField("__anon_union", 0, 64),
-        BitField("__anon_union_2", 0, 64),
+        LongField("memory_key", 0),
+        LongField("header_data", 0),
         IntField("request_length", 0),
     ]
-    # Sanitized IR field names: __anon_union → __anon_union_2

@@ -117,6 +117,23 @@ const TEMPLATE_IR_CLAIMS: &[&str] = &[
     "Zigbee_ZCL", "Zigbee_ZDP", "gNMI", "gNOI", "gRPC",
 ];
 
+/// Template-IR claims that need the TREE parse
+/// (`extract_protocol_from_pdml_tree`): tree-shaped dissectors (ASN.1/PER)
+/// nest their real layout under named size-0 PDU wrappers, which the flat
+/// parse drops (the wrappers are skipped by the def conversion anyway, so
+/// these layers yield nothing flat). Each verified: the recursive walk
+/// yields named non-hidden fields under the wrappers —
+/// S1AP (procedureCode/criticality/id/…), NGAP (the same shape),
+/// H245 (sequenceNumber), T38 (seq_number/type_of_msg/t30_indicator).
+/// NNTP stays rejected: its layer's only named field (`nntp.request`)
+/// is tshark-generated (hide="yes") and the response text rides an
+/// unnamed blob — the dissection has nothing to harvest, flat or
+/// recursive. Elasticsearch stays rejected: its only field is the
+/// payload blob (`elasticsearch.data`), correctly blocklisted — no
+/// header layout to claim.
+
+const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &["S1AP", "NGAP", "H245", "T38"];
+
 /// Find the protocol's own template capture — the round-trip plan's
 /// `load_pcap_template` directory resolution minus the parse (tshark
 /// reads the file itself).
@@ -161,8 +178,13 @@ fn try_template_ir(
     let xml =
         extractors::tshark::run_tshark_with_hints(&path, &paths.tshark_bin, 10, &hints)
             .ok()?;
-    let packets = extractors::tshark::parse_pdml(&xml).ok()?;
-    let pdml = extractors::tshark::extract_protocol_from_pdml(&packets, slot)?;
+    let pdml = if TEMPLATE_IR_TREE_CLAIMS.contains(&proto) {
+        let packets = extractors::tshark::parse_pdml_tree(&xml).ok()?;
+        extractors::tshark::extract_protocol_from_pdml_tree(&packets, slot)?
+    } else {
+        let packets = extractors::tshark::parse_pdml(&xml).ok()?;
+        extractors::tshark::extract_protocol_from_pdml(&packets, slot)?
+    };
     let mut def = extractors::tshark::to_protocol_def(&pdml);
     def.name = proto.to_string();
     Some(def)
@@ -354,8 +376,11 @@ pub(crate) fn try_extract(
             }
             // Phase 5 template path: dissect the protocol's own
             // round-trip template capture (allowlisted —
-            // TEMPLATE_IR_CLAIMS; each claim's dissection was reviewed).
-            if TEMPLATE_IR_CLAIMS.contains(&proto) {
+            // TEMPLATE_IR_CLAIMS / TEMPLATE_IR_TREE_CLAIMS; each claim's
+            // dissection was reviewed).
+            if TEMPLATE_IR_CLAIMS.contains(&proto)
+                || TEMPLATE_IR_TREE_CLAIMS.contains(&proto)
+            {
                 if let Some(slot) = names.as_ref().and_then(|n| n.tshark) {
                     if let Some(def) = try_template_ir(proto, slot, paths) {
                         return Some(def);
