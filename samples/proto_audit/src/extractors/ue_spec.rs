@@ -479,6 +479,139 @@ static SES_ATOMIC_OP_EXT: SpecHeader = SpecHeader {
     ],
 };
 
+/// SES Atomic Compare-and-Swap Extension Header (uet_ses_atomic_cmp_and_swap_ext_hdr:
+/// the 4-byte AMO ext plus 16-byte compare/swap values; restates atomic_code
+/// at offset 0 so it overlays the AMO ext)
+static SES_ATOMIC_CMP_SWAP_EXT: SpecHeader = SpecHeader {
+    name: "UET-SES Atomic Compare-and-Swap Extension",
+    table_ref: "Table 3-9",
+    fields: &[
+        sf("atomic_code", 8),
+        sf("atomic_datatype", 8),
+        sf("semantic_control", 8),
+        sf("rsvd2", 8),
+        sf("compare_value", 128),
+        sf("swap_value", 128),
+    ],
+};
+
+/// The common SES request prefix (Table 3-8's common header, flattened
+/// from the nested `cmn` struct so the message overlays the base header)
+const COMMON_REQUEST_PREFIX: &[SpecField] = &[
+    sf("rsvd1", 2),
+    sf("opcode", 6),
+    sf("version", 2),
+    sf("delivery_complete", 1),
+    sf("initiator_error", 1),
+    sf("relative_addressing", 1),
+    sf("hdr_data_present", 1),
+    sf("end_of_msg", 1),
+    sf("start_of_msg", 1),
+    sf("message_id", 16),
+    sf("ri_generation", 8),
+    sf("job_id", 24),
+    sf("rsvd2", 4),
+    sf("pid_on_fep", 12),
+    sf("rsvd3", 4),
+    sf("resource_index", 12),
+];
+
+/// SES Deferrable Send (uet_ses_defer_send_std_hdr: the common prefix +
+/// restart tokens/initiator/match bits — restates opcode at offset 2 so it
+/// overlays the base header; 44 bytes)
+static SES_DEFER_SEND: SpecHeader = SpecHeader {
+    name: "UET-SES Deferrable Send",
+    table_ref: "Table 3-9",
+    fields: &[
+        sf("rsvd1", 2),
+        sf("opcode", 6),
+        sf("version", 2),
+        sf("delivery_complete", 1),
+        sf("initiator_error", 1),
+        sf("relative_addressing", 1),
+        sf("hdr_data_present", 1),
+        sf("end_of_msg", 1),
+        sf("start_of_msg", 1),
+        sf("message_id", 16),
+        sf("ri_generation", 8),
+        sf("job_id", 24),
+        sf("rsvd2", 4),
+        sf("pid_on_fep", 12),
+        sf("rsvd3", 4),
+        sf("resource_index", 12),
+        sf("initiator_restart_token", 32),
+        sf("target_restart_token", 32),
+        sf("initiator", 32),
+        sf("match_bits", 64),
+        sf("header_data", 64),
+        sf("request_length", 32),
+    ],
+};
+
+/// SES Ready-to-Restart (uet_ses_ready_to_restart_std_hdr: the common
+/// prefix + buffer offset/initiator/restart tokens; 48 bytes)
+static SES_READY_TO_RESTART: SpecHeader = SpecHeader {
+    name: "UET-SES Ready-To-Restart",
+    table_ref: "Table 3-9",
+    fields: &[
+        sf("rsvd1", 2),
+        sf("opcode", 6),
+        sf("version", 2),
+        sf("delivery_complete", 1),
+        sf("initiator_error", 1),
+        sf("relative_addressing", 1),
+        sf("hdr_data_present", 1),
+        sf("end_of_msg", 1),
+        sf("start_of_msg", 1),
+        sf("message_id", 16),
+        sf("ri_generation", 8),
+        sf("job_id", 24),
+        sf("rsvd2", 4),
+        sf("pid_on_fep", 12),
+        sf("rsvd3", 4),
+        sf("resource_index", 12),
+        sf("buffer_offset", 64),
+        sf("initiator", 32),
+        sf("initiator_restart_token", 32),
+        sf("target_restart_token", 32),
+        sf("header_data", 64),
+        sf("request_length", 32),
+    ],
+};
+
+/// SES Rendezvous Send (uet_ses_rendezvous_std_hdr: the common prefix +
+/// buffer offset/initiator/match bits and the inline rendezvous ext —
+/// eager length, RI generation, PID and resource index; 40 bytes)
+static SES_RENDEZVOUS_SEND: SpecHeader = SpecHeader {
+    name: "UET-SES Rendezvous Send",
+    table_ref: "Table 3-9",
+    fields: &[
+        sf("rsvd1", 2),
+        sf("opcode", 6),
+        sf("version", 2),
+        sf("delivery_complete", 1),
+        sf("initiator_error", 1),
+        sf("relative_addressing", 1),
+        sf("hdr_data_present", 1),
+        sf("end_of_msg", 1),
+        sf("start_of_msg", 1),
+        sf("message_id", 16),
+        sf("ri_generation", 8),
+        sf("job_id", 24),
+        sf("rsvd2", 4),
+        sf("pid_on_fep", 12),
+        sf("rsvd3", 4),
+        sf("resource_index", 12),
+        sf("buffer_offset", 64),
+        sf("initiator", 32),
+        sf("match_bits", 64),
+        sf("eager_length", 32),
+        sf("ri_generation_ext", 8),
+        sf("pid_on_fep_ext", 12),
+        sf("resource_index_ext", 12),
+    ],
+};
+
 /// All spec definitions, keyed by ue_spec_id.
 static SPEC_DEFS: &[(&str, &SpecHeader)] = &[
     // PDS
@@ -505,7 +638,11 @@ static SPEC_DEFS: &[(&str, &SpecHeader)] = &[
     ("ses_with_data_response", &SES_WITH_DATA_RESPONSE),
     ("ses_with_small_data_response", &SES_WITH_SMALL_DATA_RESPONSE),
     ("ses_rendezvous_ext", &SES_RENDEZVOUS_EXT),
+    ("ses_rendezvous_send", &SES_RENDEZVOUS_SEND),
+    ("ses_defer_send", &SES_DEFER_SEND),
+    ("ses_ready_to_restart", &SES_READY_TO_RESTART),
     ("ses_atomic_op_ext", &SES_ATOMIC_OP_EXT),
+    ("ses_atomic_cmp_swap_ext", &SES_ATOMIC_CMP_SWAP_EXT),
 ];
 
 /// Convert a SpecHeader into a ProtocolDef.

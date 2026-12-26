@@ -2561,134 +2561,174 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
         // ── SUNH (Scale Up Network Header) ──
         PN::new("SUNH", 8)
             .xdp2("sunh_parse")
-            .xdp2_hdr("sunh_hdr", "sunh/sunh.h"),
+            .xdp2_hdr("sunh_hdr", "sunh/sunh.h")
+            .tshark("sunh"),
         // ── SUE (Scale Up Ethernet) ──
         PN::new("SUE-Version-OV", 1)
             .xdp2("sue_parse_version_ov")
-            .xdp2_hdr("sue_version_switch_header", "sue/sue.h"),
+            .xdp2_hdr("sue_version_switch_header", "sue/sue.h")
+            .tshark("sue.version_ov"),
         PN::new("SUE-Opcode-OV", 8)
             .xdp2("sue_parse_opcode_ov")
-            .xdp2_hdr("sue_reliability_hdr", "sue/sue.h"),
+            .xdp2_hdr("sue_reliability_hdr", "sue/sue.h")
+            .tshark("sue.opcode_ov"),
         PN::new("SUE-Reliability-Header", 8)
             .xdp2("sue_parse_rh")
-            .xdp2_hdr("sue_reliability_hdr", "sue/sue.h"),
+            .xdp2_hdr("sue_reliability_hdr", "sue/sue.h")
+            .tshark("sue.reliability"),
         // ── UET PDS (Packet Delivery Subsystem) ──
         PN::new("UET-Entropy", 4)
             .xdp2_hdr("uet_entropy_hdr", "uet/pds.h")
-            .ue_spec("pds_entropy"),
+            .ue_spec("pds_entropy")
+            .tshark("uet.entropy"),
         PN::new("UET-PDS-Prologue", 2)
             .xdp2("uet_pds_parse_packet_type_ov")
             .xdp2_hdr("uet_pds_prologue", "uet/pds.h")
-            .ue_spec("pds_prologue"),
+            .ue_spec("pds_prologue")
+            .tshark("uet.pds_prologue"),
         PN::new("UET-PDS-RUD-ROD-Request", 12)
             .xdp2("uet_pds_parse_rud_rod_request")
             .xdp2_hdr("uet_pds_rud_rod_request", "uet/pds.h")
-            .ue_spec("pds_rud_rod_request"),
+            .ue_spec("pds_rud_rod_request")
+            .tshark("uet.rud_rod_request"),
         PN::new("UET-PDS-RUD-ROD-Request-CC", 16)
             .xdp2("uet_pds_parse_rud_rod_request_cc")
             .xdp2_hdr("uet_pds_rud_rod_request_cc", "uet/pds.h")
-            .ue_spec("pds_rud_rod_request_cc"),
+            .ue_spec("pds_rud_rod_request_cc")
+            .tshark("uet.rud_rod_request_cc"),
         PN::new("UET-PDS-ACK", 12)
             .xdp2("uet_pds_parse_ack")
             .xdp2_hdr("uet_pds_ack", "uet/pds.h")
-            .ue_spec("pds_ack"),
+            .ue_spec("pds_ack")
+            .tshark("uet.ack"),
         PN::new("UET-PDS-ACK-CC-OV", 32)
             .xdp2("uet_pds_parse_ack_cc_ov")
             .xdp2_hdr("uet_pds_ack_cc", "uet/pds.h")
-            .ue_spec("pds_ack_cc"),
+            .ue_spec("pds_ack_cc")
+            .tshark("uet.ack_cc"),
         PN::new("UET-PDS-ACK-CC-NSCC", 32)
             .xdp2("uet_pds_parse_ack_cc_nscc")
             .xdp2_hdr("uet_pds_ack_cc", "uet/pds.h")
-            .ue_spec("pds_ack_cc"),
+            .ue_spec("pds_ack_cc")
+            .tshark("uet.ack_cc_nscc"),
         PN::new("UET-PDS-ACK-CC-Credit", 32)
             .xdp2("uet_pds_parse_ack_cc_credit")
             .xdp2_hdr("uet_pds_ack_cc", "uet/pds.h")
-            .ue_spec("pds_ack_cc"),
+            .ue_spec("pds_ack_cc")
+            .tshark("uet.ack_cc_credit"),
         PN::new("UET-PDS-ACK-CCX", 32)
             .xdp2("uet_pds_parse_ack_ccx")
             .xdp2_hdr("uet_pds_ack_ccx", "uet/pds.h")
-            .ue_spec("pds_ack_ccx"),
+            .ue_spec("pds_ack_ccx")
+            .tshark("uet.ack_ccx"),
         PN::new("UET-PDS-Control-Packet", 16)
             .xdp2("uet_pds_parse_control_pkt")
             .xdp2_hdr("uet_pds_control_pkt", "uet/pds.h")
-            .ue_spec("pds_control_pkt"),
+            .ue_spec("pds_control_pkt")
+            .tshark("uet.control_packet"),
         PN::new("UET-PDS-RUDI-Request-Response", 8)
             .xdp2("uet_pds_parse_rudi_req_resp")
             .xdp2_hdr("uet_pds_rudi_req_resp", "uet/pds.h")
-            .ue_spec("pds_rudi_req_resp"),
+            .ue_spec("pds_rudi_req_resp")
+            .tshark("uet.rudi_req_resp"),
         PN::new("UET-PDS-NACK", 16)
             .xdp2("uet_pds_parse_nack")
             .xdp2_hdr("uet_pds_nack", "uet/pds.h")
-            .ue_spec("pds_nack"),
+            .ue_spec("pds_nack")
+            .tshark("uet.nack"),
         PN::new("UET-PDS-NACK-CCX", 24)
             .xdp2("uet_pds_parse_nack_ccx")
             .xdp2_hdr("uet_pds_nack_ccx", "uet/pds.h")
-            .ue_spec("pds_nack_ccx"),
+            .ue_spec("pds_nack_ccx")
+            .tshark("uet.nack_ccx"),
         PN::new("UET-PDS-UUD-Request", 4)
             .xdp2("uet_pds_parse_uud_req")
             .xdp2_hdr("uet_pds_uud_req", "uet/pds.h")
-            .ue_spec("pds_uud_req"),
+            .ue_spec("pds_uud_req")
+            .tshark("uet.uud_req"),
         // ── UET SES (Semantic Sublayer) ──
         PN::new("UET-SES-Base-Header", 3)
             .xdp2("uet_ses_parse_common_hdr_ov")
             .xdp2_hdr("uet_ses_base_hdr", "uet/ses.h")
-            .ue_spec("ses_base_hdr"),
+            .ue_spec("ses_base_hdr")
+            .tshark("ueses.base"),
         PN::new("UET-SES-Common-Header", 12)
             .xdp2_hdr("uet_ses_common_hdr", "uet/ses.h")
-            .ue_spec("ses_common_hdr"),
+            .ue_spec("ses_common_hdr")
+            .tshark("ueses.common"),
         PN::new("UET-SES-Request-Standard", 44)
             .xdp2("uet_ses_parse_request_std_hdr")
             .xdp2_hdr("uet_ses_request_std_hdr", "uet/ses.h")
-            .ue_spec("ses_request_std"),
+            .ue_spec("ses_request_std")
+            .tshark("ueses.request_standard"),
         PN::new("UET-SES-Request-Small", 20)
             .xdp2("uet_ses_parse_request_small_hdr")
             .xdp2_hdr("uet_ses_request_small_hdr", "uet/ses.h")
-            .ue_spec("ses_request_small"),
+            .ue_spec("ses_request_small")
+            .tshark("ueses.request_small"),
         PN::new("UET-SES-Request-Medium", 32)
             .xdp2("uet_ses_parse_request_medium_hdr")
             .xdp2_hdr("uet_ses_request_medium_hdr", "uet/ses.h")
-            .ue_spec("ses_request_medium"),
+            .ue_spec("ses_request_medium")
+            .tshark("ueses.request_medium"),
         PN::new("UET-SES-Defer-Send", 44)
             .xdp2("uet_ses_parse_defer_send_hdr")
-            .xdp2_hdr("uet_ses_defer_send_std_hdr", "uet/ses.h"),
+            .xdp2_hdr("uet_ses_defer_send_std_hdr", "uet/ses.h")
+            .ue_spec("ses_defer_send")
+            .tshark("ueses.defer_send"),
         PN::new("UET-SES-Ready-To-Restart", 48)
             .xdp2("uet_ses_parse_ready_to_restart_req_hdr")
-            .xdp2_hdr("uet_ses_ready_to_restart_std_hdr", "uet/ses.h"),
+            .xdp2_hdr("uet_ses_ready_to_restart_std_hdr", "uet/ses.h")
+            .ue_spec("ses_ready_to_restart")
+            .tshark("ueses.ready_to_restart"),
         PN::new("UET-SES-Rendezvous-Ext", 8)
             .xdp2("uet_ses_parse_rendezvous_ext_hdr")
             .xdp2_hdr("uet_ses_rendezvous_ext_hdr", "uet/ses.h")
-            .ue_spec("ses_rendezvous_ext"),
+            .ue_spec("ses_rendezvous_ext")
+            .tshark("ueses.rendezvous_ext"),
         PN::new("UET-SES-Rendezvous-Send", 40)
             .xdp2("uet_ses_parse_rendezvous_hdr")
-            .xdp2_hdr("uet_ses_rendezvous_std_hdr", "uet/ses.h"),
+            .xdp2_hdr("uet_ses_rendezvous_std_hdr", "uet/ses.h")
+            .ue_spec("ses_rendezvous_send")
+            .tshark("ueses.rendezvous_send"),
         PN::new("UET-SES-Atomic-Op-Ext", 4)
             .xdp2("uet_ses_parse_atomic_ext_hdr")
             .xdp2_hdr("uet_ses_atomic_op_ext_hdr", "uet/ses.h")
-            .ue_spec("ses_atomic_op_ext"),
+            .ue_spec("ses_atomic_op_ext")
+            .tshark("ueses.atomic_op_ext"),
         PN::new("UET-SES-Atomic-Op-OV", 4)
             .xdp2("uet_ses_parse_atomic_op_ov")
-            .xdp2_hdr("uet_ses_atomic_op_ext_hdr", "uet/ses.h"),
+            .xdp2_hdr("uet_ses_atomic_op_ext_hdr", "uet/ses.h")
+            .tshark("ueses.atomic_op_ov"),
         PN::new("UET-SES-Atomic-CmpSwap-Ext", 36)
             .xdp2("uet_ses_parse_atomic_cmp_and_swap_ext_hdr")
-            .xdp2_hdr("uet_ses_atomic_cmp_and_swap_ext_hdr", "uet/ses.h"),
+            .xdp2_hdr("uet_ses_atomic_cmp_and_swap_ext_hdr", "uet/ses.h")
+            .ue_spec("ses_atomic_cmp_swap_ext")
+            .tshark("ueses.atomic_cmpswap_ext"),
         PN::new("UET-SES-Common-Response", 8)
             .xdp2_hdr("uet_ses_common_response_hdr", "uet/ses.h")
-            .ue_spec("ses_common_response"),
+            .ue_spec("ses_common_response")
+            .tshark("ueses.common_response"),
         PN::new("UET-SES-NoData-Response", 12)
             .xdp2("uet_ses_parse_uet_ses_nodata_response_hdr")
             .xdp2_hdr("uet_ses_nodata_response_hdr", "uet/ses.h")
-            .ue_spec("ses_nodata_response"),
+            .ue_spec("ses_nodata_response")
+            .tshark("ueses.nodata_response"),
         PN::new("UET-SES-WithData-Response", 20)
             .xdp2("uet_ses_parse_uet_ses_with_data_response_hdr")
             .xdp2_hdr("uet_ses_with_data_response_hdr", "uet/ses.h")
-            .ue_spec("ses_with_data_response"),
+            .ue_spec("ses_with_data_response")
+            .tshark("ueses.with_data_response"),
         PN::new("UET-SES-SmallData-Response", 12)
             .xdp2("uet_ses_parse_uet_ses_with_small_data_response_hdr")
             .xdp2_hdr("uet_ses_with_small_data_response_hdr", "uet/ses.h")
-            .ue_spec("ses_with_small_data_response"),
+            .ue_spec("ses_with_small_data_response")
+            .tshark("ueses.small_data_response"),
         PN::new("UET-SES-Std-SOM-OV", 44)
             .xdp2("uet_ses_parse_std_message_som_base_hdr_ov")
-            .xdp2_hdr("uet_ses_request_std_hdr", "uet/ses.h"),
+            .xdp2_hdr("uet_ses_request_std_hdr", "uet/ses.h")
+            .ue_spec("ses_request_std")
+            .tshark("ueses.std_som_ov"),
         // ── Falcon Transport Protocol (OCP-NET) ──
         // .tshark() names the Lua Protos in lua/falcon.lua (stock
         // Wireshark 4.6 has no Falcon dissector); the dispatcher registers
@@ -2702,7 +2742,8 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
             .xdp2_hdr("falcon_packet_type_switch_header", "falcon/falcon.h")
             .tshark("falcon.packet_type"),
         PN::new("Falcon-Base-Hdr", 24)
-            .xdp2_hdr("falcon_base_hdr", "falcon/falcon.h"),
+            .xdp2_hdr("falcon_base_hdr", "falcon/falcon.h")
+            .tshark("falcon.base_hdr"),
         PN::new("Falcon-Pull-Request", 32)
             .xdp2("falcon_parse_pull_request")
             .xdp2_hdr("falcon_pull_req_pkt", "falcon/falcon.h")

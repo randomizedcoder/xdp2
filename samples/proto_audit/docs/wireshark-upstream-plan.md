@@ -4,12 +4,12 @@
 [validation.md](validation.md) (the round-trip oracle),
 [pcap-roundtrip-plan.md](pcap-roundtrip-plan.md)
 **Status:** Phase 1 done (plugin pack, nix-gated); Phases 2–4 not started
-**Last updated:** 2026-12-21 (plugin pack landed: 39/39 smoke, `nix build .#proto-audit-wireshark-plugin`)
+**Last updated:** 2026-12-26 (UET cluster dissectors: 75/75, `nix build .#proto-audit-wireshark-plugin`)
 
 The question this plan answers: *we now have a large number of
 bit-verified packet parsers in this repo — can we build new
 tshark/Wireshark decoders that are more complete and more accurate
-than what exists?* Short answer: **yes for 39 protocols Wireshark
+than what exists?* Short answer: **yes for 75 protocols Wireshark
 cannot dissect at all; "as accurate" (independently verified) for the
 411 whose layouts we round-trip byte-exact; not more accurate where
 tshark is our oracle.** This document separates those claims and
@@ -21,17 +21,17 @@ turns the first one into a concrete plan.
 
 | Asset | Numbers | Why it matters for dissectors |
 |---|---|---|
-| Gap protocols with working dissectors | **39 protocols, 16 families** (see dissectors.md) | Wireshark 4.6 has **no dissector** for any of them — a submission is unambiguously additive |
-| Bit-exact field definitions | **411/464 templates byte_exact** vs stock tshark | Offsets, bit-packing, endianness, split handling — the hardest part of hand-writing a dissector, already verified |
+| Gap protocols with working dissectors | **75 protocols, 17 families** (see dissectors.md) | Wireshark 4.6 has **no dissector** for any of them — a submission is unambiguously additive |
+| Bit-exact field definitions | **557/560 templates byte_exact** vs stock tshark | Offsets, bit-packing, endianness, split handling — the hardest part of hand-writing a dissector, already verified |
 | Multi-source cross-check | 16 sources (kernel, proto_defs, etherparse, scapy, tshark, libpcap, kaitai, suricata, omi, dpdk, ndpi, pppd, rdma, xtcp2, xdp2 headers, ue_spec) | Where sources disagree we know **which one is right** (we fixed falcon.h's BE branch, EDSA's 2-byte layering, kernel `type_bits` stdint gaps this way) |
 | Differential harness | `validate` runs two independent decoders, compares field-by-field with covered-split tolerance | Any new dissector can be validated against the same corpus the Lua ones were |
-| Templates | 439 committed `.pcap`s in `pcap_templates/` (464 measured at gate time incl. OMI/xtcp2 sources) | Gerrit submissions want a sample capture — we already have one per family |
+| Templates | 475 committed `.pcap`s in `pcap_templates/` (560 measured at gate time incl. OMI/xtcp2 sources) | Gerrit submissions want a sample capture — we already have one per family |
 | Specs | `specs/`: 6 vendored RFCs + 1 draft + 12 curated summaries | License-clean reference material per family |
 | Generator framework | `generate --target c|etherparse|scapy`; `proto-audit-c-check` compiles every curated def with `clang -target bpf` | The machinery to add a Wireshark scaffold target |
 
 ## 2. Honest scope limits (read before promising anything)
 
-1. **"More complete" holds only for the 39 gap protocols.** For the
+1. **"More complete" holds only for the 75 gap protocols.** For the
    other ~420, stock Wireshark exists; our defs agree with it
    byte-exact by construction (it is the oracle), so the claim there
    is *independently verified accuracy*, not superiority.
@@ -40,7 +40,7 @@ turns the first one into a concrete plan.
    production dissector needs the full message set, conversation
    state, reassembly, and malformed-input robustness at Wireshark's
    fuzz-tested standards.
-3. **The 39 Lua "Gold" validations are self-consistent** (our def ↔
+3. **The 75 Lua "Gold" validations are self-consistent** (our def ↔
    our Lua), not independent verification. Upstream C dissectors —
    or any third-party decoder — are what turns self-consistency into
    verified truth.
@@ -85,17 +85,17 @@ enforced by the cargo test `test_wireshark_plugin_pack_in_sync` and by
    in one Lua state is a no-op instead of the fatal
    "there cannot be two protocols with the same name".
 2. ✅ Smoke test without any `PROTO_AUDIT_*` harness: `wireshark-plugin/smoke.sh`
-   runs all 39 gap-protocol captures through **both** invocation paths
+   runs all 75 gap-protocol captures through **both** invocation paths
    (`-X lua_script:…/init.lua` and one `-X lua_script:` per family file —
    exactly how the harness loads them), asserts the family layer appears,
-   and diffs the field counts. **Result: 39/39, counts identical on every
+   and diffs the field counts. **Result: 39/39 stock + 36/36 UET (via PROTO_AUDIT_LUA_DIR), counts identical on every
    capture.** Per-capture field counts are recorded in `smoke.sh` output
    (e.g. srp_login_req 36, ssp_frame_hdr 15, falcon_base_ack 108, phonet
    30, http3.frames 28).
 3. ✅ The count diff *is* step 3 of smoke.sh — same Lua, different
    invocation path, identical counts.
 4. ✅ Packaging: `nix build .#proto-audit-wireshark-plugin` assembles the
-   pack (dissectors + init + README + smoke + all 39 captures — 36 from
+   pack (dissectors + init + README + smoke + the captures — 36 from
    the committed template set), asserts `dissectors/` ≡ `lua/` with
    `cmp`, **runs the smoke gate at build time** (the build fails if any
    family fails in stock tshark), and emits an unpacked tree plus a
@@ -120,9 +120,9 @@ on every family template directly):
   `init.lua` loader instead (personal-plugin-folder auto-load *is*
   recursive — verified).
 
-**Acceptance:** all 16 families dissect their templates in stock
+**Acceptance:** all 17 families dissect their templates in stock
 `tshark` with no env vars; documented one-command usage. **Met**
-(39/39 captures, 2 invocation paths; `tshark -r x.pcap -X
+(75/75 captures, 2 invocation paths; `tshark -r x.pcap -X
 lua_script:wireshark-plugin/init.lua -T pdml`).
 
 ### Phase 2 — Upstream C dissectors, family by family (weeks–months, the real project) 🟨

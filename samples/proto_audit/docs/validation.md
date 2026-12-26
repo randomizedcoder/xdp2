@@ -63,11 +63,11 @@ encoding we produce is parsed identically by an independent implementation.
 **Validation tier:** Gold (round-trip validated).
 
 **Coverage:** 205 of 206 curated protocols are routable (have PCAP generation
-paths). All 460 currently pass Gold validation (validate-all baseline;
-0 errors) — the last two, HTTP3 and OPC_DA, were closed by our own Lua
+paths). All 496 currently pass Gold validation (validate-all baseline;
+0 errors) — HTTP3 and OPC_DA were closed by our own Lua
 dissectors loaded into every tshark invocation (`PROTO_AUDIT_LUA_DIR`,
-see [Protocol Dissectors](dissectors.md) and `specs/INDEX.md`): 39
-protocols across 16 families had no stock Wireshark 4.6 dissector for
+see [Protocol Dissectors](dissectors.md) and `specs/INDEX.md`): 75
+protocols across 17 families had no stock Wireshark 4.6 dissector for
 their wire format, and all of them now validate through the Lua layer
 (the SRP (10), SSP/SAS/ATA (8), port-table trio GUE/NATS/NETCONF (3),
 Falcon (9), DSA/EDSA (2), the application family Phonet, AIS, ACME,

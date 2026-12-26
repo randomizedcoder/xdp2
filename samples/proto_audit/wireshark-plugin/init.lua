@@ -25,7 +25,7 @@ _G["_proto_audit_pack_init"] = true
 local FAMILIES = {
     "acme", "ais", "ata_fis", "dsa_edsa", "est", "falcon", "gue",
     "http3", "nats", "netconf", "opc_da", "phonet", "rmon",
-    "sas_ssp", "scsi_srp",
+    "sas_ssp", "scsi_srp", "uet",
 }
 
 local here = debug.getinfo(1, "S").source:sub(2):match("(.*)[/\\]") or "."

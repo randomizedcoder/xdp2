@@ -809,6 +809,126 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("Falcon-NACK", "Falcon-Packet-Type-OV", "packet_type", 8),
     ("Falcon-Base-ACK", "Falcon-Packet-Type-OV", "packet_type", 9),
     ("Falcon-Ext-ACK", "Falcon-Packet-Type-OV", "packet_type", 10),
+    // The 24-byte base header itself (falcon_base_hdr): packet type 1 is
+    // reserved, no message PN claims it, so the base claims the frame
+    ("Falcon-Base-Hdr", "Falcon-Packet-Type-OV", "packet_type", 1),
+    // ── SUNH (Scale-Up Network header, EtherType 0x885B) ──
+    ("SUNH", "Ethernet", "ether_type", 0x885B),
+    ("UDP", "SUNH", "next_header", 17),
+    // ── SUE (Scale-Up Ethernet, UDP port 3333) ──
+    ("SUE-Version-OV", "UDP", "dst_port", 3333),
+    ("SUE-Opcode-OV", "SUE-Version-OV", "ver", 0),
+    ("SUE-Reliability-Header", "SUE-Opcode-OV", "op", 0),
+    // ── UET (Ultra Ethernet Transport, UDP port 4793) ──
+    // Entry: the UET-UET entropy header (Table 3-31) precedes the PDS
+    // prologue; the prologue's 5-bit type selects the PDS packet
+    // (Table 3-32; the SYN flag variant shares the packet type value).
+    ("UET-Entropy", "UDP", "dst_port", 4793),
+    ("UET-PDS-Prologue", "UET-Entropy", "_always", 0),
+    ("UET-PDS-RUD-ROD-Request", "UET-PDS-Prologue", "type", 2),
+    ("UET-PDS-RUD-ROD-Request", "UET-PDS-Prologue", "type", 3),
+    (
+        "UET-PDS-RUDI-Request-Response",
+        "UET-PDS-Prologue",
+        "type",
+        4,
+    ),
+    (
+        "UET-PDS-RUDI-Request-Response",
+        "UET-PDS-Prologue",
+        "type",
+        5,
+    ),
+    ("UET-PDS-UUD-Request", "UET-PDS-Prologue", "type", 6),
+    ("UET-PDS-ACK", "UET-PDS-Prologue", "type", 7),
+    ("UET-PDS-ACK-CC-OV", "UET-PDS-Prologue", "type", 8),
+    ("UET-PDS-ACK-CCX", "UET-PDS-Prologue", "type", 9),
+    ("UET-PDS-NACK", "UET-PDS-Prologue", "type", 10),
+    ("UET-PDS-Control-Packet", "UET-PDS-Prologue", "type", 11),
+    ("UET-PDS-NACK-CCX", "UET-PDS-Prologue", "type", 12),
+    ("UET-PDS-RUD-ROD-Request-CC", "UET-PDS-Prologue", "type", 13),
+    ("UET-PDS-RUD-ROD-Request-CC", "UET-PDS-Prologue", "type", 14),
+    // ACK-CC congestion-control variants (cc_type, Table 3-36): the
+    // overlay restates cc_type at the ACK's own offset 96
+    ("UET-PDS-ACK-CC-NSCC", "UET-PDS-ACK-CC-OV", "cc_type", 0),
+    ("UET-PDS-ACK-CC-Credit", "UET-PDS-ACK-CC-OV", "cc_type", 1),
+    // SES layers ride after PDS packets via the next_hdr field (enum
+    // uet_next_header_type). The SES base header (Table 3-8) leads every
+    // SES layer; the opcode selects the message, which overlays the base
+    // re-describing its own bytes (Tables 3-9..3-13)
+    ("UET-SES-Base-Header", "UET-PDS-RUD-ROD-Request", "next_hdr", 1),
+    ("UET-SES-Base-Header", "UET-PDS-RUD-ROD-Request", "next_hdr", 2),
+    ("UET-SES-Base-Header", "UET-PDS-RUD-ROD-Request", "next_hdr", 3),
+    (
+        "UET-SES-Base-Header",
+        "UET-PDS-RUD-ROD-Request-CC",
+        "next_hdr",
+        1,
+    ),
+    (
+        "UET-SES-Base-Header",
+        "UET-PDS-RUDI-Request-Response",
+        "next_hdr",
+        2,
+    ),
+    ("UET-SES-Base-Header", "UET-PDS-UUD-Request", "next_hdr", 2),
+    // Opcode partition (enum uet_ses_request_opcode): 0 NO_OP → the
+    // common header; 1 WRITE → medium; 2 READ → small; 3 ATOMIC → the
+    // standard request (whose extension chain follows); 5 SEND → the
+    // SOM overlay; 6/8/12 the rendezvous/defer/RTR std messages;
+    // 7 DATAGRAM_SEND leaves the base terminal (its own template)
+    ("UET-SES-Common-Header", "UET-SES-Base-Header", "opcode", 0),
+    ("UET-SES-Request-Medium", "UET-SES-Base-Header", "opcode", 1),
+    ("UET-SES-Request-Small", "UET-SES-Base-Header", "opcode", 2),
+    ("UET-SES-Request-Standard", "UET-SES-Base-Header", "opcode", 3),
+    ("UET-SES-Std-SOM-OV", "UET-SES-Base-Header", "opcode", 5),
+    ("UET-SES-Rendezvous-Send", "UET-SES-Base-Header", "opcode", 6),
+    ("UET-SES-Defer-Send", "UET-SES-Base-Header", "opcode", 8),
+    ("UET-SES-Ready-To-Restart", "UET-SES-Base-Header", "opcode", 12),
+    // The rendezvous extension follows a rendezvous send (Table 3-9's
+    // ext header is the send's tail; the ext PN claims a trailing copy
+    // — the parser leaves the standalone ext unrouted)
+    ("UET-SES-Rendezvous-Ext", "UET-SES-Rendezvous-Send", "opcode", 6),
+    // Atomic extension (enum uet_ses_amo_opcode): the OV claims the 4B
+    // ext after the atomic std request; PROD/CSWAP select the ext/cmp-swap
+    ("UET-SES-Atomic-Op-OV", "UET-SES-Request-Standard", "opcode", 3),
+    ("UET-SES-Atomic-Op-Ext", "UET-SES-Atomic-Op-OV", "atomic_code", 4),
+    (
+        "UET-SES-Atomic-CmpSwap-Ext",
+        "UET-SES-Atomic-Op-OV",
+        "atomic_code",
+        13,
+    ),
+    // SES responses (Tables 3-11..3-13): the common response leads,
+    // the specific response overlays it re-describing its own bytes.
+    // Response opcode partition (enum uet_ses_response_type): 0 DEFAULT
+    // → no-data; 2 WITH_DATA → with-data; 3 NONE → small-data; 1 OTHER
+    // leaves the common response terminal (its own template)
+    ("UET-SES-Common-Response", "UET-PDS-ACK", "next_hdr", 4),
+    ("UET-SES-Common-Response", "UET-PDS-ACK-CC-OV", "next_hdr", 4),
+    (
+        "UET-SES-Common-Response",
+        "UET-PDS-ACK-CC-NSCC",
+        "next_hdr",
+        5,
+    ),
+    (
+        "UET-SES-Common-Response",
+        "UET-PDS-ACK-CC-Credit",
+        "next_hdr",
+        5,
+    ),
+    ("UET-SES-Common-Response", "UET-PDS-ACK-CCX", "next_hdr", 4),
+    ("UET-SES-Common-Response", "UET-PDS-NACK", "next_hdr", 4),
+    ("UET-SES-Common-Response", "UET-PDS-NACK", "next_hdr", 6),
+    ("UET-SES-NoData-Response", "UET-SES-Common-Response", "opcode", 0),
+    ("UET-SES-WithData-Response", "UET-SES-Common-Response", "opcode", 2),
+    (
+        "UET-SES-SmallData-Response",
+        "UET-SES-Common-Response",
+        "opcode",
+        3,
+    ),
     // ── NVMe/TCP (TCP port 4420, PDU type dispatch) ──
     ("NVMe_TCP", "TCP", "dst_port", 4420),
     ("NVMe_TCP_ICReq", "NVMe_TCP", "type", 0x0),
