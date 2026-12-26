@@ -840,6 +840,69 @@ pub fn extract_field_as_proto(
     None
 }
 
+/// Extract a single protocol layer from PDML, identified by dissector name.
+///
+/// Tree-shaped dissectors (ASN.1/PER: S1AP, NGAP, H245, T38, Elasticsearch)
+/// nest their real layout under named size-0 PDU wrappers
+/// (`s1ap.S1AP_PDU`, `h245.*`) — the flat parse keeps only the direct
+/// field level, and those wrappers are skipped by the def conversion
+/// (size 0), so such layers yield nothing. This variant parses the
+/// value-preserving TREE and collects every named, non-hidden field
+/// RECURSIVELY (document order: parent before children), returning the
+/// instance with the most collectable fields — the flat function's
+/// tiebreak rule. Hidden fields (tshark-generated PER internals like
+/// `per.extension_bit`, reassembly markers) stay excluded — same rule as
+/// [`to_protocol_def_with`].
+pub fn extract_protocol_from_pdml_tree(
+    packets: &[Vec<PdmlProtoNode>],
+    dissector_name: &str,
+) -> Option<PdmlProtocol> {
+    fn collect_tree_fields(fields: &[PdmlFieldNode], out: &mut Vec<PdmlField>) {
+        for f in fields {
+            if f.name.is_empty() || f.name == "_ws.expert" {
+                collect_tree_fields(&f.children, out);
+                continue;
+            }
+            if !f.hide {
+                out.push(PdmlField {
+                    name: f.name.clone(),
+                    show_name: f.show_name.clone(),
+                    pos: f.pos,
+                    size: f.size,
+                    value: f.value.clone(),
+                    show: f.show.clone(),
+                    hide: f.hide,
+                });
+            }
+            collect_tree_fields(&f.children, out);
+        }
+    }
+    let mut best: Option<PdmlProtocol> = None;
+    for packet in packets {
+        for proto in packet {
+            if proto.name != dissector_name {
+                continue;
+            }
+            let mut fields = Vec::new();
+            collect_tree_fields(&proto.fields, &mut fields);
+            let cand = PdmlProtocol {
+                name: proto.name.clone(),
+                show_name: proto.show_name.clone(),
+                pos: proto.pos,
+                size: proto.size,
+                fields,
+            };
+            if best
+                .as_ref()
+                .map_or(true, |b| cand.fields.len() > b.fields.len())
+            {
+                best = Some(cand);
+            }
+        }
+    }
+    best
+}
+
 /// Map a tshark PDML dissector name (the `<proto name="...">` attribute) to
 /// the canonical protocol name.
 ///

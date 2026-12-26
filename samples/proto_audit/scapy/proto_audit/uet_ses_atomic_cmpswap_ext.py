@@ -9,7 +9,10 @@ class UETSESAtomicCmpSwapExt(Packet):
     name = "UET-SES-Atomic-CmpSwap-Ext"
     PROTOCOL_NAME = "UET-SES-Atomic-CmpSwap-Ext"
     fields_desc = [
-        BitField("cmn", 0, 40),
+        ByteField("atomic_code", 0),
+        ByteField("atomic_datatype", 0),
+        ByteField("semantic_control", 0),
+        ByteField("rsvd2", 0),
         BitField("compare_value", 0, 128),
         BitField("swap_value", 0, 128),
     ]
