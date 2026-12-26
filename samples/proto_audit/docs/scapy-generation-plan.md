@@ -463,9 +463,28 @@ hand-written; no-IR 27 → **24**), build **493** byte-exact, stack
 **188** chained, cross-gen **520**; round-trip 519 → **521 of 524**
 (#44's four singles + graduates, plus IEC-MMS/Memcache via the
 template IR).
+
+**Status (template tree-IR claims):** the fourth leg — tree-shaped
+dissectors (ASN.1/PER) nest their real layout under named size-0 PDU
+wrappers (`s1ap.S1AP_PDU`, `h245.*`), which the flat PDML parse drops
+(the wrappers are skipped by the def conversion anyway, so those layers
+yielded nothing). `extract_protocol_from_pdml_tree` (extractors/
+tshark.rs) collects every named non-hidden field RECURSIVELY from the
+value-preserving tree — hidden fields (tshark-generated PER internals
+like `per.extension_bit`, reassembly markers) stay excluded, same rule
+as to_protocol_def_with — and TEMPLATE_IR_TREE_CLAIMS routes the 5.16
+exceptions S1AP/NGAP/H245/T38 through it (S1AP: 15 fields; NGAP: 6;
+H245: sequenceNumber; T38: seq_number/type_of_msg/t30_indicator).
+Elasticsearch stays rejected — its only field is the payload blob
+(`elasticsearch.data`), correctly blocklisted; NNTP stays rejected —
+its only named field is tshark-generated (`nntp.request`,
+hide="yes") and the response text rides an unnamed blob. This lands
+package 315 → **319 of 339** (no-IR 24 → **20**), cross-gen 520 →
+**524** (92.3%), stack 188 → **192**; build stays 493 (the four are
+error/length-mismatch class — richer defs, more comparison surface).
 `gen-scapy-pkg` now
 prints the remaining no-IR list (the Phase 5 worklist). The remaining
-24 are slot-less in every source the repo owns — they exist only as
+20 are slot-less in every source the repo owns — they exist only as
 Wireshark C dissectors, so their paths are the Lua/ASN.1 extractors or
 hand-written layers.
 
@@ -477,8 +496,8 @@ hand-written layers.
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
 | M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) — 114 after the OCSP route correction (Phase 5: OCSP rides HTTP, not TCP:80) |
 | M4 (Phase 3) | ✅ Byte-exact build ratchet (`proto-audit-scapy-build` gate) — 410 → **493** with the Phase 5 corpus-IR + template-IR claims + the DPDK last-resort source; 0 first-diff |
-| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (309 modules: 304 generated + 5 hand-written; drift + smoke gate); kits verified — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) (submitted; the in-repo home is the package) |
-| M6 (Phase 5) | ⏳ Under way: hand-written layers absorbed (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; corpus-PDML IR claims + template-IR claims + embedded defs + the DPDK last-resort source land the no-IR drop (121 → 86 → 71 → **24**); stack 114 → **188**, cross-gen 418 → **520** |
+| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (313 modules: 308 generated + 5 hand-written; drift + smoke gate); kits verified — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) (submitted; the in-repo home is the package) |
+| M6 (Phase 5) | ⏳ Under way: hand-written layers absorbed (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; corpus-PDML IR claims + template-IR claims (flat + tree) + embedded defs + the DPDK last-resort source land the no-IR drop (121 → 86 → 71 → **20**); stack 114 → **192**, cross-gen 418 → **524** |
 
 ## 6. Non-goals
 

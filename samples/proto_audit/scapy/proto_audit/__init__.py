@@ -95,6 +95,7 @@ from .gtp_v0 import GTP_V0
 from .gtpv2_c import GTPv2C
 from .gue import GUE, GUEDirect, GUEPriv
 from .h225 import H225
+from .h245 import H245
 from .higig2 import HiGig2
 from .http3 import HTTP3
 from .iec_104 import IEC_104
@@ -167,6 +168,7 @@ from .nas_eps import NAS_EPS
 from .nats import NATS
 from .netconf import NETCONF
 from .nfsv4 import NFSv4
+from .ngap import NGAP
 from .nl_addr import NL_Addr
 from .nl_bridge_port import NL_Bridge_Port
 from .nl_dcb import NL_DCB
@@ -237,6 +239,7 @@ from .rtcp_rr import RTCP_RR
 from .rtcp_sr import RTCP_SR
 from .rtp_opus import RTP_OPUS
 from .rtsp import RTSP
+from .s1ap import S1AP
 from .s7comm import S7COMM
 from .sas_identify import SAS_Identify
 from .sbe_mdp3_binarypacketheader import SBE_MDP3_BinaryPacketHeader
@@ -275,6 +278,7 @@ from .sue_opcode_ov import SUEOpcodeOV
 from .sue_reliability_header import SUEReliabilityHeader
 from .sue_version_ov import SUEVersionOV
 from .sunh import SUNH
+from .t38 import T38
 from .tcap import TCAP
 from .telnet import Telnet
 from .teredo import Teredo
@@ -424,6 +428,7 @@ __all__ = [
     "GUEDirect",
     "GUEPriv",
     "H225",
+    "H245",
     "HiGig2",
     "HTTP3",
     "IEC_104",
@@ -496,6 +501,7 @@ __all__ = [
     "NATS",
     "NETCONF",
     "NFSv4",
+    "NGAP",
     "NL_Addr",
     "NL_Bridge_Port",
     "NL_DCB",
@@ -577,6 +583,7 @@ __all__ = [
     "RTCP_SR",
     "RTP_OPUS",
     "RTSP",
+    "S1AP",
     "S7COMM",
     "SAS_Identify",
     "SBE_MDP3_BinaryPacketHeader",
@@ -624,6 +631,7 @@ __all__ = [
     "SUEReliabilityHeader",
     "SUEVersionOV",
     "SUNH",
+    "T38",
     "TCAP",
     "Telnet",
     "Teredo",
