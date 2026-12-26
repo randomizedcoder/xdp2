@@ -98,7 +98,9 @@ const CORPUS_IR_CLAIMS: &[(&str, &str)] = &[
 /// only Q.931), RTMP (template dissects as rtmpt — the HTTP-tunnel
 /// variant), EtherType_TSN (dissected as rtag, not ieee8021cb),
 /// RTP_H264/H265/MPEG (need `rtp.pt` decode-as + valid codec payloads —
-/// the template-repair follow-up), HiGig2/PDCP (no template yet).
+/// the template-repair follow-up), HiGig2/PDCP (templates landed in the
+/// parallel round-trip increment — their IR comes from the DPDK
+/// net-header structs, a genuine struct source, so no template claim).
 /// Also unclaimed — the dissectors nest their real fields under named
 /// ASN.1 wrappers (S1AP/NGAP/H245/T38/NNTP/Elasticsearch dissect fine,
 /// but `flatten_fields` keeps only the direct field level, and their
