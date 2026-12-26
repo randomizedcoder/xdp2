@@ -15,7 +15,8 @@ audited templates round trip byte-exact; see the
 | SSP (Serial Attached SCSI) | frame hdr, command/response/TMF IU, XFER_RDY | `ssp.*` (name) | T10 SAS-3 — [specs/sas.md](../specs/sas.md) |
 | SAS | identify frame | `sas.identify` (name) | T10 SAS-3 |
 | ATA FIS | H2D, D2H | `ata.h2d_fis`, `ata.d2h_fis` (name) | T13 Serial ATA |
-| Falcon (OCP-NET transport) | 9 message types + 2 switch headers | `falcon.*`, UDP port 7777 | [specs/falcon.md](../specs/falcon.md) |
+| Falcon (OCP-NET transport) | 10 message types + 2 switch headers (incl. the packet_type-1 reserved base header) | `falcon.*`, UDP port 7777 | [specs/falcon.md](../specs/falcon.md) |
+| UET (Ultra Ethernet Transport) | 36: UET-Entropy, UET-PDS ×14, UET-SES ×17, SUE ×3, SUNH | `uet.*`, `ueses.*`, `sue.*`, `sunh`; UDP 4793, UDP 3333, EtherType 0x885B | UET spec Tables 3-8..3-13, 3-31..3-42 (the embedded ue_spec specs) |
 | GUE | 1 | UDP port 6080 | RFC 8926 |
 | NATS | 1 | TCP port 4222 | NATS wire protocol |
 | NETCONF (chunked, RFC 6242) | 1 | TCP port 830 | RFC 6241/6242 (vendored) |

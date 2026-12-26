@@ -60,6 +60,7 @@ void proto_handoff_falcon(void);
 
 static const value_string falcon_pkt_type_vals[] = {
     { 0,  "Pull Request" },
+    { 1,  "Reserved (base header)" },
     { 3,  "Pull Data" },
     { 5,  "Push Data" },
     { 6,  "Resync" },
@@ -102,6 +103,7 @@ static const value_string falcon_nack_code_vals[] = {
 #define FALCON_MIN_PACKET_TYPE  8
 #define FALCON_MIN_BASE        24
 #define FALCON_LEN_PULL_REQ    32
+#define FALCON_LEN_BASE_HDR    24
 #define FALCON_LEN_PULL_DATA   24
 #define FALCON_LEN_PUSH_DATA   28
 #define FALCON_LEN_RESYNC      32
@@ -119,6 +121,7 @@ static int proto_falcon_resync;
 static int proto_falcon_nack;
 static int proto_falcon_base_ack;
 static int proto_falcon_ext_ack;
+static int proto_falcon_base_hdr;
 
 static int ett_falcon_version;
 static int ett_falcon_packet_type;
@@ -129,6 +132,7 @@ static int ett_falcon_resync;
 static int ett_falcon_nack;
 static int ett_falcon_base_ack;
 static int ett_falcon_ext_ack;
+static int ett_falcon_base_hdr;
 
 static expert_module_t *expert_falcon;
 static expert_field ei_falcon_unknown_version;
@@ -145,6 +149,7 @@ static dissector_handle_t falcon_resync_handle;
 static dissector_handle_t falcon_nack_handle;
 static dissector_handle_t falcon_base_ack_handle;
 static dissector_handle_t falcon_ext_ack_handle;
+static dissector_handle_t falcon_base_hdr_handle;
 
 /* ── Version switch header (1 byte) ── */
 static int hf_falcon_version_version;
@@ -246,6 +251,20 @@ static int hf_falcon_base_ack_tail_rsvd6;
 static int hf_falcon_base_ack_tail_rsvd7;
 static int hf_falcon_base_ack_tail_rsvd8;
 static int hf_falcon_base_ack_rue_info;
+
+/* Base header (packet_type 1: the reserved bare preamble, 24 bytes —
+ * the ACK/NACK word-16/20 positions carry no message semantics) */
+static int hf_falcon_base_hdr_version;
+static int hf_falcon_base_hdr_rsvd;
+static int hf_falcon_base_hdr_dest_cid;
+static int hf_falcon_base_hdr_dest_function;
+static int hf_falcon_base_hdr_protocol_type;
+static int hf_falcon_base_hdr_packet_type;
+static int hf_falcon_base_hdr_ack_req;
+static int hf_falcon_base_hdr_ack_data_psn;
+static int hf_falcon_base_hdr_ack_req_psn;
+static int hf_falcon_base_hdr_rsvd_word16;
+static int hf_falcon_base_hdr_rsvd_word20;
 
 /* Extended ACK */
 static int hf_falcon_ext_ack_version;
@@ -530,6 +549,28 @@ dissect_falcon_resync(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void 
     return tvb_captured_length(tvb);
 }
 
+/* Base header (packet_type 1, 24 bytes): the bare preamble — the
+ * ACK/NACK timestamp positions carry reserved words. */
+static int
+dissect_falcon_base_hdr(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void *data _U_)
+{
+    proto_tree *subtree;
+
+    subtree = falcon_msg_start(tvb, pinfo, tree, proto_falcon_base_hdr,
+                               ett_falcon_base_hdr, FALCON_LEN_BASE_HDR,
+                               "Falcon Base Header");
+    if (subtree == NULL)
+        return tvb_captured_length(tvb);
+
+    dissect_falcon_preamble(subtree, tvb, hf_falcon_base_hdr_version,
+        hf_falcon_base_hdr_rsvd, hf_falcon_base_hdr_dest_cid,
+        hf_falcon_base_hdr_dest_function, hf_falcon_base_hdr_protocol_type,
+        hf_falcon_base_hdr_packet_type, hf_falcon_base_hdr_ack_req,
+        hf_falcon_base_hdr_ack_data_psn, hf_falcon_base_hdr_ack_req_psn,
+        hf_falcon_base_hdr_rsvd_word16, hf_falcon_base_hdr_rsvd_word20);
+    return tvb_captured_length(tvb);
+}
+
 /* Base ACK (32 bytes): preamble with timestamps + telemetry tail. */
 static int
 dissect_falcon_base_ack(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void *data _U_)
@@ -660,6 +701,7 @@ dissect_falcon(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void *data _
     packet_type = (tvb_get_uint8(tvb, 7) & 0x1E) >> 1;
     switch (packet_type) {
     case 0:  msg_handle = falcon_pull_request_handle; msg_len = FALCON_LEN_PULL_REQ;  break;
+    case 1:  msg_handle = falcon_base_hdr_handle;     msg_len = FALCON_LEN_BASE_HDR; break;
     case 3:  msg_handle = falcon_pull_data_handle;    msg_len = FALCON_LEN_PULL_DATA; break;
     case 5:  msg_handle = falcon_push_data_handle;    msg_len = FALCON_LEN_PUSH_DATA; break;
     case 6:  msg_handle = falcon_resync_handle;       msg_len = FALCON_LEN_RESYNC;    break;
@@ -1013,6 +1055,42 @@ static hf_register_info hf_falcon[] = {
         "Request ACK bitmap", "falcon.ext_ack.req_ack_bitmap", FT_BYTES,
           BASE_NONE, NULL, 0x0, NULL, HFILL } },
 
+    /* Base header (packet_type 1): the bare preamble — the ACK/NACK
+     * timestamp positions carry reserved words. */
+    { &hf_falcon_base_hdr_version, {
+        "Version", "falcon.base_hdr.version", FT_UINT8, BASE_DEC, NULL, 0xF0,
+          NULL, HFILL } },
+    { &hf_falcon_base_hdr_rsvd, {
+        "Reserved", "falcon.base_hdr.rsvd", FT_UINT8, BASE_HEX, NULL, 0x0F,
+          NULL, HFILL } },
+    { &hf_falcon_base_hdr_dest_cid, {
+        "Destination CID", "falcon.base_hdr.dest_cid", FT_UINT32, BASE_DEC,
+          NULL, 0x0, NULL, HFILL } },
+    { &hf_falcon_base_hdr_dest_function, {
+        "Destination function", "falcon.base_hdr.dest_function", FT_UINT32,
+          BASE_DEC, NULL, 0x0, NULL, HFILL } },
+    { &hf_falcon_base_hdr_protocol_type, {
+        "Protocol type", "falcon.base_hdr.protocol_type", FT_UINT8, BASE_DEC,
+          VALS(falcon_proto_type_vals), 0xE0, NULL, HFILL } },
+    { &hf_falcon_base_hdr_packet_type, {
+        "Packet type", "falcon.base_hdr.packet_type", FT_UINT8, BASE_DEC,
+          VALS(falcon_pkt_type_vals), 0x1E, NULL, HFILL } },
+    { &hf_falcon_base_hdr_ack_req, {
+        "Acknowledgment requested", "falcon.base_hdr.ack_req", FT_BOOLEAN, 8,
+          NULL, 0x01, NULL, HFILL } },
+    { &hf_falcon_base_hdr_ack_data_psn, {
+        "ACK data PSN", "falcon.base_hdr.ack_data_psn", FT_UINT32, BASE_DEC,
+          NULL, 0x0, NULL, HFILL } },
+    { &hf_falcon_base_hdr_ack_req_psn, {
+        "ACK request PSN", "falcon.base_hdr.ack_req_psn", FT_UINT32, BASE_DEC,
+          NULL, 0x0, NULL, HFILL } },
+    { &hf_falcon_base_hdr_rsvd_word16, {
+        "Reserved (timestamp T1 position)", "falcon.base_hdr.reserved_word16",
+          FT_UINT32, BASE_HEX, NULL, 0x0, NULL, HFILL } },
+    { &hf_falcon_base_hdr_rsvd_word20, {
+        "Reserved (timestamp T2 position)", "falcon.base_hdr.reserved_word20",
+          FT_UINT32, BASE_HEX, NULL, 0x0, NULL, HFILL } },
+
     /* NACK: telemetry tail with RUE mask 0x7FFFFF (the NACK variant
      * has no oo_wind_notify bit), then the NACK PSN and code group. */
     { &hf_falcon_nack_version, {
@@ -1117,6 +1195,7 @@ static int *const ett_falcon[] = {
     &ett_falcon_nack,
     &ett_falcon_base_ack,
     &ett_falcon_ext_ack,
+    &ett_falcon_base_hdr,
 };
 
 void
@@ -1146,6 +1225,8 @@ proto_register_falcon(void)
         "Falcon Base ACK", "Falcon Base ACK", "falcon.base_ack");
     proto_falcon_ext_ack = proto_register_protocol(
         "Falcon Extended ACK", "Falcon Extended ACK", "falcon.ext_ack");
+    proto_falcon_base_hdr = proto_register_protocol(
+        "Falcon Base Header", "Falcon Base Header", "falcon.base_hdr");
 
     proto_register_field_array(proto_falcon, hf_falcon,
                                array_length(hf_falcon));
@@ -1171,6 +1252,8 @@ proto_register_falcon(void)
                        proto_falcon_base_ack);
     register_dissector("falcon.ext_ack", dissect_falcon_ext_ack,
                        proto_falcon_ext_ack);
+    register_dissector("falcon.base_hdr", dissect_falcon_base_hdr,
+                       proto_falcon_base_hdr);
 }
 
 void
@@ -1185,6 +1268,7 @@ proto_handoff_falcon(void)
     falcon_nack_handle = find_dissector("falcon.nack");
     falcon_base_ack_handle = find_dissector("falcon.base_ack");
     falcon_ext_ack_handle = find_dissector("falcon.ext_ack");
+    falcon_base_hdr_handle = find_dissector("falcon.base_hdr");
 
     falcon_handle = create_dissector_handle(dissect_falcon, proto_falcon);
     /* UDP 7777 is not in the IANA registry; registered as a

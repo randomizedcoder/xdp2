@@ -3,7 +3,7 @@
 # pack, with NO proto-audit harness involved (no PROTO_AUDIT_* environment
 # variables, no Rust code — stock tshark plus the pack alone).
 #
-# For every one of the 39 gap protocols (16 families):
+# For every one of the 75 gap protocols (17 families):
 #   1. dissect its sample capture through the pack loader
 #      (-X lua_script:<pack>/init.lua) and assert the family layer and at
 #      least one of its fields appear in the PDML;
@@ -52,8 +52,10 @@ FAMILY_CAPTURES=(
     # ata_fis.lua — ATA FIS types (T13 Serial ATA)
     ata_h2d_fis.pcap:ata.h2d_fis
     ata_d2h_fis.pcap:ata.d2h_fis
-    # falcon.lua — 9 Falcon messages (OCP-NET Falcon Rev 0.9, UDP 7777)
+    # falcon.lua — 10 Falcon messages (OCP-NET Falcon Rev 0.9, UDP 7777;
+    # packet_type 1 = the reserved base header)
     falcon_base_ack.pcap:falcon.base_ack
+    falcon_base_hdr.pcap:falcon.base_hdr
     falcon_ext_ack.pcap:falcon.ext_ack
     falcon_nack.pcap:falcon.nack
     falcon_pull_data.pcap:falcon.pull_data
@@ -64,6 +66,44 @@ FAMILY_CAPTURES=(
     # (synthesized; not part of the committed template set)
     @falcon_version_ov.pcap:falcon.version
     @falcon_packet_type_ov.pcap:falcon.packet_type
+    # uet.lua — the UET cluster (36 protocols, UET spec Tables 3-8..3-13,
+    # 3-31..3-42): UET over UDP 4793 ([entropy][prologue][packet]), SUE
+    # UDP 3333, SUNH EtherType 0x885B
+    uet_entropy.pcap:uet.entropy
+    uet_pds_prologue.pcap:uet.pds_prologue
+    uet_pds_rud_rod_request.pcap:uet.rud_rod_request
+    uet_pds_rud_rod_request_cc.pcap:uet.rud_rod_request_cc
+    uet_pds_ack.pcap:uet.ack
+    uet_pds_ack_cc_ov.pcap:uet.ack_cc
+    uet_pds_ack_cc_nscc.pcap:uet.ack_cc_nscc
+    uet_pds_ack_cc_credit.pcap:uet.ack_cc_credit
+    uet_pds_ack_ccx.pcap:uet.ack_ccx
+    uet_pds_nack.pcap:uet.nack
+    uet_pds_nack_ccx.pcap:uet.nack_ccx
+    uet_pds_control_packet.pcap:uet.control_packet
+    uet_pds_rudi_request_response.pcap:uet.rudi_req_resp
+    uet_pds_uud_request.pcap:uet.uud_req
+    uet_ses_base_header.pcap:ueses.base
+    uet_ses_common_header.pcap:ueses.common
+    uet_ses_common_response.pcap:ueses.common_response
+    uet_ses_request_small.pcap:ueses.request_small
+    uet_ses_request_medium.pcap:ueses.request_medium
+    uet_ses_request_standard.pcap:ueses.request_standard
+    uet_ses_std_som_ov.pcap:ueses.std_som_ov
+    uet_ses_defer_send.pcap:ueses.defer_send
+    uet_ses_ready_to_restart.pcap:ueses.ready_to_restart
+    uet_ses_rendezvous_send.pcap:ueses.rendezvous_send
+    uet_ses_rendezvous_ext.pcap:ueses.rendezvous_ext
+    uet_ses_atomic_op_ov.pcap:ueses.atomic_op_ov
+    uet_ses_atomic_op_ext.pcap:ueses.atomic_op_ext
+    uet_ses_atomic_cmpswap_ext.pcap:ueses.atomic_cmpswap_ext
+    uet_ses_nodata_response.pcap:ueses.nodata_response
+    uet_ses_withdata_response.pcap:ueses.with_data_response
+    uet_ses_smalldata_response.pcap:ueses.small_data_response
+    sue_version_ov.pcap:sue.version_ov
+    sue_opcode_ov.pcap:sue.opcode_ov
+    sue_reliability_header.pcap:sue.reliability
+    sunh.pcap:sunh
     # gue.lua — RFC 8926 (UDP 6080); synthesized capture ships with the pack
     @gue.pcap:gue
     # nats.lua — NATS wire protocol (TCP 4222)

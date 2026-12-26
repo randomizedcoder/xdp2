@@ -318,6 +318,14 @@ pub fn parse_packet_as(
                 {
                     let mut cur_layer = overlay;
                     let mut cur_def = ov_def;
+                    // A child the terminal overlay dispatched that does not
+                    // re-describe it: the walk continues sequentially after
+                    // the overlay instead of stopping (the parser's
+                    // overlay-then-sequential shape — UET: the PDS packet
+                    // overlays the prologue, then the SES layer follows;
+                    // without this the PDS packet's tail could never claim).
+                    let mut seq_child: Option<String> = None;
+                    let mut seq_child_len = 0usize;
                     loop {
                         let avail = data.len().saturating_sub(offset + cur_layer.len_bytes);
                         match dispatch_child(
@@ -336,7 +344,12 @@ pub fn parse_packet_as(
                                         cur_def = deeper_def;
                                     }
                                     None => {
+                                        let cur_len = cur_layer.len_bytes;
                                         layers.push(cur_layer);
+                                        if offset + cur_len < data.len() {
+                                            seq_child = Some(next2.to_string());
+                                            seq_child_len = cur_len;
+                                        }
                                         break;
                                     }
                                 }
@@ -346,6 +359,11 @@ pub fn parse_packet_as(
                                 break;
                             }
                         }
+                    }
+                    if let Some(next2) = seq_child {
+                        proto = next2;
+                        offset += seq_child_len;
+                        continue;
                     }
                     break;
                 }

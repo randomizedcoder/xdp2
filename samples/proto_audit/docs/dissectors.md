@@ -1,7 +1,7 @@
 # Protocol dissectors (Lua)
 
-All 460 curated protocols now have a dissector — 39 of them across
-16 families had none in stock Wireshark 4.6, so this project ships
+All 496 curated protocols now have a dissector — 75 of them across
+17 families had none in stock Wireshark 4.6, so this project ships
 its own Lua dissectors for them (loaded into every tshark invocation
 via `PROTO_AUDIT_LUA_DIR`, so `validate --proto all` can reach Gold
 for every protocol). The families:
@@ -12,7 +12,8 @@ for every protocol). The families:
 | SSP | SSP_Frame_Hdr, SSP_Command_IU, SSP_TMF_IU, SSP_XFER_RDY, SSP_Response_IU (5) | T10 SAS-3 SSP | **done** — `lua/sas_ssp.lua` |
 | SAS | SAS_Identify (1) | T10 SAS-3 | **done** — `lua/sas_ssp.lua` |
 | ATA FIS | ATA_H2D_FIS, ATA_D2H_FIS (2) | T13 Serial ATA | **done** — `lua/ata_fis.lua` |
-| Falcon | Falcon-Base-ACK, Falcon-Ext-ACK, Falcon-NACK, Falcon-Packet-Type-OV, Falcon-Pull-Data, Falcon-Pull-Request, Falcon-Push-Data, Falcon-Resync, Falcon-Version-OV (9) | OCP-NET Falcon Rev 0.9 + our falcon.h (BSD-2) | **done** — `lua/falcon.lua` (udp.port 7777) |
+| Falcon | Falcon-Base-ACK, Falcon-Base-Hdr, Falcon-Ext-ACK, Falcon-NACK, Falcon-Packet-Type-OV, Falcon-Pull-Data, Falcon-Pull-Request, Falcon-Push-Data, Falcon-Resync, Falcon-Version-OV (10) | OCP-NET Falcon Rev 0.9 + our falcon.h (BSD-2) | **done** — `lua/falcon.lua` (udp.port 7777) |
+| UET | UET-Entropy, UET-PDS ×14, UET-SES ×17, SUE-Version-OV, SUE-Opcode-OV, SUE-Reliability-Header, SUNH (36) | UET spec Tables 3-8..3-13, 3-31..3-42 (the embedded ue_spec specs) | **done** — `lua/uet.lua` (udp.port 4793, udp.port 3333, ethertype 0x885B) |
 | GUE | GUE (1) | RFC 8926 | **done** — `lua/gue.lua` (udp.port 6080). *Upstream: master gained `packet-gue.c` 2026-08-19 (post-4.6.4) — MR not needed* |
 | NATS | NATS (1) | NATS wire protocol | **done** — `lua/nats.lua` (tcp.port 4222). *Upstream: master gained a full `packet-nats.c` 2025-11-17 — MR not needed* |
 | NETCONF | NETCONF (1) | RFC 6241/6242 | **done** — `lua/netconf.lua` (tcp.port 830). *First MR package prepared: `upstream/wireshark/netconf/`* |
