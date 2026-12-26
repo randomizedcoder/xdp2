@@ -256,7 +256,7 @@ buckets (from 524 measured).
 
 **Acceptance:** every curated protocol either passes ByteExact/FieldExact on ≥1
 pcap or appears on the exceptions list. — ◐ 521 ByteExact of 524 measured
-(99.2%); 4 measured exceptions itemized above (live list in the increment-5.16
+(99.4%); 4 measured exceptions itemized above (live list in the increment-5.16
 exceptions table, minus IEC-MMS/Memcache resolved by 5.17); see also the
 burn-down below and the gap-burn-down history.
 

@@ -455,9 +455,17 @@ lands package 268 → **312 of 339** (no-IR 71 → **27**), build 460 →
 **489** byte-exact, stack 148 → **186** chained, cross-gen 475 →
 **516**, and the round-trip gains two byte-exact targets (IEC-MMS and
 Memcache parse for real now — passthrough → byte_exact, 513 → **515**).
+Merged with the parallel round-trip increment (#44: the last four
+singles' templates, the RDMA_CM embedded def, and the DPDK
+net-header last-resort IR source) the re-measured tree adds DTLS,
+HiGig2, PDCP and RDMA_CM: package **315 of 339** (304 generated + 5
+hand-written; no-IR 27 → **24**), build **493** byte-exact, stack
+**188** chained, cross-gen **520**; round-trip 519 → **521 of 524**
+(#44's four singles + graduates, plus IEC-MMS/Memcache via the
+template IR).
 `gen-scapy-pkg` now
 prints the remaining no-IR list (the Phase 5 worklist). The remaining
-27 are slot-less in every source the repo owns — they exist only as
+24 are slot-less in every source the repo owns — they exist only as
 Wireshark C dissectors, so their paths are the Lua/ASN.1 extractors or
 hand-written layers.
 
@@ -468,9 +476,9 @@ hand-written layers.
 | M1 (Phase 0) | ✅ Bucket table for all 390 failures; ratchet gate in CI (`proto-audit-scapy-crossgen`) |
 | M2 (Phase 1) | ✅ Class-level cross-gen ≥ 90% curated pass (418/419 testable = 99.8%) |
 | M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) — 114 after the OCSP route correction (Phase 5: OCSP rides HTTP, not TCP:80) |
-| M4 (Phase 3) | ✅ Byte-exact build ratchet (`proto-audit-scapy-build` gate) — 410 → **489** with the Phase 5 corpus-IR + template-IR claims; 0 first-diff |
-| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (306 modules: 301 generated + 5 hand-written; drift + smoke gate); kits verified — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) (submitted; the in-repo home is the package) |
-| M6 (Phase 5) | ⏳ Under way: hand-written layers absorbed (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; corpus-PDML IR claims + template-IR claims + embedded defs land the no-IR drop (121 → 86 → 71 → **27**); stack 114 → **186**, cross-gen 418 → **516** |
+| M4 (Phase 3) | ✅ Byte-exact build ratchet (`proto-audit-scapy-build` gate) — 410 → **493** with the Phase 5 corpus-IR + template-IR claims + the DPDK last-resort source; 0 first-diff |
+| M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (309 modules: 304 generated + 5 hand-written; drift + smoke gate); kits verified — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) (submitted; the in-repo home is the package) |
+| M6 (Phase 5) | ⏳ Under way: hand-written layers absorbed (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; corpus-PDML IR claims + template-IR claims + embedded defs + the DPDK last-resort source land the no-IR drop (121 → 86 → 71 → **24**); stack 114 → **188**, cross-gen 418 → **520** |
 
 ## 6. Non-goals
 

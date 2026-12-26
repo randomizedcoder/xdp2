@@ -95,6 +95,7 @@ from .gtp_v0 import GTP_V0
 from .gtpv2_c import GTPv2C
 from .gue import GUE, GUEDirect, GUEPriv
 from .h225 import H225
+from .higig2 import HiGig2
 from .http3 import HTTP3
 from .iec_104 import IEC_104
 from .iec_mms import IECMMS
@@ -208,6 +209,7 @@ from .ospfv3 import OSPFv3
 from .owamp import OWAMP
 from .pcep import PCEP
 from .pcp import PCP
+from .pdcp import PDCP
 from .pfc import PFC
 from .pim_assert import PIM_Assert
 from .pim_bsr import PIM_BSR
@@ -226,6 +228,7 @@ from .r_goose import R_GOOSE
 from .radius_acct import RADIUS_ACCT
 from .radius_coa import RADIUS_COA
 from .ranap import RANAP
+from .rdma_cm import RDMA_CM
 from .redis import Redis
 from .rmon import RMON
 from .rpki_rtr import RPKI_RTR
@@ -421,6 +424,7 @@ __all__ = [
     "GUEDirect",
     "GUEPriv",
     "H225",
+    "HiGig2",
     "HTTP3",
     "IEC_104",
     "IECMMS",
@@ -545,6 +549,7 @@ __all__ = [
     "OWAMP",
     "PCEP",
     "PCP",
+    "PDCP",
     "PFC",
     "PIM_Assert",
     "PIM_BSR",
@@ -563,6 +568,7 @@ __all__ = [
     "RADIUS_ACCT",
     "RADIUS_COA",
     "RANAP",
+    "RDMA_CM",
     "Redis",
     "RMON",
     "RPKI_RTR",
