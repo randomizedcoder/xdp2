@@ -1114,10 +1114,10 @@
   },
   "H225": {
     "validation_tier": "Gold",
-    "fields_agree": 0,
-    "total_fields": 0,
+    "fields_agree": 1,
+    "total_fields": 1,
     "fields_mismatch": 0,
-    "timestamp": "1797911866"
+    "timestamp": "1798271896"
   },
   "H245": {
     "validation_tier": "Gold",
@@ -2990,10 +2990,10 @@
   },
   "RANAP": {
     "validation_tier": "Gold",
-    "fields_agree": 0,
-    "total_fields": 0,
+    "fields_agree": 1,
+    "total_fields": 1,
     "fields_mismatch": 0,
-    "timestamp": "1797912125"
+    "timestamp": "1798271893"
   },
   "RARP": {
     "validation_tier": "Gold",

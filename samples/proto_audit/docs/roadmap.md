@@ -128,10 +128,10 @@ with XDP2 as the primary beneficiary.
 ### Done: PCAP Round-Trip Validation (Phase 5/6 of the [round-trip plan](pcap-roundtrip-plan.md))
 
 Corpus round-trip, per-source pcap parse, and multi-parse validation
-approaches ([validation.md](validation.md) #5–#8) are implemented: 563
-protocols measured, **560 ByteExact (99.5%)**, 3 passthrough, 0 fails
-(Phase 5 gap filling closed 2026-12-26: 179 → 560 across increments
-1–19), 80% share gate + count ratchet (`roundtrip_baseline` = 560) +
+approaches ([validation.md](validation.md) #5–#8) are implemented: 565
+protocols measured, **562 ByteExact (99.5%)**, 3 passthrough, 0 fails
+(Phase 5 gap filling closed 2026-12-26: 179 → 562 across increments
+1–20), 80% share gate + count ratchet (`roundtrip_baseline` = 562) +
 per-protocol no-regression gate wired into `nix build
 .#proto-audit-pcap-roundtrip`, and approach #5 (generated-vs-corpus
 framing comparison via `proto-audit framing`) measures structural validity
