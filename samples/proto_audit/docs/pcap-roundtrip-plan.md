@@ -267,23 +267,34 @@ build on earlier ones but nothing lands half-wired.
 
 ### Phase 5 — Gap filling (large, incremental; tracked like pipeline-coverage.md)
 
-- [ ] Wire OMI pcaps into the manifest + roundtrip for the 27 trading
+- [x] Wire OMI pcaps into the manifest + roundtrip for the 27 trading
       protocols (Nix already fetches them; reuse `.omi_tshark(lua, pcap, field)`
-      triples where they exist).
-- [ ] Wire xtcp2 pcaps for the 29 netlink protocols (reuse
-      `find_xtcp2_pcaps` + `parse_netlink_pcap`).
-- [ ] Synthesize pcaps for UET-*/Falcon/SUNH (no tshark dissector needed —
+      triples where they exist). — the 19 with captures measured via the
+      5.10 decode-as payload fallback (arbitrary-port market-data carriers);
+      the 8 without via 5.13 templates
+- [x] Wire xtcp2 pcaps for the 29 netlink protocols (reuse
+      `find_xtcp2_pcaps` + `parse_netlink_pcap`). — 6 measured from the xtcp2
+      attr captures (5.10), 17 via 5.14 DLT 253 templates, the last 3 in 5.19
+- [x] Synthesize pcaps for UET-*/Falcon/SUNH (no tshark dissector needed —
       P2 parses them natively; generate from UE-spec IR, freeze as checked-in
-      fixtures).
-- [ ] Author templates for the remaining singles (extend
+      fixtures). — all 36 byte_exact (inc 5.18; UET UDP 4793, SUE UDP 3333,
+      SUNH 0x885B, Falcon-Base-Hdr port 7777 — the RoCEv2 route was never
+      needed)
+- [x] Author templates for the remaining singles (extend
       `helpers/gen_pcap_templates.py`), preferring corpus captures converted
-      to templates where tshark already dissects them.
-- [ ] Track progress in [pcap-roundtrip-progress.md](pcap-roundtrip-progress.md)
+      to templates where tshark already dissects them. — every ROUTABLE
+      protocol has a template; 4 curated zero-pcap remain, each with a
+      documented exception (NL_Diag_PragueInfo def-less, RANAP, H225, FCOE_FIP
+      oracle spans)
+- [x] Track progress in [pcap-roundtrip-progress.md](pcap-roundtrip-progress.md)
       (gap burn-down + exceptions list + history table, same style as
-      [pipeline-coverage.md](pipeline-coverage.md)).
+      [pipeline-coverage.md](pipeline-coverage.md)). — current through
+      inc 5.19
 - **Acceptance:** every curated protocol either (a) has ≥1 pcap passing
       ByteExact/FieldExact round trip, or (b) appears on a documented
-      exceptions list with a reason (e.g. metadata-only, no wire format).
+      exceptions list with a reason (e.g. metadata-only, no wire format). —
+      ✅ 560/563 ByteExact (99.5%), 0 fails; the 4 measured exceptions and 4
+      zero-pcap entries each carry a triaged reason
 
 ### Phase 6 — CI gates & reports (small)
 
