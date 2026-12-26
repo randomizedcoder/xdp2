@@ -283,17 +283,19 @@ build on earlier ones but nothing lands half-wired.
 - [x] Author templates for the remaining singles (extend
       `helpers/gen_pcap_templates.py`), preferring corpus captures converted
       to templates where tshark already dissects them. — every ROUTABLE
-      protocol has a template; 4 curated zero-pcap remain, each with a
-      documented exception (NL_Diag_PragueInfo def-less, RANAP, H225, FCOE_FIP
-      oracle spans)
+      protocol has a template; 2 curated zero-pcap remain, each with a
+      documented exception (NL_Diag_PragueInfo def-less, FCOE_FIP oracle
+      spans) — RANAP and H225, the last two zero-pcap corpus captures,
+      measured byte_exact in inc 5.20 (DLT 252 exported_pdu templates
+      built from the corpus PDMLs' own field values)
 - [x] Track progress in [pcap-roundtrip-progress.md](pcap-roundtrip-progress.md)
       (gap burn-down + exceptions list + history table, same style as
       [pipeline-coverage.md](pipeline-coverage.md)). — current through
-      inc 5.19
+      inc 5.20
 - **Acceptance:** every curated protocol either (a) has ≥1 pcap passing
       ByteExact/FieldExact round trip, or (b) appears on a documented
       exceptions list with a reason (e.g. metadata-only, no wire format). —
-      ✅ 560/563 ByteExact (99.5%), 0 fails; the 4 measured exceptions and 4
+      ✅ 562/565 ByteExact (99.5%), 0 fails; the 4 measured exceptions and 2
       zero-pcap entries each carry a triaged reason
 
 ### Phase 6 — CI gates & reports (small)

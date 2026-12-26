@@ -591,6 +591,13 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("S1AP", "SCTP", "dst_port", 36412),
     ("NGAP", "SCTP", "dst_port", 38412),
     ("RANAP", "UpperPDU", "_always", 0),
+    // H.225.0 CS rides TPKT/Q.931 over TCP 1720 on the wire (the corpus
+    // capture's framing), but the template is UpperPDU-exported: the h225
+    // dissector starts at the H323-UserInformation element (the Q.931
+    // User-User IE body), which no in-repo def describes — the exported_pdu
+    // tag dissects it for tshark and routes the walk the same way RANAP
+    // gets there (the 33-byte wrapper is the whole layer).
+    ("H225", "UpperPDU", "_always", 0),
     // ── Phase 5b: VoIP / Media ──
     ("MEGACO", "UDP", "dst_port", 2944),
     ("H323", "TCP", "dst_port", 1720),
