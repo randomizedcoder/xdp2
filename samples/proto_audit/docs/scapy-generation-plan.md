@@ -482,7 +482,15 @@ hide="yes") and the response text rides an unnamed blob. This lands
 package 315 → **319 of 339** (no-IR 24 → **20**), cross-gen 520 →
 **524** (92.3%), stack 188 → **192**; build stays 493 (the four are
 error/length-mismatch class — richer defs, more comparison surface).
-`gen-scapy-pkg` now
+Merged with the parallel UET-cluster increment (#47: 36 protocols to
+byte-exact, round-trip 521 → **557 of 560** — increment 5.18), the
+re-measured tree keeps cross-gen **524** and build **493**; #47's
+ue_spec tables also expand the UET-SES/SUNH/SUE package modules a
+fresh `gen-scapy-pkg` produces (its committed tree predated them —
+the regenerated modules carry the expanded fields and its
+SUNH/SUE/UET-Entropy binds), so the package gate needs the regen,
+and those three binds chain: stack 192 → **195**, package stays
+**319 of 339**. `gen-scapy-pkg` now
 prints the remaining no-IR list (the Phase 5 worklist). The remaining
 20 are slot-less in every source the repo owns — they exist only as
 Wireshark C dissectors, so their paths are the Lua/ASN.1 extractors or
@@ -497,7 +505,7 @@ hand-written layers.
 | M3 (Phase 2) | ✅ Synthesized stacks chain through generated classes (115/567 chained, 0 raw; `proto-audit-scapy-stack` gate) — 114 after the OCSP route correction (Phase 5: OCSP rides HTTP, not TCP:80) |
 | M4 (Phase 3) | ✅ Byte-exact build ratchet (`proto-audit-scapy-build` gate) — 410 → **493** with the Phase 5 corpus-IR + template-IR claims + the DPDK last-resort source; 0 first-diff |
 | M5 (Phase 4) | ✅ Importable `scapy/proto_audit/` package (313 modules: 308 generated + 5 hand-written; drift + smoke gate); kits verified — eCPRI [#5365](https://github.com/secdev/scapy/pull/5365), sFlow [#5366](https://github.com/secdev/scapy/pull/5366), TWAMP [#5378](https://github.com/secdev/scapy/pull/5378), NVMe/TCP [#5380](https://github.com/secdev/scapy/pull/5380) (submitted; the in-repo home is the package) |
-| M6 (Phase 5) | ⏳ Under way: hand-written layers absorbed (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; corpus-PDML IR claims + template-IR claims (flat + tree) + embedded defs + the DPDK last-resort source land the no-IR drop (121 → 86 → 71 → **20**); stack 114 → **192**, cross-gen 418 → **524** |
+| M6 (Phase 5) | ⏳ Under way: hand-written layers absorbed (4 kits + GUE) with the `proto-audit-scapy-handwritten` gate; corpus-PDML IR claims + template-IR claims (flat + tree) + embedded defs + the DPDK last-resort source land the no-IR drop (121 → 86 → 71 → **20**); stack 114 → **195**, cross-gen 418 → **524** |
 
 ## 6. Non-goals
 

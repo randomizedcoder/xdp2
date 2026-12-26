@@ -12,3 +12,7 @@ class SUEVersionOV(Packet):
         BitField("ver", 0, 2),
         BitField("rsvd", 0, 6),
     ]
+
+
+from scapy.layers.inet import UDP
+bind_layers(UDP, SUEVersionOV, dport=3333)

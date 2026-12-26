@@ -9,7 +9,22 @@ class UETSESDeferSend(Packet):
     name = "UET-SES-Defer-Send"
     PROTOCOL_NAME = "UET-SES-Defer-Send"
     fields_desc = [
-        BitField("cmn", 0, 144),
+        BitField("rsvd1", 0, 2),
+        BitField("opcode", 0, 6),
+        BitField("version", 0, 2),
+        BitField("delivery_complete", 0, 1),
+        BitField("initiator_error", 0, 1),
+        BitField("relative_addressing", 0, 1),
+        BitField("hdr_data_present", 0, 1),
+        BitField("end_of_msg", 0, 1),
+        BitField("start_of_msg", 0, 1),
+        ShortField("message_id", 0),
+        ByteField("ri_generation", 0),
+        BitField("job_id", 0, 24),
+        BitField("rsvd2", 0, 4),
+        BitField("pid_on_fep", 0, 12),
+        BitField("rsvd3", 0, 4),
+        BitField("resource_index", 0, 12),
         IntField("initiator_restart_token", 0),
         IntField("target_restart_token", 0),
         IntField("initiator", 0),
