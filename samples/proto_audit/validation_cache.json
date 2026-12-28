@@ -337,10 +337,10 @@
   },
   "CMP": {
     "validation_tier": "Gold",
-    "fields_agree": 3,
-    "total_fields": 3,
-    "fields_mismatch": 0,
-    "timestamp": "1798437840"
+    "fields_agree": 2,
+    "total_fields": 5,
+    "fields_mismatch": 3,
+    "timestamp": "1798479127"
   },
   "CNP": {
     "validation_tier": "Gold",
@@ -477,10 +477,10 @@
   },
   "Diameter": {
     "validation_tier": "Gold",
-    "fields_agree": 6,
-    "total_fields": 17,
-    "fields_mismatch": 10,
-    "timestamp": "1798437874"
+    "fields_agree": 7,
+    "total_fields": 19,
+    "fields_mismatch": 12,
+    "timestamp": "1798478387"
   },
   "Diameter_S6a": {
     "validation_tier": "Gold",
@@ -865,7 +865,7 @@
     "fields_agree": 2,
     "total_fields": 7,
     "fields_mismatch": 5,
-    "timestamp": "1798437922"
+    "timestamp": "1798476429"
   },
   "FINGER": {
     "validation_tier": "Gold",
@@ -1138,7 +1138,7 @@
     "fields_agree": 4,
     "total_fields": 4,
     "fields_mismatch": 0,
-    "timestamp": "1798437957"
+    "timestamp": "1798477038"
   },
   "HCI": {
     "validation_tier": "Gold",
@@ -1255,9 +1255,9 @@
   "HomePlug-AV": {
     "validation_tier": "Gold",
     "fields_agree": 0,
-    "total_fields": 6,
-    "fields_mismatch": 6,
-    "timestamp": "1798437988"
+    "total_fields": 7,
+    "fields_mismatch": 7,
+    "timestamp": "1798479068"
   },
   "HomePlug_AV": {
     "validation_tier": "Gold",
@@ -1446,7 +1446,7 @@
     "fields_agree": 3,
     "total_fields": 3,
     "fields_mismatch": 0,
-    "timestamp": "1798438017"
+    "timestamp": "1798478327"
   },
   "IEC_GOOSE": {
     "validation_tier": "Gold",
@@ -2020,14 +2020,14 @@
     "fields_agree": 1,
     "total_fields": 13,
     "fields_mismatch": 11,
-    "timestamp": "1798438119"
+    "timestamp": "1798476815"
   },
   "MGCP_NCS": {
     "validation_tier": "Gold",
-    "fields_agree": 2,
-    "total_fields": 8,
-    "fields_mismatch": 5,
-    "timestamp": "1798438119"
+    "fields_agree": 5,
+    "total_fields": 5,
+    "fields_mismatch": 0,
+    "timestamp": "1798476875"
   },
   "MLD": {
     "validation_tier": "Gold",
@@ -2199,10 +2199,10 @@
   },
   "MongoDB": {
     "validation_tier": "Gold",
-    "fields_agree": 6,
-    "total_fields": 6,
-    "fields_mismatch": 0,
-    "timestamp": "1798438140"
+    "fields_agree": 5,
+    "total_fields": 11,
+    "fields_mismatch": 5,
+    "timestamp": "1798478237"
   },
   "MySQL": {
     "validation_tier": "Gold",
@@ -2276,10 +2276,10 @@
   },
   "NFSv4": {
     "validation_tier": "Gold",
-    "fields_agree": 1,
-    "total_fields": 5,
-    "fields_mismatch": 3,
-    "timestamp": "1798438151"
+    "fields_agree": 3,
+    "total_fields": 3,
+    "fields_mismatch": 0,
+    "timestamp": "1798478161"
   },
   "NGAP": {
     "validation_tier": "Gold",
@@ -2503,7 +2503,7 @@
     "fields_agree": 6,
     "total_fields": 22,
     "fields_mismatch": 16,
-    "timestamp": "1798438159"
+    "timestamp": "1798476248"
   },
   "NTS": {
     "validation_tier": "Gold",
@@ -2591,10 +2591,10 @@
   },
   "NetFlow v5": {
     "validation_tier": "Gold",
-    "fields_agree": 1,
-    "total_fields": 32,
-    "fields_mismatch": 13,
-    "timestamp": "1798438167"
+    "fields_agree": 23,
+    "total_fields": 29,
+    "fields_mismatch": 6,
+    "timestamp": "1798477924"
   },
   "NetFlow v9": {
     "validation_tier": "Gold",
@@ -2913,10 +2913,10 @@
   },
   "PTP": {
     "validation_tier": "Gold",
-    "fields_agree": 11,
-    "total_fields": 20,
-    "fields_mismatch": 8,
-    "timestamp": "1798438219"
+    "fields_agree": 16,
+    "total_fields": 16,
+    "fields_mismatch": 0,
+    "timestamp": "1798476307"
   },
   "PTP_V1": {
     "validation_tier": "Gold",
@@ -3151,10 +3151,10 @@
   },
   "Redis": {
     "validation_tier": "Gold",
-    "fields_agree": 1,
-    "total_fields": 1,
-    "fields_mismatch": 0,
-    "timestamp": "1798438259"
+    "fields_agree": 0,
+    "total_fields": 4,
+    "fields_mismatch": 4,
+    "timestamp": "1798476971"
   },
   "RoCEv2": {
     "validation_tier": "Gold",
@@ -3670,9 +3670,9 @@
   "TLS": {
     "validation_tier": "Gold",
     "fields_agree": 0,
-    "total_fields": 9,
-    "fields_mismatch": 9,
-    "timestamp": "1798438346"
+    "total_fields": 14,
+    "fields_mismatch": 14,
+    "timestamp": "1798478102"
   },
   "TP-Link-SmartHome": {
     "validation_tier": "Gold",
@@ -3719,9 +3719,9 @@
   "Telnet": {
     "validation_tier": "Gold",
     "fields_agree": 6,
-    "total_fields": 8,
+    "total_fields": 6,
     "fields_mismatch": 0,
-    "timestamp": "1798438349"
+    "timestamp": "1798476750"
   },
   "Teredo": {
     "validation_tier": "Gold",
@@ -4019,10 +4019,10 @@
   },
   "VXLAN-GPE": {
     "validation_tier": "Gold",
-    "fields_agree": 0,
-    "total_fields": 14,
-    "fields_mismatch": 13,
-    "timestamp": "1798438378"
+    "fields_agree": 4,
+    "total_fields": 5,
+    "fields_mismatch": 0,
+    "timestamp": "1798476488"
   },
   "VXLAN_GBP": {
     "validation_tier": "Gold",
@@ -4089,10 +4089,10 @@
   },
   "X25": {
     "validation_tier": "Gold",
-    "fields_agree": 0,
-    "total_fields": 6,
-    "fields_mismatch": 3,
-    "timestamp": "1798438384"
+    "fields_agree": 4,
+    "total_fields": 4,
+    "fields_mismatch": 0,
+    "timestamp": "1798476365"
   },
   "XCP": {
     "validation_tier": "Gold",
@@ -4176,14 +4176,14 @@
     "fields_agree": 2,
     "total_fields": 2,
     "fields_mismatch": 0,
-    "timestamp": "1798438394"
+    "timestamp": "1798477111"
   },
   "gNOI": {
     "validation_tier": "Gold",
     "fields_agree": 2,
     "total_fields": 2,
     "fields_mismatch": 0,
-    "timestamp": "1798438394"
+    "timestamp": "1798477197"
   },
   "gPTP": {
     "validation_tier": "Gold",
@@ -4204,7 +4204,7 @@
     "fields_agree": 4,
     "total_fields": 19,
     "fields_mismatch": 9,
-    "timestamp": "1798438397"
+    "timestamp": "1798479188"
   },
   "iSCSI_Async": {
     "validation_tier": "Gold",
@@ -4285,10 +4285,10 @@
   },
   "iSCSI_SCSI_Cmd": {
     "validation_tier": "Gold",
-    "fields_agree": 6,
-    "total_fields": 13,
-    "fields_mismatch": 3,
-    "timestamp": "1798438399"
+    "fields_agree": 8,
+    "total_fields": 9,
+    "fields_mismatch": 1,
+    "timestamp": "1798479248"
   },
   "iSCSI_SCSI_Rsp": {
     "validation_tier": "Gold",

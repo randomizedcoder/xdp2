@@ -197,7 +197,7 @@ const TEMPLATE_IR_CLAIMS: &[&str] = &[
 /// the WCCP redirection as the `gre.wccp.*` subtree — the dotted-slot
 /// subtree rule reaches it; see TEMPLATE_IR_TREE_CLAIMS).
 
-const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
+pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     "S1AP", "NGAP", "H245", "T38", "RTMP",
     // ir-def-quality batch 1
     "H225", "SIP", "IPFIX", "PGM", "TIPC", "BACnet", "GTP-C", "GTP-U",
@@ -306,6 +306,115 @@ const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // layer is `mipv6`, the name-table slot `mip6` names the field
     // prefix).
     "CoAP", "GTP_Prime", "PPI", "IPv6_MobileIP",
+    // ir-def-quality batch 5: the scan's walk (no target hint) picks a
+    // different def than the single-file mode for these — the claims
+    // pin both to tshark's own dissection. NTP: the kernel/scapy defs
+    // split each 64-bit timestamp into sec+frac (8 p2-only 4-byte
+    // fields), which never joins the P1's 8-byte views. PTP: the
+    // correction.ns/subns sub-views + clockidentity/sourceportid that
+    // the 14-field kernel def doesn't model. X25: the GFI bit-flags
+    // (gfi/a/d/mod) + lcn. FDDI: the dst/src addresses (the walk's
+    // 4-field def parses 3). VXLAN-GPE: the reserved_16/vni/reserved8
+    // tail of the GPE header (the claim slot is vxlan — the layer name;
+    // the GPE flags ride the same layer).
+    "NTP", "PTP", "X25", "FDDI", "VXLAN-GPE",
+    // ir-def-quality batch 5 (text-class trials): Telnet (the IAC
+    // cmd/subcmd control bytes — binary, tiles cleanly: 6/6 agree,
+    // validate PASS) and MGCP_NCS (the NCS template's fixed-verb
+    // request line tiles: 4/4 agree, validate PASS — same as the
+    // RADIUS_ACCT-class siblings). MGCP and Redis joined the scan
+    // 100% but FAIL validate's split rule — retired with cause:
+    // MGCP: mgcp_transid tiles with _pad fills that overlap
+    // (11 uncovered splits); Redis: the RESP text-encoded lengths
+    // tile the same way (4 uncovered splits) — the HTTP/SIP/IRC
+    // text-header class, needs pad tiling for variable lines.
+    "Telnet", "MGCP_NCS",
+    // ir-def-quality batch 5 (structured tree claims): NetFlow v5
+    // (the cflow layer — the 30-field header + record stream the
+    // walk's def can't model), TLS (the handshake messages inside the
+    // record — beyond the 5-byte record header the def models),
+    // NFSv4 (the ONC-RPC reply header the nfs def doesn't reach),
+    // MongoDB (the mongo layer's section/document views; the
+    // template's document body ends _ws.malformed but the layer
+    // fields dissect fine), IEC_104 (the APDU/ASDU header — a corpus
+    // claim already pairs the corpus captures; this claims the
+    // template pcap), Diameter (the 43-field AVP tree — Origin-Host/
+    // Realm ride the AVPs), CMP (the PKIX message header),
+    // HomePlug-AV (the fragment header views).
+    "NetFlow v5", "TLS", "NFSv4",
+    "MongoDB", "IEC_104", "Diameter", "CMP", "HomePlug-AV",
+    // ir-def-quality batch 5 (the ≤2-gap tier): Teredo (the origin
+    // indication prefix), SNMP_Trap (the v2c trap header — the snmp
+    // slot, same layer as SNMP), SAS_Identify (the dotted sas.identify
+    // subtree under exported_pdu — the batch-4 subtree class), RMON
+    // (the community hi/lo views the walk's def splits differently),
+    // MySQL (the binary 3-byte packet length + sequence header),
+    // MLDv2 Report (the icmpv6 slot — the MAR record views), LWAPP
+    // (the rssi/snr tail; the template's payload ends _ws.malformed
+    // but the lwapp header dissects fine).
+    // (the icmpv6 slot — the MAR record views), LWAPP (the rssi/snr
+    // tail; the template's payload ends _ws.malformed but the lwapp
+    // header dissects fine). Two rejected with cause: Teredo (joins
+    // the scan 100% — the origin indication — but the recursive proto
+    // flatten pulls the nested ipv6 header views into the claim def
+    // and the generated template's ipv6 payload doesn't dissect under
+    // tshark's teredo, so validate reports version/traffic_class
+    // missing; MLDv2 Report (the claim REGRESSED the row 2→3 gaps —
+    // the icmpv6 claim's def shape pins the mldr views wrong).
+    "SNMP_Trap", "SAS_Identify", "RMON", "MySQL", "LWAPP",
+    // ir-def-quality batch 5 (the 2-gap tier): ICMPv6 (the echo
+    // identifier/sequence pair), Geneve (the vni/reserved tail), EST
+    // (the oid_lo split views), ENIP (the listid_delay/context header
+    // tail), EIGRP (the vrid/as header fields), DTLS (the record.length
+    // + handshake views), ACME (the lua dissector's preamble2a view).
+    // Seven rejected with cause: IPv4 (joins the scan 100% but the
+    // tree claim names the dsfield views ip.dsfield.dscp/ip.dsfield.ecn
+    // while the flat roundtrip extracts dscp/ecn — the name mismatch
+    // overlaps and FAILs the split rule); IEC_GOOSE/IEC-GOOSE (both
+    // pair with the SAME iec_goose.pcap — the claim for one evapates
+    // the other's row: hyphenless stays 50%, hyphenated drops to a
+    // 0-field row; the shared-template pair can't both claim), Bssgp/
+    // S1AP/NGAP (the claims reclassified the p1-only views — rev →
+    // beyond/framing — but closed nothing: pdu_type/tlli and the
+    // procedureCode/criticality PDU-wrapper fields stay gaps; they
+    // remain whole-protocol items).
+    "ICMPv6", "Geneve", "EST", "ENIP", "EIGRP", "DTLS", "ACME",
+    // ir-def-quality batch 5 (the 1-gap tier — the same trial
+    // discipline): RDMA_CM (the mpa key request tail), HTTP3 (the
+    // frames subtree), FCP_CMND (the fcp.lun view), DCCP (the seq low
+    // word), CAN (the reserved bits), AppleTalk (the ddp checksum),
+    // AIS (the comm_state_lo view), NTLMSSP (the identifier),
+    // ONC-RPC (the continuation_data view), IPv6_DestOpts + IPv6 EH
+    // (the ipv6.opt.length view), Thread/SSH/IMAP/FTP (the
+    // single-view tails — binary lines, they tile).
+    "RDMA_CM", "HTTP3", "FCP_CMND", "DCCP", "CAN", "AppleTalk",
+    "AIS", "NTLMSSP", "ONC-RPC", "IPv6_DestOpts", "IPv6 EH",
+    "Thread", "SSH", "IMAP", "FTP",
+    // Rejected with cause in this tier: LLDP (the claim REGRESSED the
+    // row 1→3 gaps — the tree def's tlv views displace the flat
+    // chassis.id join), TWAMP/OWAMP (the claims closed nothing — the
+    // test.timestamp gap stays; the def's fixed 8-byte view can't
+    // express the template's layout), LISP (joins 100% but FAILs
+    // validate: tshark's LISP dissection mixes spellings — lisp.type
+    // [ir] vs lisp_type [roundtrip] — and the overlap FAILs the split
+    // rule), SMTP (joins 100% but FAILs validate — the text class:
+    // the greeting lines tile with the req.parameter view).
+    // Earlier-tier rejections: MGCP/Redis (text split rule), iSCSI
+    // (isid/scsi.lun overlap), iSCSI_SCSI_Cmd (no-op — the scsi.lun
+    // views are SCSI's own), Teredo (nested ipv6 views missing),
+    // MLDv2 Report (regressed 2→3), IPv4 (dsfield naming mismatch
+    // flat-vs-tree), IEC_GOOSE/IEC-GOOSE (shared-template pair — one
+    // claim evapates the other's row), BSSGP/S1AP/NGAP (reclassified
+    // but closed nothing — whole-protocol items remain).
+    // iSCSI + iSCSI_SCSI_Cmd: rejected with cause. iSCSI joins the
+    // scan 100% (10 agree + 1 re-view) but FAILs validate's split
+    // rule: the session ID isid[64:112] overlaps the nested scsi
+    // layer's scsi.lun[64:80] — tshark dissects the LUN region as
+    // SCSI while the claim pins it as isid; the def can't express
+    // both. iSCSI_SCSI_Cmd's claim changed nothing (the row stays
+    // 7 agree + 2 gaps): the residual scsi.lun views are the SCSI
+    // payload's fields (SCSI's own row — 0-template, honestly
+    // P1-missing), unreachable from the BHS def.
     // ERSPAN (batch 4, retired with cause): the claim extracts the
     // type-II header fine (3 fields after the same-offset bitfield
     // dedup) but joins 0/8 — the walk's GRE def consumes 16 bytes for
@@ -511,7 +620,7 @@ fn try_template_ir(
 /// `to_protocol_def` makes them relative to `pdml.pos`, which is the
 /// subtree's start (rebase twice and every field collapses to offset
 /// 0).
-fn subtree_pdml(
+pub(crate) fn subtree_pdml(
     pdml: &extractors::tshark::PdmlProtocol,
     slot: &str,
 ) -> Option<extractors::tshark::PdmlProtocol> {
