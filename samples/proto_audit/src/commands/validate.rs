@@ -133,6 +133,33 @@ pub(crate) fn cmd_validate(
         Some(extractors::tshark::to_protocol_def_bits(&pdml))
     })()
     .or_else(|| {
+        // Tree-claim protocols (TEMPLATE_IR_TREE_CLAIMS, batch 4+): the
+        // claim def was built with the TREE extractor, whose wrapper-drop
+        // rules remove named wrappers that overlap their children
+        // (HomePlug-AV's `mmhdr` over mmver/mmtype.lsb/.msb). The flat
+        // extractor keeps only the direct field level — the wrapper
+        // itself — and the split comparison then sees the wrapper
+        // overlapping its own leaf fields on both sides. Re-extract
+        // with the same tree path the claim def was built from (the
+        // dotted-slot subtree rule included), falling through to the
+        // flat chain when the tree finds no layer.
+        if !crate::commands::TEMPLATE_IR_TREE_CLAIMS.contains(&effective_proto.as_str()) {
+            return None;
+        }
+        let slot = name_mapping::find_by_canonical(&effective_proto)
+            .and_then(|n| n.tshark)?;
+        let tree = extractors::tshark::parse_pdml_tree(&xml).ok()?;
+        let pdml = match slot.split_once('.') {
+            Some((base, _)) => extractors::tshark::extract_subtree_from_pdml_tree(&tree, base, slot)
+                .or_else(|| {
+                    extractors::tshark::extract_protocol_from_pdml_tree(&tree, base)
+                        .and_then(|b| subtree_pdml(&b, slot))
+                }),
+            None => extractors::tshark::extract_protocol_from_pdml_tree(&tree, slot),
+        }?;
+        Some(extractors::tshark::to_protocol_def(&pdml))
+    })
+    .or_else(|| {
         tshark_proto.map(|pdml| extractors::tshark::to_protocol_def(&pdml))
     });
     let tshark_def = match tshark_def {

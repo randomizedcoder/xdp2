@@ -872,6 +872,50 @@ pub fn extract_field_as_proto(
 /// tiebreak rule. Hidden fields (tshark-generated PER internals like
 /// `per.extension_bit`, reassembly markers) stay excluded — same rule as
 /// [`to_protocol_def_with`].
+/// Flat-named wrapper drop (ir-def-quality batch 5): PDML often lists
+/// subtree leaves as SIBLINGS whose names carry the hierarchy
+/// (`homeplug_av.mmhdr.mmver` beside `homeplug_av.mmhdr`), not as XML
+/// children — the nested `overlaps_descendant` rule never sees them.
+/// A named field whose span is EXACTLY tiled (contiguous, no gaps, no
+/// overlap) by the union of same-prefix fields is the same wrapper
+/// view; drop it so the leaves carry the layout (HomePlug-AV's `mmhdr`
+/// over mmver/mmtype.lsb/mmtype.msb). Exact tiling keeps genuine
+/// aggregate views untouched: `ip.addr` over `ip.src`+`ip.dst` shares no
+/// prefix relation, and a 4-byte sub-view of an 8-byte field never
+/// tiles it. Runs BEFORE `repair_tree_fields` (which drops
+/// strictly-contained views): the wrapper must go first or the repair
+/// would eat the leaves and keep the wrapper.
+fn drop_flat_named_wrappers(fields: &mut Vec<PdmlField>) {
+    let snapshot: Vec<(u32, u32, String)> = fields
+        .iter()
+        .map(|f| (f.pos, f.pos + f.size, f.name.clone()))
+        .collect();
+    fields.retain(|f| {
+        if f.size == 0 {
+            return true;
+        }
+        let lo = f.pos;
+        let hi = f.pos + f.size;
+        let prefix = format!("{}.", f.name);
+        let mut kids: Vec<(u32, u32)> = snapshot
+            .iter()
+            .filter_map(|&(ref l, ref h, ref name)| {
+                (name.starts_with(prefix.as_str()) && *l >= lo && *h <= hi)
+                    .then_some((*l, *h))
+            })
+            .collect();
+        if kids.is_empty() {
+            return true;
+        }
+        kids.sort_unstable();
+        // Exact tile: contiguous children spanning the wrapper with no
+        // gaps and no overlaps (sum == size is implied).
+        !(kids.first().map(|&(l, _)| l == lo).unwrap_or(false)
+            && kids.windows(2).all(|w| w[0].1 == w[1].0)
+            && kids.last().map(|&(_, h)| h == hi).unwrap_or(false))
+    });
+}
+
 pub fn extract_protocol_from_pdml_tree(
     packets: &[Vec<PdmlProtoNode>],
     dissector_name: &str,
@@ -985,6 +1029,7 @@ pub fn extract_protocol_from_pdml_tree(
             }
             let mut fields = Vec::new();
             collect_tree_fields(&proto.fields, &mut fields);
+            drop_flat_named_wrappers(&mut fields);
             repair_tree_fields(&mut fields);
             // The frame end: the furthest byte any dissected layer reaches
             // (the `frame` node's size; max over nodes for robustness).
@@ -1131,6 +1176,7 @@ pub fn extract_subtree_from_pdml_tree(
             let mut fields = Vec::new();
             collect(&wrapper.children, &mut fields);
             fields.retain(|f| f.size > 0 && f.pos >= lo && f.pos + f.size <= hi);
+            drop_flat_named_wrappers(&mut fields);
             if fields.is_empty() {
                 continue;
             }

@@ -51,6 +51,22 @@ const SCAN_PAIRING_RETIRED_SLOTS: &[(&str, &str)] = &[
     // bth.* fields as iser def gaps. The alias stays for validate's
     // recognition; the scan drops the pairing (honest P1-missing).
     ("iSER", "infiniband"),
+    // H323 (batch 5): the umbrella standard's template dissects as
+    // tpkt + q931 (no h323 layer exists anywhere — H.225.0 CS rides
+    // Q.931, and tshark's h225/h245 layers are those protocols' own
+    // rows, both 100%). The walk has no TPKT hop, so the H323 anchor
+    // layer sits on the TPKT header and can never join the q931
+    // layer (measured 0/5). The q931 layer is owned by no protocol
+    // row; the umbrella is honestly P1-missing.
+    ("H323", "q931"),
+    // gNMI/gNOI (batch 5): gRPC-framed protobuf protocols — tshark
+    // dissects the templates as http2 + grpc and stops (no gnoi/gnmi
+    // layer; the protobuf payload is opaque). The grpc layer is the
+    // gRPC protocol's OWN row (100%); pairing the framing's fields
+    // against the walk's payload anchors measured 3 gaps each. Both
+    // are honestly P1-missing.
+    ("gNMI", "grpc"),
+    ("gNOI", "grpc"),
 ];
 
 /// [`dissector_names_for`] minus the retired scan-pairing slots.
