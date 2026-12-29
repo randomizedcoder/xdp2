@@ -58,7 +58,15 @@ pub fn generate_pcap_with_discovery(
         // for P2 packet-walking, but as roots they generate from their own
         // link-type header — a template overrides the bare root frame
         && !super::routing::is_root(&target_proto.name);
-    if !is_upper_pdu_only {
+    // Template-IR claims are exempt (ir-def-quality batch 7): the claim
+    // def IS tshark's dissection of that template, so the template is
+    // the honest emission — and the UpperPDU synthesis from a small
+    // claim def (AIS's single comm_state_lo view) produces a payload
+    // tshark cannot recognize, which dropped the batch tier Gold→
+    // Bronze when the claim stopped being evicted from build_rich_ir.
+    let is_template_claim = target_proto.generation_source.as_deref()
+        == Some("tshark-template-claim");
+    if !is_upper_pdu_only || is_template_claim {
         if let Some(tmpl) = load_pcap_template(&target_proto.name) {
             return Ok(PcapOutput {
                 pcap_bytes: tmpl.pcap_bytes,
@@ -201,6 +209,22 @@ pub fn serialize_header(proto: &ProtocolDef, overrides: &BTreeMap<String, u64>) 
         }
         let value = select_field_value(field, overrides);
         pack_field(&mut buf, field, value);
+        // Text gap emission (ir-def-quality batch 7): the text-claim
+        // defs carry the template's separator bytes (spaces, CRLFs)
+        // for the gap after each byte-aligned field. They are written
+        // into what is otherwise a zero-filled gap between adjacent
+        // fields — the next field starts after them, so no described
+        // byte is touched.
+        if let Some(gap_hex) = &field.text_gap {
+            if field.offset_bits % 8 == 0 && field.size_bits % 8 == 0 {
+                let at = ((field.offset_bits + field.size_bits) / 8) as usize;
+                if let Some(bytes) = decode_hex(gap_hex) {
+                    if at + bytes.len() <= buf.len() {
+                        buf[at..at + bytes.len()].copy_from_slice(&bytes);
+                    }
+                }
+            }
+        }
     }
 
     buf
@@ -404,7 +428,43 @@ pub(super) fn parse_int_value(s: &str) -> Option<u64> {
 
 /// Pack a single field value into a byte buffer at the correct bit offset.
 /// Network order: MSB-first within each byte.
+/// Decode a hex string (tshark PDML `value` style, big-endian byte
+/// order) into bytes; returns None on any non-hex character or an odd
+/// length.
+fn decode_hex(s: &str) -> Option<Vec<u8>> {
+    let b = s.as_bytes();
+    if b.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(b.len() / 2);
+    for pair in b.chunks(2) {
+        let hi = (pair[0] as char).to_digit(16)?;
+        let lo = (pair[1] as char).to_digit(16)?;
+        out.push((hi * 16 + lo) as u8);
+    }
+    Some(out)
+}
+
 pub fn pack_field(buf: &mut [u8], field: &FieldDef, value: u64) {
+    // Text-template bytes (ir-def-quality batch 7): the text-claim
+    // defs carry each field's template bytes (hex) — write them
+    // verbatim, byte-aligned. This runs before every other path so a
+    // text claim's tokens always win over the numeric value.
+    if let Some(hex) = &field.text_value {
+        if field.offset_bits % 8 == 0 && field.size_bits % 8 == 0 {
+            let start_byte = (field.offset_bits / 8) as usize;
+            let num_bytes = (field.size_bits / 8) as usize;
+            if start_byte + num_bytes <= buf.len() {
+                if let Some(bytes) = decode_hex(hex) {
+                    if bytes.len() == num_bytes {
+                        buf[start_byte..start_byte + num_bytes]
+                            .copy_from_slice(&bytes);
+                        return;
+                    }
+                }
+            }
+        }
+    }
     let offset = field.offset_bits as usize;
     let size = field.size_bits as usize;
 

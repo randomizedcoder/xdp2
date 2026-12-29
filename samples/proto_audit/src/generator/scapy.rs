@@ -158,6 +158,7 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
     // leaves after the wrapper and built 70 bytes against 26).
     let mut cursor: u32 = 0;
     let mut pad_no: u32 = 0;
+    let mut last_text_gap: Option<String> = None;
     let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut sorted_fields: Vec<&crate::ir::FieldDef> = proto
         .fields
@@ -184,13 +185,31 @@ pub fn generate_scapy(proto: &ProtocolDef) -> String {
         }
         if field.offset_bits > cursor {
             let gap = field.offset_bits - cursor;
+            // Text-gap framing (ir-def-quality batch 7): when the IR
+            // carries the gap's template bytes (spaces, CRLFs), the
+            // pad's default becomes their integer value so the class
+            // build reproduces the template — the byte-exact
+            // comparison depends on it.
+            let mut default = "0".to_string();
+            if let Some(gap_hex) = last_text_gap.as_deref() {
+                if decode_hex_len(gap_hex) == (gap / 8) as usize {
+                    if let Some(bytes) = decode_hex(gap_hex) {
+                        let mut v: u64 = 0;
+                        for b in bytes {
+                            v = (v << 8) | b as u64;
+                        }
+                        default = format!("{}", v);
+                    }
+                }
+            }
             out.push_str(&format!(
-                "        BitField(\"_pad{}\", 0, {}),\n",
-                pad_no, gap
+                "        BitField(\"_pad{}\", {}, {}),\n",
+                pad_no, default, gap
             ));
             pad_no += 1;
             cursor = field.offset_bits;
         }
+        last_text_gap = field.text_gap.clone();
         push_scapy_field(&mut out, field, &mut seen_names, &mappings, proto, &mut renames);
         cursor = cursor.max(field.offset_bits + field.size_bits);
     }
@@ -695,6 +714,49 @@ pub(crate) fn scapy_field_renames(proto: &crate::ir::ProtocolDef) -> bool {
 /// Emit one `fields_desc` entry for `field`, sanitising the name (strip proto
 /// prefix, replace separators, escape reserved words) and de-duplicating within
 /// the given scope (Scapy rejects duplicate field names).
+/// Hex byte count of a PDML-style hex string; 0 on malformed input.
+fn decode_hex_len(hex: &str) -> usize {
+    decode_hex(hex).map_or(0, |v| v.len())
+}
+
+/// Decode a hex string into bytes; None on odd length or non-hex
+/// input.
+fn decode_hex(s: &str) -> Option<Vec<u8>> {
+    let b = s.as_bytes();
+    if b.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(b.len() / 2);
+    for pair in b.chunks(2) {
+        let hi = (pair[0] as char).to_digit(16)?;
+        let lo = (pair[1] as char).to_digit(16)?;
+        out.push((hi * 16 + lo) as u8);
+    }
+    Some(out)
+}
+
+/// Render a hex string (FieldDef::text_value) as a Python bytes
+/// literal: printable ASCII passes through, everything else becomes
+/// \xNN escapes. Returns None on odd length or non-hex input.
+fn py_bytes_literal(hex: &str) -> Option<String> {
+    let b = hex.as_bytes();
+    if b.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = String::from("b\"");
+    for pair in b.chunks(2) {
+        let hi = (pair[0] as char).to_digit(16)?;
+        let lo = (pair[1] as char).to_digit(16)?;
+        let byte = (hi * 16 + lo) as u8;
+        match byte {
+            b' '..=b'~' if byte != b'\\' && byte != b'"' => out.push(byte as char),
+            _ => out.push_str(&format!("\\x{:02x}", byte)),
+        }
+    }
+    out.push('"');
+    Some(out)
+}
+
 fn push_scapy_field(
     out: &mut String,
     field: &crate::ir::FieldDef,
@@ -721,6 +783,25 @@ fn push_scapy_field(
         .filter(|e| proto.dispatch_field.as_deref() == Some(field.name.as_str()))
         .collect();
 
+    // Text-template bytes (ir-def-quality batch 7): a byte-aligned
+    // field carrying the template's text bytes emits a fixed-length
+    // string field whose default IS those bytes — the class's bytes()
+    // then reproduces the template's layer, which is what the build's
+    // byte-exact comparison checks.
+    if let (Some(hex), true) = (
+        &field.text_value,
+        field.offset_bits % 8 == 0 && field.size_bits % 8 == 0 && field.size_bits > 0,
+    ) {
+        if decode_hex_len(hex) == (field.size_bits / 8) as usize {
+            if let Some(lit) = py_bytes_literal(hex) {
+                out.push_str(&format!(
+                    "        StrFixedLenField(\"{}\", {}, {}),\n",
+                    scapy_name, lit, field.size_bits / 8
+                ));
+                return;
+            }
+        }
+    }
     let field_class = determine_scapy_class(
         &field.field_type,
         field.size_bits,
