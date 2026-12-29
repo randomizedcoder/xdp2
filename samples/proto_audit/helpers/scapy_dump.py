@@ -665,7 +665,7 @@ def build_test(module_path, canonical):
     reports i2repr field values (build→dissect self-consistency signal).
     """
     def fail(detail):
-        print(json.dumps({{"ok": False, "error": detail}}))
+        print(json.dumps({"ok": False, "error": detail}))
 
     try:
         leaf_cls = _load_leaf_class(module_path, canonical, "build_module")

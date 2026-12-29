@@ -173,7 +173,7 @@ pub fn extract_from_file(path: &Path, module_name: &str) -> Result<Vec<(String, 
                 source_names,
                 default_value: None,
                 flag_names: None,
-                text_delim: None,
+                text_gap: None,
                 text_value: None,
             });
 

@@ -565,12 +565,12 @@ const TEMPLATE_IR_TEXT_DELIM_CLAIMS: &[&str] = &[
     "HTTP", "MGCP", "MEGACO", "SMTP", "Redis",
 ];
 
-/// Derive the text delimiters for a claim def from the template's raw
-/// packet bytes: for each pair of adjacent byte-aligned fields with
-/// exactly one gap byte between them, if the packet byte at that
-/// absolute position (the layer's origin + the gap offset) is a
-/// separator, record it on the earlier field. Returns the number of
-/// delims set.
+/// Derive the text framing (gaps + token bytes) for a claim def from
+/// the template's raw packet bytes: for each byte-aligned field, the
+/// bytes between its end and the next field's start become its
+/// `text_gap` (when they are short framing — spaces, CRLFs, colons —
+/// at most 4 bytes), and each field's own template bytes become its
+/// `text_value`. Returns the number of annotations set.
 fn derive_text_delims_and_values(
     def: &mut ir::ProtocolDef,
     layer_pos: u32,
@@ -590,26 +590,35 @@ fn derive_text_delims_and_values(
         .map(|f| (f.offset_bits / 8, (f.offset_bits + f.size_bits) / 8))
         .collect();
     for f in def.fields.iter_mut() {
-        if f.text_delim.is_some() {
+        if f.text_gap.is_some() {
             continue;
         }
         if f.offset_bits % 8 != 0 || f.size_bits % 8 != 0 {
             continue;
         }
         let end = (f.offset_bits + f.size_bits) / 8;
-        // The next field must start exactly one byte after this one ends
         let next_starts = spans
             .iter()
             .filter(|(s, _)| *s > end)
             .map(|(s, _)| *s)
             .min()
             .unwrap_or(u32::MAX);
-        if next_starts != end + 1 {
+        let gap_len = next_starts.saturating_sub(end);
+        // Short framing gaps only: a longer hole is padding (SIP's
+        // header tail), and re-stamping it would drift the def's
+        // declared extent semantics.
+        if gap_len == 0 || gap_len > 4 || next_starts == u32::MAX {
             continue;
         }
         let abs = layer_pos as usize + end as usize;
-        if abs < packet.len() && SEPARATORS.contains(&packet[abs]) {
-            f.text_delim = Some(packet[abs]);
+        if abs + gap_len as usize > packet.len() {
+            continue;
+        }
+        let gap = &packet[abs..abs + gap_len as usize];
+        if gap.iter().all(|b| SEPARATORS.contains(b)) {
+            let hex: String =
+                gap.iter().map(|b| format!("{:02x}", b)).collect();
+            f.text_gap = Some(hex);
             set += 1;
         }
     }

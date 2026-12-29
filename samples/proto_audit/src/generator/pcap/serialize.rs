@@ -209,17 +209,19 @@ pub fn serialize_header(proto: &ProtocolDef, overrides: &BTreeMap<String, u64>) 
         }
         let value = select_field_value(field, overrides);
         pack_field(&mut buf, field, value);
-        // Text delimiter emission (ir-def-quality batch 7): the
-        // text-claim defs carry the template's separator byte at the
-        // 1-byte gap after the field. The byte is written into what is
-        // otherwise a zero-filled gap between adjacent byte-aligned
-        // fields — the next field starts after it, so no described
+        // Text gap emission (ir-def-quality batch 7): the text-claim
+        // defs carry the template's separator bytes (spaces, CRLFs)
+        // for the gap after each byte-aligned field. They are written
+        // into what is otherwise a zero-filled gap between adjacent
+        // fields — the next field starts after them, so no described
         // byte is touched.
-        if let Some(d) = field.text_delim {
+        if let Some(gap_hex) = &field.text_gap {
             if field.offset_bits % 8 == 0 && field.size_bits % 8 == 0 {
                 let at = ((field.offset_bits + field.size_bits) / 8) as usize;
-                if at < buf.len() {
-                    buf[at] = d;
+                if let Some(bytes) = decode_hex(gap_hex) {
+                    if at + bytes.len() <= buf.len() {
+                        buf[at..at + bytes.len()].copy_from_slice(&bytes);
+                    }
                 }
             }
         }

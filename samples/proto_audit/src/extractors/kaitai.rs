@@ -337,7 +337,7 @@ fn extract_fields_recursive(
             source_names,
             default_value,
             flag_names: None,
-            text_delim: None,
+            text_gap: None,
             text_value: None,
         });
 
