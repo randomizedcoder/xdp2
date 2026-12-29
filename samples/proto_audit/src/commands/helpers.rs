@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::{
     comparator,
     discovery::{self, DiscoveredProtocol, DiscoveryState, Tier, TierFilter},
-    extractors, generator, ir, name_mapping, type_mapping, SourcePaths,
+    extractors, generator, ir, name_mapping, pcapfile, type_mapping, SourcePaths,
 };
 
 /// Curated corpus-PDML IR claims (Phase 5, scapy-generation-plan.md §4).
@@ -296,9 +296,12 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // against the claim's own roundtrip. The claim cannot ship
     // (crosscheck AND validate must both hold); same class as the
     // batch-1 SIP/IRC claims, which FAIL the same split rule today
-    // (0/20 and 0/8) — the text-header family can't be claimed until
-    // the pad tiling models variable lines.
-    // "HTTP",
+    // (0/20 and 0/8). Batch 7's text_delim emission (see
+    // TEMPLATE_IR_TEXT_DELIM_CLAIMS) repairs this class: the claim
+    // defs carry the template's separator bytes at their 1-byte
+    // field gaps, the serializer regenerates them, and tshark's
+    // re-dissection parses the same layer it saw in the template.
+    "HTTP",
     // Long-tail claims (batch 4): CoAP (the token + the option TLV
     // views at their per-template offsets), GTP_Prime (the CDR header
     // under the decode-as hint), PPI (the 802.11 per-packet header),
@@ -434,6 +437,13 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // line tiles cleanly — the MGCP_NCS class), IEC-SV (its own
     // template, unlike the GOOSE pair — the sv.reserve1 bits).
     "UDS", "PostgreSQL", "POP3", "IEC-SV",
+    // ir-def-quality batch 7 (the text class, re-claimed with the
+    // text_delim emission — see TEMPLATE_IR_TEXT_DELIM_CLAIMS):
+    // MGCP (the mgcp slot's transid/endpoint/request views), MEGACO
+    // (the megaco slot's transaction/message views), SMTP (the
+    // greeting/request lines). The batch-5 retirements' cause was the
+    // RESP/text tiling, not the field model itself.
+    "MGCP", "MEGACO", "SMTP",
     // ir-def-quality batch 3: the NBSS hop. NBSS is claim-only (no
     // xdp2/kernel/scapy def — the 4-byte session header has no in-repo
     // struct); the claim extracts the nbss layer from the smb.pcap
@@ -539,6 +549,95 @@ fn template_claim_canonical(proto: &str) -> Option<&'static str> {
 /// extracts nothing (no layer carries that name), the base layer's
 /// tree is filtered down to the subtree the full slot names and
 /// rebased to the subtree's own start (see [`subtree_pdml`]).
+/// The text-claim family (ir-def-quality batch 7): tshark's text
+/// dissectors emit the request-line tokens as fields but never the
+/// separators between them. The claim defs for these protocols carry
+/// `text_delim` on the field before each 1-byte gap — derived from the
+/// template's raw packet bytes at that absolute position — so the
+/// serializer regenerates the template's framing bytes and tshark's
+/// re-dissection of the generated pcap parses the same layer it saw in
+/// the template. Without it the zero-filled gaps replace every space
+/// and CRLF and the whole layer collapses into one `_pad0` (HTTP's
+/// measured roundtrip). Deliberately bounded to this list: a fleet-wide
+/// derivation could re-stamp binary claims whose gap bytes happen to
+/// hold separator-looking values.
+const TEMPLATE_IR_TEXT_DELIM_CLAIMS: &[&str] = &[
+    "HTTP", "MGCP", "MEGACO", "SMTP", "Redis",
+];
+
+/// Derive the text delimiters for a claim def from the template's raw
+/// packet bytes: for each pair of adjacent byte-aligned fields with
+/// exactly one gap byte between them, if the packet byte at that
+/// absolute position (the layer's origin + the gap offset) is a
+/// separator, record it on the earlier field. Returns the number of
+/// delims set.
+fn derive_text_delims_and_values(
+    def: &mut ir::ProtocolDef,
+    layer_pos: u32,
+    packet: &[u8],
+) -> usize {
+    const SEPARATORS: &[u8] = b" \r\n:;,=";
+    let mut set = 0usize;
+    // Collect byte-aligned spans first
+    let spans: Vec<(u32, u32)> = def
+        .fields
+        .iter()
+        .filter(|f| {
+            f.offset_bits % 8 == 0
+                && f.size_bits % 8 == 0
+                && f.offset_bits + f.size_bits <= def.min_header_bits
+        })
+        .map(|f| (f.offset_bits / 8, (f.offset_bits + f.size_bits) / 8))
+        .collect();
+    for f in def.fields.iter_mut() {
+        if f.text_delim.is_some() {
+            continue;
+        }
+        if f.offset_bits % 8 != 0 || f.size_bits % 8 != 0 {
+            continue;
+        }
+        let end = (f.offset_bits + f.size_bits) / 8;
+        // The next field must start exactly one byte after this one ends
+        let next_starts = spans
+            .iter()
+            .filter(|(s, _)| *s > end)
+            .map(|(s, _)| *s)
+            .min()
+            .unwrap_or(u32::MAX);
+        if next_starts != end + 1 {
+            continue;
+        }
+        let abs = layer_pos as usize + end as usize;
+        if abs < packet.len() && SEPARATORS.contains(&packet[abs]) {
+            f.text_delim = Some(packet[abs]);
+            set += 1;
+        }
+    }
+    // Template bytes for every byte-aligned field within the extent:
+    // a text protocol's tokens have no semantic default, so the claim
+    // def carries the template's actual bytes for emission (see
+    // FieldDef::text_value).
+    for f in def.fields.iter_mut() {
+        if f.text_value.is_some()
+            || f.offset_bits % 8 != 0
+            || f.size_bits % 8 != 0
+            || f.offset_bits + f.size_bits > def.min_header_bits
+        {
+            continue;
+        }
+        let start = layer_pos as usize + (f.offset_bits / 8) as usize;
+        let end = start + (f.size_bits / 8) as usize;
+        if end <= packet.len() {
+            let hex: String = packet[start..end].iter().map(|b| format!("{:02x}", b)).collect();
+            if !hex.is_empty() {
+                f.text_value = Some(hex);
+                set += 1;
+            }
+        }
+    }
+    set
+}
+
 fn try_template_ir(
     proto: &str,
     slot: &str,
@@ -629,6 +728,18 @@ fn try_template_ir(
     }
     def.name = proto.to_string();
     def.generation_source = Some("tshark-template-claim".to_string());
+    // Text-delimiter derivation (ir-def-quality batch 7): see
+    // TEMPLATE_IR_TEXT_DELIM_CLAIMS. The layer origin comes from the
+    // extracted PDML protocol; the raw bytes from the template file.
+    if TEMPLATE_IR_TEXT_DELIM_CLAIMS.contains(&proto) {
+        if let Ok(bytes) = std::fs::read(&path) {
+            if let Ok(parsed) = pcapfile::read_pcap(&bytes) {
+                if let Some(rec) = parsed.packets.first() {
+                    derive_text_delims_and_values(&mut def, pdml.pos, &rec.data);
+                }
+            }
+        }
+    }
     Some(def)
 }
 
@@ -1327,12 +1438,25 @@ pub(crate) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::Prot
         if let Some(def) = try_extract(source, proto, paths) {
             // A non-empty template-IR claim outranks the field-count
             // competition: it is a curated, reviewed decision (see
-            // build_rich_ir_candidates for the VXLAN case).
+            // build_rich_ir_candidates for the VXLAN case). The claim
+            // wins BOTH ways — a claim displaces whatever came before
+            // it, and once the claim is incumbent nothing non-claim
+            // displaces it (ir-def-quality batch 7: HTTP's 10-field
+            // scapy def was evicting the 5-field claim, and validate's
+            // [5/5] then compared scapy's _pad0+underscore shape
+            // against tshark's dissection — the whole text-class
+            // retirement traced to this eviction).
             let is_claim = def.generation_source.as_deref()
                 == Some("tshark-template-claim")
                 && !def.fields.is_empty();
-            if is_claim
-                || best
+            let incumbent_is_claim = best.as_ref().is_some_and(|b| {
+                b.generation_source.as_deref() == Some("tshark-template-claim")
+                    && !b.fields.is_empty()
+            });
+            if is_claim {
+                best = Some(def);
+            } else if !incumbent_is_claim
+                && best
                     .as_ref()
                     .map_or(true, |b| def.fields.len() > b.fields.len())
             {
@@ -1363,8 +1487,14 @@ pub(crate) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::Prot
     // produced any fields). The libpcap overlay is a last resort only —
     // PDML-derived defs must not displace primary layouts (see
     // build_rich_ir_candidates for the iSCSI case).
+    // The incumbent claim guard (see the source_priority loop): a
+    // libpcap/embedded def never displaces a template-IR claim.
+    let incumbent_is_claim = best.as_ref().is_some_and(|b| {
+        b.generation_source.as_deref() == Some("tshark-template-claim") && !b.fields.is_empty()
+    });
     if let Some(ldef) = try_extract("libpcap", proto, paths) {
         if !ldef.fields.is_empty()
+            && !incumbent_is_claim
             && best.as_ref().map_or(true, |b| ldef.fields.len() > b.fields.len())
         {
             let mut ldef = ldef;
@@ -1374,6 +1504,7 @@ pub(crate) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::Prot
     }
     if let Some(edef) = crate::generator::pcap::embedded_proto(proto) {
         if !edef.fields.is_empty()
+            && !incumbent_is_claim
             && best
                 .as_ref()
                 .map_or(true, |b| edef.fields.len() > b.fields.len())
