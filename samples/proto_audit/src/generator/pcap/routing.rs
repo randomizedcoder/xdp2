@@ -724,13 +724,16 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("G8032", "UpperPDU", "_always", 0),
     ("ELMI", "UpperPDU", "_always", 0),
     ("MGCP_NCS", "UDP", "dst_port", 2727),
-    // SCTP chunk subtypes re-describe the generic chunk header from the
-    // same origin (opcode-overlay class, like iSCSI SCSI PDU over BHS):
-    // SCTP_Init (chunk type 1, RFC 9260) — the etherparse SCTP_Chunk def
-    // is DATA-shaped, an INIT chunk's initiate_tag/a_rwnd/os/mis/tsn are
-    // not tsn/sid/ssn/ppid
-    ("SCTP_Init", "SCTP_Chunk", "chunk_type", 1),
-    ("SCTP_Data", "SCTP", "_always", 0),
+    // SCTP_Init re-describes the chunk from the SCTP common header's
+    // end directly (opcode-overlay class, like iSCSI SCSI PDU over
+    // BHS): routing it under the SCTP_Chunk hop breaks the targeted
+    // walk — the INIT chunk (type 1) is not DATA-shaped, so the
+    // chunk-hop's own DATA gate (`payload.first() == 0`) never admits
+    // it and no decode-as chain reaches SCTP_Init (the roundtrip
+    // gate graded the record passthrough). Under SCTP `_always` the
+    // targeted walk parses it at the chunk origin and the pair
+    // round-trips byte-exact.
+    ("SCTP_Init", "SCTP", "_always", 0),
     ("GOOSE", "Ethernet", "ether_type", 0x88B8),
     ("CLTP", "UDP", "dst_port", 102),
     ("R_GOOSE", "CLTP", "_always", 0),

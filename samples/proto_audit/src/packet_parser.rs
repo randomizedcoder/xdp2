@@ -1131,9 +1131,6 @@ const ROUTE_FIELD_ALIASES: &[(&str, &[&str])] = &[
         &["proto", "protocol", "next_proto", "etype", "protocol_id"],
     ),
     ("packet_type", &["type", "packettype"]),
-    // SCTP chunk dispatch: the curated SCTP_Chunk def (etherparse shape)
-    // spells the discriminator `type`, scapy's chunk classes `chunk_type`
-    ("chunk_type", &["type", "chunk_type"]),
     ("opcode", &["op_code", "operation", "cmd", "command"]),
     ("lnh", &["lnh", "next_header"]),
     ("cid", &["cid", "channel_id"]),

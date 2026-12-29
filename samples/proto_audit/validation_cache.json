@@ -144,7 +144,7 @@
     "fields_agree": 7,
     "total_fields": 7,
     "fields_mismatch": 0,
-    "timestamp": "1798573533"
+    "timestamp": "1798578145"
   },
   "BT ATT": {
     "validation_tier": "Gold",
@@ -1878,9 +1878,9 @@
   "LLDP": {
     "validation_tier": "Gold",
     "fields_agree": 9,
-    "total_fields": 10,
-    "fields_mismatch": 1,
-    "timestamp": "1798573839"
+    "total_fields": 9,
+    "fields_mismatch": 0,
+    "timestamp": "1798578157"
   },
   "LLDP-MED": {
     "validation_tier": "Gold",
@@ -2286,7 +2286,7 @@
     "fields_agree": 5,
     "total_fields": 5,
     "fields_mismatch": 0,
-    "timestamp": "1798573900"
+    "timestamp": "1798578132"
   },
   "NLAttr": {
     "validation_tier": "Gold",
@@ -3168,7 +3168,7 @@
     "fields_agree": 9,
     "total_fields": 9,
     "fields_mismatch": 0,
-    "timestamp": "1798574009"
+    "timestamp": "1798578116"
   },
   "S7COMM": {
     "validation_tier": "Gold",
@@ -3224,7 +3224,7 @@
     "fields_agree": 2,
     "total_fields": 15,
     "fields_mismatch": 13,
-    "timestamp": "1798574017"
+    "timestamp": "1798578099"
   },
   "SCTP_Data": {
     "validation_tier": "Gold",
@@ -3238,7 +3238,7 @@
     "fields_agree": 3,
     "total_fields": 10,
     "fields_mismatch": 3,
-    "timestamp": "1798574024"
+    "timestamp": "1798578082"
   },
   "SCTP_Sack": {
     "validation_tier": "Gold",
