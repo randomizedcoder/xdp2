@@ -415,15 +415,25 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // 7 agree + 2 gaps): the residual scsi.lun views are the SCSI
     // payload's fields (SCSI's own row — 0-template, honestly
     // P1-missing), unreachable from the BHS def.
-    // ERSPAN (batch 4, retired with cause): the claim extracts the
-    // type-II header fine (3 fields after the same-offset bitfield
-    // dedup) but joins 0/8 — the walk's GRE def consumes 16 bytes for
-    // the template's 8-byte GRE header (checksum-only variant), so
-    // the ERSPAN layer starts 8 bytes late and every field misses.
-    // The flag-conditional GRE header (checksum/key/seq present per
-    // the flags word) needs def-model support, not a claim — same for
-    // ERSPAN_V3. Both rows stand at 0% until that lands.
-    // "ERSPAN",
+    // ERSPAN (batch 4, retired; batch 6 re-claim): the original
+    // retirement's cause — the walk's GRE def consumed 16 bytes for the
+    // template's 8-byte sequence-only GRE header (flags 0x1000), so the
+    // ERSPAN layer started 8 bytes late and every field missed — is
+    // FIXED by the flag-conditional GRE header_length rule in
+    // packet_parser.rs (RFC 2784/2890: C/K/S bits add their option
+    // words; version 0 only). The claims now join.
+    "ERSPAN", "ERSPAN_V3",
+    // ir-def-quality batch 6 (the untried residual rows): UDS (the
+    // iso15765/uds decode-as chain — the claim adopts the uds layer's
+    // sid/reply/dsc views), CAN_OBD2 (RETIRED with cause after trial:
+    // the claim joins the scan 100% but FAILs validate — the generated
+    // 2-byte payload doesn't satisfy tshark's iso15765 framing chain,
+    // so the roundtrip's CAN layer fields (can_id[0:32]) overlap the
+    // obd-ii views the IR expects at the same bits), PostgreSQL (the
+    // binary 1-byte type + 4-byte length header), POP3 (the request
+    // line tiles cleanly — the MGCP_NCS class), IEC-SV (its own
+    // template, unlike the GOOSE pair — the sv.reserve1 bits).
+    "UDS", "PostgreSQL", "POP3", "IEC-SV",
     // ir-def-quality batch 3: the NBSS hop. NBSS is claim-only (no
     // xdp2/kernel/scapy def — the 4-byte session header has no in-repo
     // struct); the claim extracts the nbss layer from the smb.pcap
