@@ -368,11 +368,12 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // (the oid_lo split views), ENIP (the listid_delay/context header
     // tail), EIGRP (the vrid/as header fields), DTLS (the record.length
     // + handshake views), ACME (the lua dissector's preamble2a view).
-    // Seven rejected with cause: IPv4 (joins the scan 100% but the
-    // tree claim names the dsfield views ip.dsfield.dscp/ip.dsfield.ecn
-    // while the flat roundtrip extracts dscp/ecn — the name mismatch
-    // overlaps and FAILs the split rule); IEC_GOOSE/IEC-GOOSE (both
-    // pair with the SAME iec_goose.pcap — the claim for one evapates
+    // Seven rejected with cause (batch 5; re-measured at batch 8 —
+    // the eviction artifacts noted in the batch-8 comment are now
+    // claims): IPv4 (the batch-5 dsfield naming mismatch was the
+    // scapy-vs-tree comparison — the claim holds 100%); IEC_GOOSE/
+    // IEC-GOOSE (the batch-4 shared-template evaporation no longer
+    // reproduces — both hold);
     // the other's row: hyphenless stays 50%, hyphenated drops to a
     // 0-field row; the shared-template pair can't both claim), Bssgp/
     // S1AP/NGAP (the claims reclassified the p1-only views — rev →
@@ -441,7 +442,30 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // (the megaco slot's transaction/message views), SMTP (the
     // greeting/request lines). The batch-5 retirements' cause was the
     // RESP/text tiling, not the field model itself.
-    "MGCP", "MEGACO", "SMTP", "Redis",
+    "MGCP", "MEGACO", "SMTP", "Redis", "IPv4",
+    // ir-def-quality batch 8: the batch-4/5/6 rejections re-tried
+    // against the batch-7 engine (build_rich_ir now keeps the claim
+    // def as the IR, and validate re-extracts the roundtrip with the
+    // same tree path — the rejections' causes were eviction artifacts,
+    // not def-model limits). Hold at 100% + validate PASS: LISP (the
+    // lisp.type view — the mixed-spelling note was the scapy-vs-tree
+    // comparison), Teredo (the origin indication — the nested ipv6
+    // views were the flat extract's, not the tree's), iSCSI (the
+    // isid/scsi.lun overlap — same class), CAN_OBD2 (the obd-ii layer
+    // under the decode-as chain; the batch-6 retirement's can_id
+    // overlap was the flat roundtrip's CAN-layer fields), IEC-GOOSE
+    // AND IEC_GOOSE (the shared-template pair no longer evaporates —
+    // both rows keep their own goose dissection). Kept below 100%:
+    // LLDP (70% — +5 agree over the no-claim row; the tlv views
+    // reclassify beyond→agree, 3 residual gaps).
+    "LISP", "LLDP", "IEC-GOOSE", "IEC_GOOSE",
+    "Teredo", "iSCSI", "CAN_OBD2",
+    // Batch-8 retirements (measured): MLDv2 Report REGRESSED the row
+    // 2→3 gaps (the tree claim reclassifies the icmpv6 beyond-header
+    // view as a gap), OWAMP and TWAMP are no-ops (the rows identical
+    // with and without the claim — the test.timestamp layout), and
+    // iSCSI_SCSI_Cmd is a no-op (the residual scsi.lun views are the
+    // SCSI payload's own fields — SCSI's row, 0-template P1-missing).
     // ir-def-quality batch 3: the NBSS hop. NBSS is claim-only (no
     // xdp2/kernel/scapy def — the 4-byte session header has no in-repo
     // struct); the claim extracts the nbss layer from the smb.pcap
@@ -560,7 +584,30 @@ fn template_claim_canonical(proto: &str) -> Option<&'static str> {
 /// derivation could re-stamp binary claims whose gap bytes happen to
 /// hold separator-looking values.
 const TEMPLATE_IR_TEXT_DELIM_CLAIMS: &[&str] = &[
-    "HTTP", "MGCP", "MEGACO", "SMTP", "Redis", "Redis",
+    "HTTP", "MGCP", "MEGACO", "SMTP", "Redis", "IPv4",
+    // ir-def-quality batch 8: the batch-4/5/6 rejections re-tried
+    // against the batch-7 engine (build_rich_ir now keeps the claim
+    // def as the IR, and validate re-extracts the roundtrip with the
+    // same tree path — the rejections' causes were eviction artifacts,
+    // not def-model limits). Hold at 100% + validate PASS: LISP (the
+    // lisp.type view — the mixed-spelling note was the scapy-vs-tree
+    // comparison), Teredo (the origin indication — the nested ipv6
+    // views were the flat extract's, not the tree's), iSCSI (the
+    // isid/scsi.lun overlap — same class), CAN_OBD2 (the obd-ii layer
+    // under the decode-as chain; the batch-6 retirement's can_id
+    // overlap was the flat roundtrip's CAN-layer fields), IEC-GOOSE
+    // AND IEC_GOOSE (the shared-template pair no longer evaporates —
+    // both rows keep their own goose dissection). Kept below 100%:
+    // LLDP (70% — +5 agree over the no-claim row; the tlv views
+    // reclassify beyond→agree, 3 residual gaps).
+    "LISP", "LLDP", "IEC-GOOSE", "IEC_GOOSE",
+    "Teredo", "iSCSI", "CAN_OBD2",
+    // Batch-8 retirements (measured): MLDv2 Report REGRESSED the row
+    // 2→3 gaps (the tree claim reclassifies the icmpv6 beyond-header
+    // view as a gap), OWAMP and TWAMP are no-ops (the rows identical
+    // with and without the claim — the test.timestamp layout), and
+    // iSCSI_SCSI_Cmd is a no-op (the residual scsi.lun views are the
+    // SCSI payload's own fields — SCSI's row, 0-template P1-missing). "Redis",
 ];
 
 /// Derive the text framing (gaps + token bytes) for a claim def from
