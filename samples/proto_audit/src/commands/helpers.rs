@@ -325,12 +325,10 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // cmd/subcmd control bytes — binary, tiles cleanly: 6/6 agree,
     // validate PASS) and MGCP_NCS (the NCS template's fixed-verb
     // request line tiles: 4/4 agree, validate PASS — same as the
-    // RADIUS_ACCT-class siblings). MGCP and Redis joined the scan
-    // 100% but FAIL validate's split rule — retired with cause:
-    // MGCP: mgcp_transid tiles with _pad fills that overlap
-    // (11 uncovered splits); Redis: the RESP text-encoded lengths
-    // tile the same way (4 uncovered splits) — the HTTP/SIP/IRC
-    // text-header class, needs pad tiling for variable lines.
+    // RADIUS_ACCT-class siblings). MGCP and Redis were retired at
+    // batch 5 with the text-split cause and RE-CLAIMED at batch 7 —
+    // see the batch-7 note below (the eviction fix, not the split
+    // rule, was the real blocker).
     "Telnet", "MGCP_NCS",
     // ir-def-quality batch 5 (structured tree claims): NetFlow v5
     // (the cflow layer — the 30-field header + record stream the
