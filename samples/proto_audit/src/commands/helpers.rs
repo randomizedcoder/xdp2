@@ -129,7 +129,7 @@ const TEMPLATE_IR_CLAIMS: &[&str] = &[
     "GTP_U_V1", "GTPv2-C", "IEC-MMS",
     "Kafka", "Matter", "Memcache", "MongoDB",
     "OAM_LBM", "OAM_LTM", "PCEP", "RPKI_RTR", "RTCP_RR", "RTCP_SR",
-    "R_GOOSE", "Redis", "SNMPv3", "SUA", "TIME",
+    "R_GOOSE", "SNMPv3", "SUA", "TIME",
     "TP-Link-SmartHome", "VRRP_IPv6", "WHOIS", "XMPP", "ZeroMQ",
     "Zigbee_ZCL", "Zigbee_ZDP", "gRPC",
 ];
@@ -443,7 +443,7 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // (the megaco slot's transaction/message views), SMTP (the
     // greeting/request lines). The batch-5 retirements' cause was the
     // RESP/text tiling, not the field model itself.
-    "MGCP", "MEGACO", "SMTP",
+    "MGCP", "MEGACO", "SMTP", "Redis",
     // ir-def-quality batch 3: the NBSS hop. NBSS is claim-only (no
     // xdp2/kernel/scapy def — the 4-byte session header has no in-repo
     // struct); the claim extracts the nbss layer from the smb.pcap
@@ -562,7 +562,7 @@ fn template_claim_canonical(proto: &str) -> Option<&'static str> {
 /// derivation could re-stamp binary claims whose gap bytes happen to
 /// hold separator-looking values.
 const TEMPLATE_IR_TEXT_DELIM_CLAIMS: &[&str] = &[
-    "HTTP", "MGCP", "MEGACO", "SMTP", "Redis",
+    "HTTP", "MGCP", "MEGACO", "SMTP", "Redis", "Redis",
 ];
 
 /// Derive the text framing (gaps + token bytes) for a claim def from
