@@ -948,6 +948,51 @@ pub fn extract_protocol_from_pdml_tree(
                 collect_tree_fields(&f.children, out);
                 continue;
             }
+            // Hollow grouping views (value=""/show="") carry no bytes
+            // of their own. MOST stay collected — many tree claims lean
+            // on them (Redis's resp views, OSPF's, TLS's — dropping
+            // every hollow view regressed 10 rows at once, 71 gaps).
+            // The one hollow class that must go: a view whose span is
+            // EXACTLY tiled by its sibling leaves (LLDP's
+            // `lldp.pdu_type` = tlv.type+tlv.len [32,34) +
+            // time_to_live [34,36)) — pushing it inverts the container
+            // relation and `repair_tree_fields` eats every leaf
+            // strictly contained in it, leaving the def a view the P1
+            // never emits (LLDP joined 7/13; tlv.type/tlv.len/
+            // time_to_live were the gaps). Same exact-tiling predicate
+            // as `drop_flat_named_wrappers`, without the prefix
+            // requirement — the leaves are SIBLINGS, not children.
+            if f.size > 0 && f.value.is_empty() && f.show.is_empty() {
+                let lo = f.pos;
+                let hi = f.pos + f.size;
+                let mut kids: Vec<(u32, u32)> = fields
+                    .iter()
+                    .filter(|s| {
+                        s.size > 0
+                            && (s.pos, s.pos + s.size) != (lo, hi)
+                            && s.pos >= lo
+                            && s.pos + s.size <= hi
+                    })
+                    .map(|s| (s.pos, s.pos + s.size))
+                    .collect();
+                kids.sort_unstable();
+                // merge overlapping spans (tlv.type/tlv.len share their
+                // 2 bytes — both tile the wrapper), then one contiguous
+                // run [lo,hi] is an exact tiling
+                let mut merged: Vec<(u32, u32)> = Vec::new();
+                for &(l, h) in &kids {
+                    match merged.last_mut() {
+                        Some(last) if l <= last.1 => last.1 = last.1.max(h),
+                        _ => merged.push((l, h)),
+                    }
+                }
+                let tiled = merged.len() == 1
+                    && merged[0].0 == lo
+                    && merged[0].1 == hi;
+                if tiled {
+                    continue;
+                }
+            }
             if !f.hide {
                 if overlaps_descendant(f) {
                     collect_tree_fields(&f.children, out);

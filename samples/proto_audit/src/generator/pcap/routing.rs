@@ -602,11 +602,34 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("TCAP", "SCCP", "_always", 0),
     // ── Phase 5b: Mobile Core ──
     ("GTP_Prime", "UDP", "dst_port", 3386),
-    ("BSSGP", "UDP", "dst_port", 23000),
+    // BSSGP rides the GPRS-NS envelope (3GPP TS 48.016): the 4-byte
+    // NS_UNITDATA header (pdu_type/control bits/BVCI) sits between UDP
+    // 23000 and the BSSGP PDU. Routing BSSGP UDP-direct started the
+    // layer at the UDP payload and every field joined 4 bytes early
+    // (the row's only gaps were bssgp.pdu_type and gsm_a.rr.tlli; its
+    // 8 beyond-header views were the shifted def's boundary). The
+    // route keys on BVCI 0 — the signaling BVC that carries BSSGP
+    // PDUs (a nonzero BVCI is user-plane) — NOT on pdu_type: the
+    // claim def's own bssgp.pdu_type leaf would "restate" a pdu_type
+    // route at offset 0 and the overlay machinery would replace the
+    // NS layer with BSSGP parsed 4 bytes early (the opcode-overlay
+    // class: the child re-describes the parent's bytes — wrong model
+    // for a payload that FOLLOWS the envelope).
+    ("GPRS_NS", "UDP", "dst_port", 23000),
+    ("BSSGP", "GPRS_NS", "bvci", 0),
     ("NAS_EPS", "UpperPDU", "_always", 0),
     ("NAS_5GS", "UpperPDU", "_always", 0),
-    ("S1AP", "SCTP", "dst_port", 36412),
-    ("NGAP", "SCTP", "dst_port", 38412),
+    // S1AP/NGAP ride SCTP DATA chunks (RFC 9260 §14.4 PPID registry:
+    // S1AP=18, NGAP=60): their PDU starts 16 bytes past the SCTP common
+    // header (chunk type/flags/length + tsn/sid/ssn/ppid), not at the
+    // port-routed payload. Routing them SCTP-direct started the payload
+    // layer at the chunk header — every S1AP/NGAP field joined 16 bytes
+    // early (S1AP 1/28, its 19 beyond-header views were the shifted
+    // def's boundary; ngap 0/13). The SCTP_Chunk hop parses the chunk
+    // header and the PPID route hands the payload over — the same
+    // discriminator tshark's heuristic uses.
+    ("S1AP", "SCTP_Chunk", "proto_id", 18),
+    ("NGAP", "SCTP_Chunk", "proto_id", 60),
     ("RANAP", "UpperPDU", "_always", 0),
     // H.225.0 CS rides TPKT/Q.931 over TCP 1720 on the wire (the corpus
     // capture's framing), but the template is UpperPDU-exported: the h225
@@ -701,7 +724,13 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("G8032", "UpperPDU", "_always", 0),
     ("ELMI", "UpperPDU", "_always", 0),
     ("MGCP_NCS", "UDP", "dst_port", 2727),
-    ("SCTP_Init", "SCTP", "_always", 0),
+    // SCTP chunk subtypes re-describe the generic chunk header from the
+    // same origin (opcode-overlay class, like iSCSI SCSI PDU over BHS):
+    // SCTP_Init (chunk type 1, RFC 9260) — the etherparse SCTP_Chunk def
+    // is DATA-shaped, an INIT chunk's initiate_tag/a_rwnd/os/mis/tsn are
+    // not tsn/sid/ssn/ppid
+    ("SCTP_Init", "SCTP_Chunk", "chunk_type", 1),
+    ("SCTP_Data", "SCTP", "_always", 0),
     ("GOOSE", "Ethernet", "ether_type", 0x88B8),
     ("CLTP", "UDP", "dst_port", 102),
     ("R_GOOSE", "CLTP", "_always", 0),

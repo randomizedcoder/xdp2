@@ -221,7 +221,14 @@ pub fn parse_packet_as(
                     }
                 }
             }
-            match dispatch_child(ctx, target, &cand, &parsed.layer.fields, avail_after) {
+            match dispatch_child(
+                ctx,
+                target,
+                &cand,
+                &parsed.layer.fields,
+                avail_after,
+                &data[(offset + parsed.header_len).min(data.len())..],
+            ) {
                 Some((next, route_field, route_value)) => {
                     let next_offset = offset + parsed.header_len;
                     if next_offset < data.len()
@@ -300,7 +307,14 @@ pub fn parse_packet_as(
         // Resolve the next layer before fixing this layer's display length:
         // a dispatching parent covers only its header.
         let avail_after = data.len().saturating_sub(offset + parsed.header_len);
-        match dispatch_child(ctx, target, &def, &parsed.layer.fields, avail_after) {
+        match dispatch_child(
+            ctx,
+            target,
+            &def,
+            &parsed.layer.fields,
+            avail_after,
+            &data[(offset + parsed.header_len).min(data.len())..],
+        ) {
             Some((next, route_field, route_value)) => {
                 // An opcode-overlay child re-describes the parent's own bytes
                 // (the iSCSI BHS *is* the opcode-specific PDU; an ICReq record
@@ -334,6 +348,7 @@ pub fn parse_packet_as(
                             &cur_def,
                             &cur_layer.fields,
                             avail,
+                            &data[(offset + cur_layer.len_bytes).min(data.len())..],
                         ) {
                             Some((next2, rf2, rv2)) => {
                                 match overlay_child(
@@ -610,6 +625,26 @@ fn header_length(def: &ProtocolDef, fields: &[FieldValue], min_len: usize, avail
             }
         }
     }
+    // RFC 9260 SCTP chunks: the common chunk header is type/flags/
+    // length (4 bytes); a DATA chunk (type 0) adds tsn/stream_id/
+    // stream_seq/proto_id (16 bytes total) before the payload protocol
+    // (S1AP/NGAP). The curated etherparse-shaped def carries the full
+    // DATA shape plus a trailing `data: u16` payload placeholder that
+    // inflates its minimum to 18 — non-DATA chunks (INIT/SACK/…) keep
+    // their own body as payload (an INIT chunk's initiate_tag is not
+    // tsn), and the payload layer must start at the type-dependent mark
+    // or every field joins late. Only the DATA-chunk def is affected:
+    // SCTP_Chunk never parses generically outside the structural
+    // _always hop.
+    if crate::generator::route_key(&def.name) == "sctpchunk" && offset_fits(16, avail) {
+        let ty = field_u64(fields, "type")
+            .or_else(|| field_u64(fields, "chunk_type"))
+            .or_else(|| field_u64(fields, "sctp.chunk_type"));
+        let len = if ty == Some(0) { 16 } else { 4 };
+        if offset_fits(len, avail) {
+            return len;
+        }
+    }
     min_len
 }
 
@@ -779,6 +814,17 @@ pub fn serialize_packet_preserve(
 /// A dispatched child route: (child protocol, route field, route value).
 type ChildRoute = (&'static str, &'static str, u64);
 
+/// `_always` children that are STRUCTURAL (wire framing itself) rather
+/// than decode-as semantics: the generic walk follows them — see the
+/// dispatch_child tail. Currently just SCTP chunks: the SCTP common
+/// header is always followed by chunks (RFC 9260), so a generic SCTP
+/// parse gains no phantom layer by reading the chunk header — it
+/// honestly describes the next 16 bytes, the same way eth → ip is
+/// structural. Adding entries here must keep that property: the child
+/// must describe bytes EVERY parent payload has (framing, not
+/// interpretation).
+const GENERIC_ALWAYS_CHILDREN: &[&str] = &["SCTP_Chunk"];
+
 /// Pick the next layer after `def`: a routing-table entry whose dispatch
 /// field carries the routed value, an `_always` child the target names, or
 /// (for ether_type dispatchers) an inherited Ethernet route — see
@@ -789,6 +835,7 @@ fn dispatch_child(
     def: &ProtocolDef,
     fields: &[FieldValue],
     avail_after: usize,
+    payload: &[u8],
 ) -> Option<ChildRoute> {
     // Decode-as preference: when the scan names this template's protocol
     // and the target's own route fires on the parsed field value, prefer it
@@ -878,6 +925,40 @@ fn dispatch_child(
                 return Some((child, rf, *rv));
             }
         }
+    }
+    // Structural `_always` children (GENERIC_ALWAYS_CHILDREN): wire
+    // FRAMING, not decode-as interpretation — RFC 9260: the bytes after
+    // the SCTP common header are always chunk-shaped, and the DATA
+    // chunk's PPID carries the payload protocol. The generic walk
+    // follows these (a PPID-routed payload like S1AP — 18 — otherwise
+    // has no route at all: its PDU starts 16 bytes past the common
+    // header, and no port-routed payload layer can join it), while the
+    // decode-as-only `_always` children stay target-gated above (EAP
+    // after EAPOL, CIP after UpperPDU — heuristic semantics the
+    // generic walk must not gain as phantom layers).
+    for (child, parent, rf, rv) in crate::generator::stack_routes() {
+        if *rf != "_always"
+            || crate::generator::route_key(parent) != crate::generator::route_key(&def.name)
+            || !GENERIC_ALWAYS_CHILDREN
+                .iter()
+                .any(|c| crate::generator::route_key(c) == crate::generator::route_key(child))
+            || !child_fits(ctx, child, avail_after)
+        {
+            continue;
+        }
+        // DATA chunks only (RFC 9260 type 0): the curated chunk def is
+        // the DATA shape (tsn/stream_id/stream_seq/proto_id). An
+        // INIT/SACK chunk's body has no curated def — scapy's
+        // SCTPChunkInit carries a trailing variable `params` that
+        // inflates its fixed minimum past the chunk itself — so the
+        // generic walk would mis-model those bytes; keep them
+        // verbatim. The targeted walk (the chunk's own template, the
+        // decode-as chain to its subtypes) still parses every chunk
+        // type.
+        if crate::generator::route_key(child) == "sctpchunk" && payload.first() != Some(&0) {
+            continue;
+        }
+        return Some((child, rf, *rv));
     }
     None
 }
@@ -1050,6 +1131,9 @@ const ROUTE_FIELD_ALIASES: &[(&str, &[&str])] = &[
         &["proto", "protocol", "next_proto", "etype", "protocol_id"],
     ),
     ("packet_type", &["type", "packettype"]),
+    // SCTP chunk dispatch: the curated SCTP_Chunk def (etherparse shape)
+    // spells the discriminator `type`, scapy's chunk classes `chunk_type`
+    ("chunk_type", &["type", "chunk_type"]),
     ("opcode", &["op_code", "operation", "cmd", "command"]),
     ("lnh", &["lnh", "next_header"]),
     ("cid", &["cid", "channel_id"]),
