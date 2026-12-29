@@ -569,6 +569,47 @@ fn header_length(def: &ProtocolDef, fields: &[FieldValue], min_len: usize, avail
             }
         }
     }
+    // RFC 2784/2890 GRE (version 0): the flag bits say which option
+    // words follow the 4-byte base — checksum present (C, 0x8000) adds
+    // checksum+reserved, key present (K, 0x2000) adds the key, sequence
+    // present (S, 0x1000) adds the sequence. The curated defs model the
+    // full 16-byte option set as a fixed minimum, which over-consumes a
+    // bare 4-byte header or an 8-byte sequence-only header and starts
+    // the payload layer late (ERSPAN joined 0/8 — every field sat 8
+    // bytes past its P1 range on the sequence-only template). Version 1
+    // (PPTP) keeps its own layout — untouched here (gre_pptp joins
+    // 10/10 on the fixed def).
+    if crate::generator::route_key(&def.name) == "gre" {
+        // The ranked GRE def is scapy-shaped: it decomposes the flags
+        // word into its presence bits (chksum_present/key_present/
+        // seqnum_present, big-endian bits 15/13/12) plus a 3-bit
+        // `version`. Kernel/etherparse-shaped defs instead carry the
+        // raw 16-bit word ("flags_and_version" at offset 0 — never
+        // scapy's 5-bit `flags` at bit 8, a different field).
+        let ver = field_u64(fields, "version");
+        let (c, k, s) = if ver.is_some() {
+            (
+                field_u64(fields, "chksum_present").unwrap_or(0),
+                field_u64(fields, "key_present").unwrap_or(0),
+                field_u64(fields, "seqnum_present").unwrap_or(0),
+            )
+        } else {
+            let word = field_u64(fields, "flags_and_version")
+                .or_else(|| field_u64(fields, "gre.flags_and_version"));
+            match word {
+                Some(w) => ((w >> 15) & 1, (w >> 13) & 1, (w >> 12) & 1),
+                None => (0, 0, 0),
+            }
+        };
+        // Version 0 only: PPTP (version 1) keeps its own fixed layout —
+        // gre_pptp joins 10/10 on the def's minimum, untouched here.
+        if ver.unwrap_or(0) & 0x7 == 0 {
+            let len = 4 + 4 * (c + k + s) as usize;
+            if offset_fits(len, avail) {
+                return len;
+            }
+        }
+    }
     min_len
 }
 
