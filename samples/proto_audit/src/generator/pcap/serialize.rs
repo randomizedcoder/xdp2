@@ -200,6 +200,13 @@ pub fn generate_pcap_with_discovery(
 
 /// Serialize one protocol header to bytes.
 pub fn serialize_header(proto: &ProtocolDef, overrides: &BTreeMap<String, u64>) -> Vec<u8> {
+    // Conditional defs (ir-def-quality batch 12) lay out as a sequential
+    // cursor: absent fields emit no bytes and later fields shift up, so
+    // the header is exactly as long as the fields present under these
+    // values — the mirror of the native parser's `parse_layer`.
+    if proto.has_conditional_fields() {
+        return serialize_header_conditional(proto, overrides);
+    }
     let byte_len = (proto.min_header_bits + 7) / 8;
     let mut buf = vec![0u8; byte_len as usize];
 
@@ -227,6 +234,39 @@ pub fn serialize_header(proto: &ProtocolDef, overrides: &BTreeMap<String, u64>) 
         }
     }
 
+    buf
+}
+
+/// `serialize_header` for a def with presence conditions: evaluate each
+/// condition against the values this emission will write (overrides, then
+/// defaults), place the present fields back to back.
+fn serialize_header_conditional(
+    proto: &ProtocolDef,
+    overrides: &BTreeMap<String, u64>,
+) -> Vec<u8> {
+    let values: BTreeMap<String, u64> = proto
+        .fields
+        .iter()
+        .map(|f| (f.name.clone(), select_field_value(f, overrides)))
+        .collect();
+    let layout = proto.conditional_layout(&|name| values.get(name).copied());
+    let end_bits = layout
+        .iter()
+        .map(|&(i, at)| at + proto.fields[i].size_bits)
+        .max()
+        .unwrap_or(0);
+    let mut buf = vec![0u8; ((end_bits + 7) / 8) as usize];
+    for (i, at) in layout {
+        let f = &proto.fields[i];
+        if f.size_bits == 0 {
+            continue;
+        }
+        let placed = FieldDef {
+            offset_bits: at,
+            ..f.clone()
+        };
+        pack_field(&mut buf, &placed, values[&f.name]);
+    }
     buf
 }
 

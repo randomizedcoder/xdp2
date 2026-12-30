@@ -1564,8 +1564,11 @@ fn iscsi_login_req_overlays_bhs() {
 }
 
 /// An SCTP record (common header + one chunk): the chunk is an `_always`
-/// child whose dispatch field lives in the chunk itself, so it is followed
-/// only under the decode-as target (the scan names SCTP_Data).
+/// child whose dispatch field lives in the chunk itself. Under the decode-as
+/// target (the scan names SCTP_Data) the DATA chunk's PPID routes to the
+/// target; a plain parse follows the chunk as wire framing only
+/// (GENERIC_ALWAYS_CHILDREN, RFC 9260) and stops there — no payload layer
+/// without a route.
 #[test]
 fn sctp_chunk_follows_under_target() {
     let Some(paths) = env_paths() else {
@@ -1582,10 +1585,11 @@ fn sctp_chunk_follows_under_target() {
     assert_eq!(names, vec!["Ethernet", "IPv4", "SCTP", "SCTP_Data"]);
     // without the target the payload stays verbatim (no phantom layers)
     let plain = crate::packet_parser::parse_packet(&rec.data, f.link_types[0], &ctx);
+    let plain_names: Vec<&str> = plain.iter().map(|l| l.protocol.as_str()).collect();
     assert_eq!(
-        plain.len(),
-        3,
-        "generic parse stops at the SCTP common header"
+        plain_names,
+        vec!["Ethernet", "IPv4", "SCTP", "SCTP_Chunk"],
+        "generic parse follows the chunk as framing and stops there"
     );
 }
 
@@ -2039,3 +2043,5 @@ fn committed_roundtrip_cache_parses_and_is_self_consistent() {
     let (regressions, improvements) = regression_report(&cache, &measured);
     assert!(regressions.is_empty() && improvements.is_empty());
 }
+
+

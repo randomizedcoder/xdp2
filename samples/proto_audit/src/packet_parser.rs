@@ -471,7 +471,16 @@ struct ParsedLayer {
 
 /// Extract one layer's fields from `data` at `offset` using the IR def.
 fn parse_layer(data: &[u8], offset: usize, def: &ProtocolDef) -> Option<ParsedLayer> {
-    let min_len = (def.min_header_bits as usize + 7) / 8;
+    // Conditional defs (ir-def-quality batch 12) lay out as a sequential
+    // cursor: an absent field consumes no bytes and every later field
+    // shifts up. Their flattened `min_header_bits` sums every arm, so
+    // admission uses the all-absent minimum instead.
+    let conditional = def.has_conditional_fields();
+    let min_len = if conditional {
+        (((def.conditional_min_bits() + 7) / 8) as usize).max(1)
+    } else {
+        (def.min_header_bits as usize + 7) / 8
+    };
     let avail = data.len().saturating_sub(offset);
     if avail < min_len || min_len == 0 {
         if std::env::var("P2_DEBUG").is_ok() {
@@ -485,26 +494,60 @@ fn parse_layer(data: &[u8], offset: usize, def: &ProtocolDef) -> Option<ParsedLa
     let layer = &data[offset..];
 
     let mut fields = Vec::with_capacity(def.fields.len());
+    let mut cursor: u32 = 0;
+    let mut seen: HashMap<String, u64> = HashMap::new();
     for f in &def.fields {
         // Fixed-header fields only (matches `serialize_header`; options and
         // trailing variable parts arrive with Phase 5)
-        if f.size_bits == 0 || f.offset_bits + f.size_bits > def.min_header_bits {
+        if f.size_bits == 0 {
             continue;
         }
-        let Some(raw) = extract_field_bits(layer, f) else {
+        let (at, probe) = if conditional {
+            if let Some(cond) = &f.present_when {
+                let lookup = |name: &str| seen.get(name).copied();
+                if !cond.holds(&lookup) {
+                    continue;
+                }
+            }
+            (cursor, FieldDef { offset_bits: cursor, ..f.clone() })
+        } else {
+            if f.offset_bits + f.size_bits > def.min_header_bits {
+                continue;
+            }
+            (f.offset_bits, f.clone())
+        };
+        let Some(raw) = extract_field_bits(layer, &probe) else {
+            if conditional {
+                // Truncated inside a present field: the layer ends here.
+                break;
+            }
             continue;
         };
+        let size_bits = f.size_bits;
+        if size_bits <= 64 {
+            if let Some(v) = raw_to_u64(&raw.0) {
+                seen.insert(f.name.clone(), v);
+            }
+        }
         fields.push(FieldValue {
             name: f.name.clone(),
-            offset_bits: f.offset_bits,
-            size_bits: f.size_bits,
+            offset_bits: at,
+            size_bits,
             raw,
             value: None,
             show: None,
         });
+        if conditional {
+            cursor += size_bits;
+        }
     }
 
-    let header_len = header_length(def, &fields, min_len, avail);
+    let header_len = if conditional {
+        let cursor_len = ((cursor + 7) / 8) as usize;
+        header_length(def, &fields, cursor_len, avail)
+    } else {
+        header_length(def, &fields, min_len, avail)
+    };
     // Fields past the effective header describe the NEXT layer's bytes
     // (tshark's LLC tree carries the SNAP fields — llc.oui/llc.type sit
     // past the 3-byte LLC header the control byte demands); keeping them
@@ -974,7 +1017,11 @@ fn child_fits(ctx: &P2Context, child: &str, avail: usize) -> bool {
         .iter()
         .chain(crate::generator::pcap::embedded_proto(child).iter())
         .any(|c| {
-            let min = (c.min_header_bits as usize + 7) / 8;
+            let min = if c.has_conditional_fields() {
+                (((c.conditional_min_bits() + 7) / 8) as usize).max(1)
+            } else {
+                (c.min_header_bits as usize + 7) / 8
+            };
             min > 0 && min <= avail
         })
 }
@@ -1384,5 +1431,58 @@ mod tests {
         let out = serialize_packet_preserve(std::slice::from_ref(&layer_blank), &[], 8)
             .expect("serialize");
         assert_eq!(out, layer_bytes, "preserve must rebuild the exact bits");
+    }
+
+    fn names_of(parsed: &ParsedLayer) -> Vec<&str> {
+        parsed.layer.fields.iter().map(|f| f.name.as_str()).collect()
+    }
+
+    /// scapy's ConditionalField layout (ir-def-quality batch 12): the
+    /// echo arm of the ICMP sample is 8 bytes although the flattened
+    /// def claims 16, and the arms absent on the wire are not parsed.
+    #[test]
+    fn test_parse_layer_conditional_echo() {
+        let def = crate::ir::tests::sample_conditional_icmp();
+        let data = [0x08, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02];
+        let parsed = parse_layer(&data, 0, &def)
+            .expect("an 8-byte echo parses although the flattened minimum is 16");
+        assert_eq!(names_of(&parsed), vec!["type", "code", "chksum", "id", "seq"]);
+        assert_eq!(parsed.header_len, 8);
+        assert_eq!(parsed.layer.len_bytes, 8);
+        // Bytes after the header belong to the next layer, not the arms
+        let data = [0x08, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0xaa, 0xbb];
+        let parsed = parse_layer(&data, 0, &def).unwrap();
+        assert_eq!(parsed.layer.raw.0, vec![8, 0, 0, 0, 0, 1, 0, 2]);
+        assert_eq!(parsed.layer.len_bytes, 8);
+    }
+
+    #[test]
+    fn test_parse_layer_conditional_arms_shift_up() {
+        let def = crate::ir::tests::sample_conditional_icmp();
+        // Redirect (type 5): no id/seq/ts bytes — gw sits at byte 4
+        let data = [0x05, 0x01, 0x00, 0x00, 10, 0, 0, 2];
+        let parsed = parse_layer(&data, 0, &def).unwrap();
+        assert_eq!(names_of(&parsed), vec!["type", "code", "chksum", "gw"]);
+        let gw = parsed.layer.fields.iter().find(|f| f.name == "gw").unwrap();
+        assert_eq!(gw.offset_bits, 32, "byte 4, not the flattened byte 12");
+        assert_eq!(gw.raw.0, vec![10, 0, 0, 2]);
+        assert_eq!(parsed.header_len, 8);
+        // Timestamp (type 13): id/seq then ts_ori = 12 bytes
+        let data = [13, 0, 0, 0, 0, 1, 0, 2, 0x04, 0x1b, 0x9c, 0x55];
+        let parsed = parse_layer(&data, 0, &def).unwrap();
+        assert_eq!(names_of(&parsed), vec!["type", "code", "chksum", "id", "seq", "ts_ori"]);
+        assert_eq!(parsed.layer.fields.last().unwrap().offset_bits, 64);
+        assert_eq!(parsed.header_len, 12);
+    }
+
+    #[test]
+    fn test_parse_layer_conditional_truncated_present_field() {
+        let def = crate::ir::tests::sample_conditional_icmp();
+        // A timestamp reply cut after id/seq: ts_ori is present but does
+        // not fit — the layer ends before it, no partial field.
+        let data = [13, 0, 0, 0, 0, 1, 0, 2];
+        let parsed = parse_layer(&data, 0, &def).unwrap();
+        assert_eq!(names_of(&parsed), vec!["type", "code", "chksum", "id", "seq"]);
+        assert_eq!(parsed.header_len, 8);
     }
 }

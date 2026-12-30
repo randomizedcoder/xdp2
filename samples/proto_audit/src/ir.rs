@@ -130,6 +130,77 @@ pub struct FieldDef {
     /// emission-only, never compared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_value: Option<String>,
+    /// Presence condition (ir-def-quality batch 12): scapy's
+    /// `ConditionalField` — the field occupies bytes only when the
+    /// condition holds, and every later field of the def shifts up to
+    /// fill the gap (scapy's layout is a sequential cursor, not fixed
+    /// offsets). Flattening the conditionals into one fixed layout put
+    /// ICMP dest-unreachable's `gw` at byte 20 instead of 4, parsed a
+    /// timestamp/gateway/MTU out of every echo packet's payload, and
+    /// inflated the def's minimum so an 8-byte echo request never
+    /// parsed as ICMP at all. Unrecognized conditions are recorded as
+    /// `Unparsed` and keep the always-present behaviour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub present_when: Option<FieldCond>,
+}
+
+/// A field-presence condition over values already parsed from the same
+/// layer (ir-def-quality batch 12). Discriminators precede the fields
+/// they gate in every scapy class, so evaluation is a look-back over
+/// the fields parsed so far.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum FieldCond {
+    /// `field in [..]`
+    In {
+        field: String,
+        values: Vec<u64>,
+    },
+    /// `field == value`
+    Eq {
+        field: String,
+        value: u64,
+    },
+    /// `field != value`
+    Ne {
+        field: String,
+        value: u64,
+    },
+    /// `field & mask` (a FlagsField bit test)
+    BitsAny {
+        field: String,
+        mask: u64,
+    },
+    /// `field is not None` — the field parsed (itself conditional)
+    Present { field: String },
+    /// `a or b` — any operand holds
+    Any { conds: Vec<FieldCond> },
+    /// `a and b` — every operand holds
+    All { conds: Vec<FieldCond> },
+    /// `not a`
+    Not { cond: Box<FieldCond> },
+    /// A condition the helper could not model (its source text is
+    /// kept for the record); always present.
+    Unparsed { src: String },
+}
+
+impl FieldCond {
+    /// Evaluate against a lookup of already-parsed field values. An
+    /// unknown discriminator (not parsed, or wider than 64 bits) makes
+    /// the condition hold — the pre-batch-12 always-present behaviour.
+    pub fn holds(&self, lookup: &dyn Fn(&str) -> Option<u64>) -> bool {
+        match self {
+            FieldCond::In { field, values } => lookup(field).map_or(true, |v| values.contains(&v)),
+            FieldCond::Eq { field, value } => lookup(field).map_or(true, |v| v == *value),
+            FieldCond::Ne { field, value } => lookup(field).map_or(true, |v| v != *value),
+            FieldCond::BitsAny { field, mask } => lookup(field).map_or(true, |v| v & mask != 0),
+            FieldCond::Present { field } => lookup(field).is_some(),
+            FieldCond::Any { conds } => conds.iter().any(|c| c.holds(lookup)),
+            FieldCond::All { conds } => conds.iter().all(|c| c.holds(lookup)),
+            FieldCond::Not { cond } => !cond.holds(lookup),
+            FieldCond::Unparsed { .. } => true,
+        }
+    }
 }
 
 /// Semantic type of a protocol field.
@@ -183,6 +254,7 @@ impl Default for FieldDef {
             flag_names: None,
             text_gap: None,
             text_value: None,
+            present_when: None,
         }
     }
 }
@@ -227,6 +299,12 @@ impl FieldDef {
 
     pub fn with_default_value(mut self, val: impl Into<String>) -> Self {
         self.default_value = Some(val.into());
+        self
+    }
+
+    /// Gate the field's presence on a condition (ir-def-quality batch 12).
+    pub fn with_present_when(mut self, cond: FieldCond) -> Self {
+        self.present_when = Some(cond);
         self
     }
 
@@ -293,6 +371,45 @@ impl ProtocolDef {
     pub fn with_fields(mut self, fields: Vec<FieldDef>) -> Self {
         self.fields = fields;
         self
+    }
+
+    /// Whether any field carries a presence condition (ir-def-quality
+    /// batch 12): the def's layout is then a sequential cursor, not the
+    /// flattened fixed offsets.
+    pub fn has_conditional_fields(&self) -> bool {
+        self.fields.iter().any(|f| f.present_when.is_some())
+    }
+
+    /// The def's minimum when every conditional field is absent: the
+    /// cursor after the unconditional fields. The flattened
+    /// `min_header_bits` sums every arm; a layer shorter than that is
+    /// still a valid instance of the protocol (an 8-byte ICMP echo
+    /// request), so the walk and `child_fits` admit on this instead.
+    pub fn conditional_min_bits(&self) -> u32 {
+        self.fields
+            .iter()
+            .filter(|f| f.present_when.is_none())
+            .map(|f| f.size_bits)
+            .sum()
+    }
+
+    /// Lay the def out as a sequential cursor under `lookup` (values of
+    /// fields already placed): returns `(field index, offset_bits)` for
+    /// the present fields. Absent fields consume no bytes, so every
+    /// later field shifts up — scapy's `ConditionalField` semantics.
+    /// Defs without conditions keep their fixed offsets untouched.
+    pub fn conditional_layout(&self, lookup: &dyn Fn(&str) -> Option<u64>) -> Vec<(usize, u32)> {
+        let mut out = Vec::with_capacity(self.fields.len());
+        let mut cursor: u32 = 0;
+        for (i, f) in self.fields.iter().enumerate() {
+            match &f.present_when {
+                Some(cond) if !cond.holds(lookup) => continue,
+                _ => {}
+            }
+            out.push((i, cursor));
+            cursor += f.size_bits;
+        }
+        out
     }
 
     /// Attach a repeating group and pre-expand `fields` to a representative
@@ -605,7 +722,7 @@ pub struct AuditResult {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn sample_ipv4() -> ProtocolDef {
@@ -807,5 +924,133 @@ mod tests {
     fn test_ir_identifiers() {
         let proto = sample_ipv4();
         assert_eq!(proto.identifiers.get("ethertype"), Some(&vec![2048]));
+    }
+
+    /// A scapy-`ICMP`-shaped def: the union arms carried as presence
+    /// conditions (ir-def-quality batch 12). Flattened, the arms span
+    /// 16 bytes; every message type uses a subset.
+    pub(crate) fn sample_conditional_icmp() -> ProtocolDef {
+        let id_seq = || FieldCond::In {
+            field: "type".into(),
+            values: vec![0, 8, 13, 14, 15, 16, 17, 18],
+        };
+        let fields = vec![
+            FieldDef::new("type", 0, 8, FieldType::Uint).with_default_value("8"),
+            FieldDef::new("code", 8, 8, FieldType::Uint),
+            FieldDef::new("chksum", 16, 16, FieldType::Uint),
+            FieldDef::new("id", 32, 16, FieldType::Uint).with_present_when(id_seq()),
+            FieldDef::new("seq", 48, 16, FieldType::Uint).with_present_when(id_seq()),
+            FieldDef::new("ts_ori", 64, 32, FieldType::Uint).with_present_when(FieldCond::In {
+                field: "type".into(),
+                values: vec![13, 14],
+            }),
+            FieldDef::new("gw", 96, 32, FieldType::Uint).with_present_when(FieldCond::Eq {
+                field: "type".into(),
+                value: 5,
+            }),
+        ];
+        ProtocolDef::new("ICMPv4", 128).with_fields(fields)
+    }
+
+    #[test]
+    fn test_field_cond_holds() {
+        let lookup = |name: &str| match name {
+            "type" => Some(5u64),
+            "flags" => Some(0x22u64),
+            "absent_wide" => None,
+            _ => None,
+        };
+        let cases: Vec<(&str, FieldCond, bool)> = vec![
+            ("in: hit", FieldCond::In { field: "type".into(), values: vec![5, 8] }, true),
+            ("in: miss", FieldCond::In { field: "type".into(), values: vec![8, 0] }, false),
+            ("in: discriminator unknown -> present", FieldCond::In { field: "missing".into(), values: vec![1] }, true),
+            ("eq: hit", FieldCond::Eq { field: "type".into(), value: 5 }, true),
+            ("eq: miss", FieldCond::Eq { field: "type".into(), value: 8 }, false),
+            ("eq: unknown -> present", FieldCond::Eq { field: "nope".into(), value: 8 }, true),
+            ("ne: hit", FieldCond::Ne { field: "type".into(), value: 8 }, true),
+            ("ne: miss", FieldCond::Ne { field: "type".into(), value: 5 }, false),
+            ("bits_any: set", FieldCond::BitsAny { field: "flags".into(), mask: 0x20 }, true),
+            ("bits_any: clear", FieldCond::BitsAny { field: "flags".into(), mask: 0x80 }, false),
+            ("bits_any: unknown -> present", FieldCond::BitsAny { field: "other".into(), mask: 0x80 }, true),
+            ("present: parsed", FieldCond::Present { field: "type".into() }, true),
+            ("present: not parsed", FieldCond::Present { field: "missing".into() }, false),
+            ("any: one holds", FieldCond::Any { conds: vec![FieldCond::Eq { field: "type".into(), value: 8 }, FieldCond::Eq { field: "type".into(), value: 5 }] }, true),
+            ("any: none holds", FieldCond::Any { conds: vec![FieldCond::Eq { field: "type".into(), value: 8 }] }, false),
+            ("all: both hold", FieldCond::All { conds: vec![FieldCond::Eq { field: "type".into(), value: 5 }, FieldCond::BitsAny { field: "flags".into(), mask: 0x20 }] }, true),
+            ("all: one fails", FieldCond::All { conds: vec![FieldCond::Eq { field: "type".into(), value: 5 }, FieldCond::BitsAny { field: "flags".into(), mask: 0x80 }] }, false),
+            ("not", FieldCond::Not { cond: Box::new(FieldCond::Eq { field: "type".into(), value: 8 }) }, true),
+            ("unparsed -> present", FieldCond::Unparsed { src: "pkt.payload".into() }, true),
+        ];
+        for (desc, cond, expected) in cases {
+            assert_eq!(cond.holds(&lookup), expected, "case: {}", desc);
+        }
+    }
+
+    #[test]
+    fn test_conditional_layout_echo() {
+        let def = sample_conditional_icmp();
+        assert!(def.has_conditional_fields());
+        let values = |name: &str| if name == "type" { Some(8u64) } else { None };
+        let layout = def.conditional_layout(&values);
+        assert_eq!(
+            layout,
+            vec![(0, 0), (1, 8), (2, 16), (3, 32), (4, 48)],
+            "echo: id/seq present at 32/48, the other arms absent"
+        );
+    }
+
+    #[test]
+    fn test_conditional_layout_redirect_shifts_up() {
+        let def = sample_conditional_icmp();
+        let values = |name: &str| if name == "type" { Some(5u64) } else { None };
+        let layout = def.conditional_layout(&values);
+        assert_eq!(
+            layout,
+            vec![(0, 0), (1, 8), (2, 16), (6, 32)],
+            "redirect: gw sits at byte 4, not the flattened byte 12"
+        );
+    }
+
+    #[test]
+    fn test_conditional_min_bits_and_admission() {
+        let def = sample_conditional_icmp();
+        assert_eq!(def.min_header_bits, 128, "flattened minimum (all arms)");
+        assert_eq!(def.conditional_min_bits(), 32, "type+code+chksum only");
+        let plain = sample_ipv4();
+        assert!(!plain.has_conditional_fields());
+        assert_eq!(plain.conditional_min_bits(), plain.min_header_bits);
+    }
+
+    #[test]
+    fn test_conditional_layout_unknown_discriminator_is_flattened() {
+        let def = sample_conditional_icmp();
+        let layout = def.conditional_layout(&|_| None);
+        let offsets: Vec<u32> = layout.iter().map(|&(i, _)| def.fields[i].offset_bits).collect();
+        assert_eq!(offsets, vec![0, 8, 16, 32, 48, 64, 96], "every arm present, fixed offsets");
+        let plain = sample_ipv4();
+        let fixed: Vec<u32> = plain.conditional_layout(&|_| None).iter().map(|&(i, _)| plain.fields[i].offset_bits).collect();
+        assert_eq!(fixed, plain.fields.iter().map(|f| f.offset_bits).collect::<Vec<_>>(), "defs without conditions keep their offsets");
+    }
+
+    #[test]
+    fn test_field_cond_serde_helper_shape() {
+        let cases: Vec<(&str, &str, FieldCond)> = vec![
+            ("in", r#"{"op":"in","field":"type","values":[0,8],"src":"pkt.type in icmp_id_seq_types"}"#,
+             FieldCond::In { field: "type".into(), values: vec![0, 8] }),
+            ("eq", r#"{"op":"eq","field":"type","value":5}"#, FieldCond::Eq { field: "type".into(), value: 5 }),
+            ("bits_any", r#"{"op":"bits_any","field":"flags","mask":32}"#, FieldCond::BitsAny { field: "flags".into(), mask: 32 }),
+            ("any", r#"{"op":"any","conds":[{"op":"eq","field":"a","value":1},{"op":"eq","field":"b","value":1}]}"#,
+             FieldCond::Any { conds: vec![FieldCond::Eq { field: "a".into(), value: 1 }, FieldCond::Eq { field: "b".into(), value: 1 }] }),
+            ("all+not", r#"{"op":"all","conds":[{"op":"not","cond":{"op":"bits_any","field":"hdr","mask":1}},{"op":"bits_any","field":"hdr","mask":64}]}"#,
+             FieldCond::All { conds: vec![FieldCond::Not { cond: Box::new(FieldCond::BitsAny { field: "hdr".into(), mask: 1 }) }, FieldCond::BitsAny { field: "hdr".into(), mask: 64 }] }),
+            ("unparsed", r#"{"op":"unparsed","src":"pkt.payload"}"#, FieldCond::Unparsed { src: "pkt.payload".into() }),
+        ];
+        for (desc, json, expected) in cases {
+            let got: FieldCond = serde_json::from_str(json).unwrap_or_else(|e| panic!("{}: {}", desc, e));
+            assert_eq!(got, expected, "case: {}", desc);
+            let back = serde_json::to_string(&got).unwrap();
+            let again: FieldCond = serde_json::from_str(&back).unwrap();
+            assert_eq!(again, expected, "round trip: {}", desc);
+        }
     }
 }

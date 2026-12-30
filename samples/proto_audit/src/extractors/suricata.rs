@@ -175,6 +175,7 @@ pub fn extract_from_file(path: &Path, module_name: &str) -> Result<Vec<(String, 
                 flag_names: None,
                 text_gap: None,
                 text_value: None,
+                present_when: None,
             });
 
             offset_bits += size_bits;

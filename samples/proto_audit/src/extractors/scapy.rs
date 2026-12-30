@@ -11,7 +11,7 @@ use serde::Deserialize;
 use std::path::Path;
 use std::process::Command;
 
-use crate::ir::{Endian, FieldDef, FieldType, ProtocolDef, SourceInfo};
+use crate::ir::{Endian, FieldCond, FieldDef, FieldType, ProtocolDef, SourceInfo};
 use crate::type_mapping::{self, ScapyMappings};
 
 /// Deserialize a number that may be float (e.g., 3.0) as u32.
@@ -51,6 +51,11 @@ pub struct ScapyField {
     /// Default value (as string)
     #[serde(default)]
     pub default: Option<String>,
+    /// Presence condition when the field is a scapy `ConditionalField`
+    /// (ir-def-quality batch 12): the helper models the condition
+    /// lambda's common forms; unmodelled ones arrive as `Unparsed`.
+    #[serde(default)]
+    pub cond: Option<FieldCond>,
 }
 
 /// Run the scapy_dump.py helper and parse the output.
@@ -143,6 +148,9 @@ pub fn to_protocol_def_with(sp: &ScapyProtocol, mappings: &ScapyMappings) -> Pro
             .with_source_name("scapy", sf.name.clone());
         if let Some(ref d) = sf.default {
             field = field.with_default_value(d.clone());
+        }
+        if let Some(cond) = &sf.cond {
+            field = field.with_present_when(cond.clone());
         }
         fields.push(field);
 
