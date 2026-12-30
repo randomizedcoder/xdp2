@@ -468,6 +468,9 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // 13 fields and the row joins 9 agree + 4 re-views = 100%).
     "LISP", "LLDP", "IEC-GOOSE", "IEC_GOOSE",
     "Teredo", "iSCSI", "CAN_OBD2",
+    "OWAMP", "TWAMP",
+    "iSCSI_SCSI_Cmd",
+    "MLDv2 Report",
     // Batch-8 retirements (measured): MLDv2 Report REGRESSED the row
     // 2→3 gaps (the tree claim reclassifies the icmpv6 beyond-header
     // view as a gap), OWAMP and TWAMP are no-ops (the rows identical
@@ -592,34 +595,20 @@ fn template_claim_canonical(proto: &str) -> Option<&'static str> {
 /// derivation could re-stamp binary claims whose gap bytes happen to
 /// hold separator-looking values.
 const TEMPLATE_IR_TEXT_DELIM_CLAIMS: &[&str] = &[
-    "HTTP", "MGCP", "MEGACO", "SMTP", "Redis", "IPv4",
-    // ir-def-quality batch 8: the batch-4/5/6 rejections re-tried
-    // against the batch-7 engine (build_rich_ir now keeps the claim
-    // def as the IR, and validate re-extracts the roundtrip with the
-    // same tree path — the rejections' causes were eviction artifacts,
-    // not def-model limits). Hold at 100% + validate PASS: LISP (the
-    // lisp.type view — the mixed-spelling note was the scapy-vs-tree
-    // comparison), Teredo (the origin indication — the nested ipv6
-    // views were the flat extract's, not the tree's), iSCSI (the
-    // isid/scsi.lun overlap — same class), CAN_OBD2 (the obd-ii layer
-    // under the decode-as chain; the batch-6 retirement's can_id
-    // overlap was the flat roundtrip's CAN-layer fields), IEC-GOOSE
-    // AND IEC_GOOSE (the shared-template pair no longer evaporates —
-    // both rows keep their own goose dissection), LLDP (batch 9: the
-    // tree walk's hollow-wrapper drop — tshark's `lldp.pdu_type` is a
-    // value-less grouping view exactly tiled by the tlv.type/tlv.len/
-    // time_to_live leaves beside it; collected, it made
-    // `repair_tree_fields` eat those leaves and the claim pinned a view
-    // the P1 never emits — 70%, 3 gaps. Dropped, the tree keeps all
-    // 13 fields and the row joins 9 agree + 4 re-views = 100%).
-    "LISP", "LLDP", "IEC-GOOSE", "IEC_GOOSE",
-    "Teredo", "iSCSI", "CAN_OBD2",
-    // Batch-8 retirements (measured): MLDv2 Report REGRESSED the row
-    // 2→3 gaps (the tree claim reclassifies the icmpv6 beyond-header
-    // view as a gap), OWAMP and TWAMP are no-ops (the rows identical
-    // with and without the claim — the test.timestamp layout), and
-    // iSCSI_SCSI_Cmd is a no-op (the residual scsi.lun views are the
-    // SCSI payload's own fields — SCSI's row, 0-template P1-missing). "Redis",
+    "HTTP", "MGCP", "MEGACO", "SMTP", "Redis",
+    // ir-def-quality batch 10: this list is the text family ONLY.
+    // Batch 8's re-trial edit landed its binary re-trials (IPv4, LISP,
+    // LLDP, IEC-GOOSE, IEC_GOOSE, Teredo, iSCSI, CAN_OBD2) here as well
+    // as in the tree list — the two lists carried identical comment
+    // blocks and a replace-all hit both. Every byte-aligned field of a
+    // text-list claim gets `text_value` = the template's bytes, which
+    // `pack_field` writes VERBATIM ahead of the field's value — so
+    // those eight protocols' round-trips and validates passed by
+    // copying the template (vacuous), and their generated classes
+    // became fixed strings (the +1 crossgen/build ratchet gain in
+    // batch 8 came from this). The binary claims are unaffected on the
+    // crosscheck (the walk parses real bytes); they lose only the
+    // template-byte pinning.
 ];
 
 /// Derive the text framing (gaps + token bytes) for a claim def from
@@ -911,6 +900,16 @@ fn template_claim_slot<'a>(proto: &str, slot: &'a str) -> &'a str {
         // slot `mip6` names the FIELD prefix (mip6.proto …), not a
         // layer. The claim extracts the real layer directly.
         "IPv6_MobileIP" => "mipv6",
+        // OWAMP/TWAMP (batch 10): tshark dissects the test packets as
+        // the dotted `owamp.test` / `twamp.test` layers (packet-owamp.c
+        // registers one dissector for both; the fields are all
+        // twamp.test.*). The name-table slots `owamp`/`twamp` name no
+        // layer, so the claim extraction found nothing and the batch-8
+        // trial read as a no-op — the walk kept the scapy def whose
+        // 8-byte timestamp is split into sec/frac halves that never
+        // join the P1's one `sender_timestamp` field (the NTP class).
+        "OWAMP" => "owamp.test",
+        "TWAMP" => "twamp.test",
         _ => slot,
     }
 }
@@ -1614,13 +1613,35 @@ pub(crate) fn build_rich_ir(proto: &str, paths: &SourcePaths) -> Result<ir::Prot
 /// candidate ranking and never qualify as opcode overlays — the tshark
 /// SNAP def "restates" LLC's dsap because it IS the LLC def.
 pub(crate) fn all_fields_foreign(d: &ir::ProtocolDef) -> bool {
+    // A prefix is this def's own when it names the protocol (route-key
+    // match). A template-IR CLAIM additionally owns its protocol's
+    // registered tshark dissectors: tshark dissects the iSCSI SCSI
+    // Command PDU as the `iscsi` layer itself (no PDU-subtype layer
+    // exists), so iSCSI_SCSI_Cmd's claim carries iscsi.* fields — its
+    // own tree, not a foreign one. Before this, the guard read the
+    // claim as foreign, the overlay fell back to the kernel def
+    // (8-byte `lun`) and the batch-8 trial measured a no-op. Scoped to
+    // claims: the generic tshark source's foreign-tree hybrids must
+    // keep demoting in the candidate ranking (SNAP's tshark slot is
+    // `llc`, and un-demoting the llc.* def there changed the SNAP
+    // field names and silently dropped the protocol_id-routed CDP
+    // child).
+    let own_dissectors: Vec<String> = (d.generation_source.as_deref()
+        == Some("tshark-template-claim"))
+    .then(|| {
+        crate::commands::dissector_names_for(&d.name)
+            .into_iter()
+            .map(crate::generator::route_key)
+            .collect()
+    })
+    .unwrap_or_default();
     !d.fields.is_empty()
         && d.fields.iter().all(|f| {
-            f.name
-                .split_once('.')
-                .is_some_and(|(p, _)| {
-                    crate::generator::route_key(p) != crate::generator::route_key(&d.name)
-                })
+            f.name.split_once('.').is_some_and(|(p, _)| {
+                let pk = crate::generator::route_key(p);
+                pk != crate::generator::route_key(&d.name)
+                    && !own_dissectors.contains(&pk)
+            })
         })
 }
 
