@@ -11,6 +11,7 @@ Key targets:
 - `nix build .#proto-audit-report` — full cached audit report (audit, matrix, findings, list, xdp2-scan — text + JSON)
 - `nix build .#proto-audit-c-check` — generate every curated protocol as a C header and compile-test with `clang -target bpf` (CI regression gate)
 - `nix build .#proto-audit-validate-all` — round-trip `validate --proto all --tier curated` (CI regression gate with baseline audit.json)
+- `nix build .#proto-audit-crosscheck-gate` — P1/P2 crosscheck acceptance gate: `crosscheck --gold-scan --gate 100` (tshark vs native IR field agreement; the ir-def-quality queue closed at 100%)
 - `nix build .#proto-audit-pcap-roundtrip` — pcap round-trip gate: 80% ByteExact share + count ratchet (`roundtrip_baseline`) + per-protocol no-regression vs `roundtrip_cache.json`
 - `nix build .#proto-audit-scapy-crossgen` — scapy class-level cross-gen gate (ratchet `scapy_crossgen_baseline`, currently 418)
 - `nix build .#proto-audit-scapy-stack` — scapy payload-chain gate: generated classes chain through `bind_layers` (ratchet `scapy_stack_baseline`, currently 115)
