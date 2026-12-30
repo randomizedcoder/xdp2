@@ -826,6 +826,33 @@
           ls -la $out/
         '';
 
+        # P1/P2 crosscheck acceptance gate (ir-def-quality plan — Phase 3
+        # DoD): every Gold-tier protocol's template, tshark (P1 oracle) vs
+        # the native IR parser (P2) target-layer field-value agreement,
+        # gated at 100% — agree/(agree+gaps+mismatch) over the compared
+        # set. The ten ir-def-quality batches closed the queue (48.2% →
+        # 100%, gaps 937 → 0); this locks it in. The gate metric is stable
+        # under tshark's run-to-run wobble: a flaky dissection drops a
+        # compared row (both layers missing), it cannot create a gap. The
+        # report derivation keeps its informational `--gate 0` run.
+        proto-audit-crosscheck-gate = pkgs.runCommand "proto-audit-crosscheck-gate" {
+          nativeBuildInputs = [
+            proto-audit
+            protoAuditSources.scapyPython
+            protoAuditSources.tshark
+          ];
+        } ''
+          mkdir -p $out
+          proto-audit crosscheck --gold-scan --gate 100 \
+            ${protoAuditFlags} \
+            --report $out/crosscheck.txt \
+            --json > $out/crosscheck.json 2>$out/crosscheck.log
+          cat $out/crosscheck.log >&2
+          grep '^compared' $out/crosscheck.txt >&2
+
+          echo "P1/P2 crosscheck acceptance gate PASSED (100%)"
+        '';
+
         # Mutation corpus gate (wireshark-upstream-plan Phase 4):
         # deterministic truncate/zero/length/bitflip corpus over every
         # curated template (464 protocols, ~22k mutants) against the P2
@@ -1419,7 +1446,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-wireshark-check proto-audit-tshark-master proto-audit-mutation-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-scapy-handwritten proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin proto-audit-ais-plugin proto-audit-nats-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-wireshark-check proto-audit-tshark-master proto-audit-mutation-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-crosscheck-gate proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-scapy-handwritten proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin proto-audit-ais-plugin proto-audit-nats-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation
