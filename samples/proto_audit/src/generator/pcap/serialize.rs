@@ -200,6 +200,14 @@ pub fn generate_pcap_with_discovery(
 
 /// Serialize one protocol header to bytes.
 pub fn serialize_header(proto: &ProtocolDef, overrides: &BTreeMap<String, u64>) -> Vec<u8> {
+    // Presence conditions (ir-def-quality batch 12) are the WALK's model
+    // (`packet_parser::parse_layer` lays a conditional def out as a
+    // sequential cursor). Emission stays flat: the generated scapy class
+    // this reference is compared against (scapy-build gate) pads every
+    // def to its flattened minimum, and the synthetic template path must
+    // build the same bytes. Emitting `ConditionalField` in the generator
+    // — with its pad-to-minimum rule — is what would let both go
+    // conditional together.
     let byte_len = (proto.min_header_bits + 7) / 8;
     let mut buf = vec![0u8; byte_len as usize];
 

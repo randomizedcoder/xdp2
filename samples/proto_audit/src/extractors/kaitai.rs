@@ -339,6 +339,7 @@ fn extract_fields_recursive(
             flag_names: None,
             text_gap: None,
             text_value: None,
+            present_when: None,
         });
 
         *offset_bits += size_bits;

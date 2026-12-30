@@ -10,7 +10,9 @@ Output is a JSON object with: name, module, min_bytes, fields[].
 Each field has: name, field_class, size_bits, default.
 """
 
+import inspect
 import json
+import re
 import sys
 
 
@@ -164,6 +166,183 @@ def unwrap_field(field):
     return field
 
 
+def field_by_name(cls, name):
+    for f in cls.fields_desc:
+        if f.name == name:
+            return f
+    return None
+
+
+def flag_bit_mask(cls, fname, bits):
+    """Resolve a FlagsField bit test `pkt.<fname>.<bit>` / `pkt.<fname> & 'a+b'`
+    to a bit mask. Scapy lists a FlagsField's names MSB-first; each named
+    bit's mask is 1 << (size - 1 - index). Returns None when `fname` is not
+    a FlagsField of this class or a name is unknown."""
+    from scapy.fields import FlagsField
+    f = field_by_name(cls, fname)
+    inner = unwrap_field(f) if f is not None else None
+    if inner is None or not isinstance(inner, FlagsField):
+        return None
+    names = list(getattr(inner, 'names', []))
+    size = getattr(inner, 'size', None) or len(names)
+    mask = 0
+    for bit in bits.split('+'):
+        if bit not in names:
+            return None
+        mask |= 1 << (size - 1 - names.index(bit))
+    return mask
+
+
+def module_const(cls, name):
+    """A module-level constant of the class's module (`icmp_id_seq_types`)."""
+    import sys
+    mod = sys.modules.get(cls.__module__)
+    return getattr(mod, name, None) if mod is not None else None
+
+
+_INT_RE = r'(?:0x[0-9a-fA-F]+|\d+)'
+_INT_LIST_RE = re.compile(r'^\[\s*' + _INT_RE + r'(?:\s*,\s*' + _INT_RE + r')*\s*\]$')
+
+
+def cond_atom(cls, text):
+    """Model one condition atom; None when the form is not modelled."""
+    from scapy.fields import ConditionalField
+    m = re.match(r'^pkt\.(\w+)\s+in\s+(\[.*\]|\w+)$', text)
+    if m:
+        values = None
+        if _INT_LIST_RE.match(m.group(2)):
+            values = [int(v, 0) for v in re.findall(_INT_RE, m.group(2))]
+        else:
+            const = module_const(cls, m.group(2))
+            if isinstance(const, (list, tuple, set)):
+                values = [int(v) for v in const]
+        if values is not None:
+            return {"op": "in", "field": m.group(1), "values": values}
+        return None
+    m = re.match(r'^pkt\.(\w+)\s*(==|!=)\s*(' + _INT_RE + r')$', text)
+    if m:
+        return {"op": "eq" if m.group(2) == '==' else "ne",
+                "field": m.group(1), "value": int(m.group(3), 0)}
+    m = re.match(r'^pkt\.(\w+)\s+is\s+not\s+None$', text)
+    if m:
+        return {"op": "present", "field": m.group(1)}
+    # `pkt.hdr & 'control+length'` / `pkt.flags & 0x80`: any of the bits set
+    m = re.match(r'^pkt\.(\w+)\s*&\s*(?:\'([\w+]+)\'|(0x[0-9a-fA-F]+|\d+))$', text)
+    if m:
+        if m.group(3) is not None:
+            mask = int(m.group(3), 0)
+        else:
+            mask = flag_bit_mask(cls, m.group(1), m.group(2))
+        if mask is not None:
+            return {"op": "bits_any", "field": m.group(1), "mask": mask}
+    # bare `pkt.present`: truthy — non-zero
+    m = re.match(r'^pkt\.(\w+)$', text)
+    if m:
+        return {"op": "ne", "field": m.group(1), "value": 0}
+    # `pkt.flags.G`: a named bit of a FlagsField
+    m = re.match(r'^pkt\.(\w+)\.(\w+)$', text)
+    if m:
+        mask = flag_bit_mask(cls, m.group(1), m.group(2))
+        if mask is not None:
+            return {"op": "bits_any", "field": m.group(1), "mask": mask}
+    return None
+
+
+def _strip_parens(text):
+    """Drop outer parentheses while they wrap the whole text (`(a) and (b)`
+    keeps its two group parens: stripping them blindly leaves an unbalanced
+    `a) and (b`)."""
+    while len(text) >= 2 and text[0] == '(' and text[-1] == ')':
+        depth = 0
+        for i, ch in enumerate(text):
+            depth += (ch == '(') - (ch == ')')
+            if depth == 0 and i < len(text) - 1:
+                return text
+        text = text[1:-1].strip()
+    return text
+
+
+def lambda_body(src):
+    """The body of the first `lambda <arg>: <body>` in `src`. The source
+    line may hold the whole `ConditionalField(...)` call (inspect.getsource
+    returns the logical line), so the body ends at the first comma or
+    closing paren at depth zero, or at a comment."""
+    m = re.search(r'lambda\s+\w+\s*:', src)
+    if not m:
+        return ''
+    depth, end, body = 0, len(src), src[m.end():]
+    for i, ch in enumerate(body):
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            if depth == 0:
+                end = i
+                break
+            depth -= 1
+        elif ch == ',' and depth == 0:
+            end = i
+            break
+        elif ch == '#' and depth == 0:
+            end = i
+            break
+    return body[:end].strip()
+
+
+def cond_model(cls, field):
+    """Model a ConditionalField's condition lambda into the IR's FieldCond
+    forms, from the lambda's source text: `a or b`, `a and b`, `not a`
+    over the atoms `cond_atom` knows. Unmodelled forms become
+    {"op": "unparsed"} — the IR then keeps the field always present."""
+    from scapy.fields import ConditionalField
+    if not isinstance(field, ConditionalField):
+        return None
+    try:
+        src = ' '.join(inspect.getsource(field.cond).split())
+    except (OSError, TypeError):
+        src = ''
+    src = lambda_body(src)
+
+    def parse(text):
+        text = _strip_parens(text.strip())
+        for sep, op in ((' or ', 'any'), (' and ', 'all')):
+            parts = _split_top(text, sep)
+            if len(parts) > 1:
+                atoms = [parse(p) for p in parts]
+                if any(a is None for a in atoms):
+                    return None
+                return {"op": op, "conds": atoms}
+        if text.startswith('not '):
+            inner = parse(text[4:])
+            return None if inner is None else {"op": "not", "cond": inner}
+        return cond_atom(cls, text)
+
+    model = parse(src)
+    if model is None:
+        model = {"op": "unparsed", "src": src}
+    model["src"] = src
+    return model
+
+
+def _split_top(text, sep):
+    """Split `text` on `sep` outside parentheses/brackets."""
+    parts, depth, start = [], 0, 0
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch in '([':
+            depth += 1
+        elif ch in ')]':
+            depth -= 1
+        if depth == 0 and text.startswith(sep, i):
+            parts.append(text[start:i])
+            start = i + len(sep)
+            i = start
+            continue
+        i += 1
+    parts.append(text[start:])
+    return parts
+
+
 def dump_protocol(name):
     """Dump a single protocol's fields as JSON."""
     cls = get_packet_class(name)
@@ -176,12 +355,16 @@ def dump_protocol(name):
     for f in cls.fields_desc:
         inner = unwrap_field(f)
         bits = field_size_bits(inner)
-        fields.append({
+        entry = {
             "name": f.name,
             "field_class": type(inner).__name__,
             "size_bits": bits,
             "default": str(f.default) if f.default is not None else None,
-        })
+        }
+        cond = cond_model(cls, f)
+        if cond is not None:
+            entry["cond"] = cond
+        fields.append(entry)
         total_bits += bits
 
     result = {
@@ -377,12 +560,16 @@ def dump_all():
         for f in cls.fields_desc:
             inner = unwrap_field(f)
             bits = field_size_bits(inner)
-            fields.append({
+            entry = {
                 "name": f.name,
                 "field_class": type(inner).__name__,
                 "size_bits": bits,
                 "default": safe_default(f.default),
-            })
+            }
+            cond = cond_model(cls, f)
+            if cond is not None:
+                entry["cond"] = cond
+            fields.append(entry)
             total_bits += bits
         results.append({
             "name": cls.__name__,
