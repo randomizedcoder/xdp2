@@ -378,8 +378,11 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // 0-field row; the shared-template pair can't both claim), Bssgp/
     // S1AP/NGAP (the claims reclassified the p1-only views — rev →
     // beyond/framing — but closed nothing: pdu_type/tlli and the
-    // procedureCode/criticality PDU-wrapper fields stay gaps; they
-    // remain whole-protocol items).
+    // procedureCode/criticality PDU-wrapper fields stay gaps; re-measured
+    // at batch 9: NOT whole-protocol items — the route started each PDU
+    // inside an unmodeled framing hop (S1AP/NGAP 16 bytes early, inside
+    // the SCTP DATA chunk; BSSGP 4 bytes early, inside the GPRS-NS
+    // envelope). The routing fix alone holds 100% — no claim needed).
     "ICMPv6", "Geneve", "EST", "ENIP", "EIGRP", "DTLS", "ACME",
     // ir-def-quality batch 5 (the 1-gap tier — the same trial
     // discipline): RDMA_CM (the mpa key request tail), HTTP3 (the
@@ -394,7 +397,8 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     "Thread", "SSH", "IMAP", "FTP",
     // Rejected with cause in this tier: LLDP (the claim REGRESSED the
     // row 1→3 gaps — the tree def's tlv views displace the flat
-    // chassis.id join), TWAMP/OWAMP (the claims closed nothing — the
+    // chassis.id join; superseded at batch 9 — the hollow-wrapper drop
+    // fixed the tree def, see the tree-claims note), TWAMP/OWAMP (the claims closed nothing — the
     // test.timestamp gap stays; the def's fixed 8-byte view can't
     // express the template's layout), LISP (joins 100% but FAILs
     // validate: tshark's LISP dissection mixes spellings — lisp.type
@@ -407,7 +411,7 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // MLDv2 Report (regressed 2→3), IPv4 (dsfield naming mismatch
     // flat-vs-tree), IEC_GOOSE/IEC-GOOSE (shared-template pair — one
     // claim evapates the other's row), BSSGP/S1AP/NGAP (reclassified
-    // but closed nothing — whole-protocol items remain).
+    // but closed nothing; fixed by routing at batch 9 — see above).
     // iSCSI + iSCSI_SCSI_Cmd: rejected with cause. iSCSI joins the
     // scan 100% (10 agree + 1 re-view) but FAILs validate's split
     // rule: the session ID isid[64:112] overlaps the nested scsi
@@ -455,9 +459,13 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // under the decode-as chain; the batch-6 retirement's can_id
     // overlap was the flat roundtrip's CAN-layer fields), IEC-GOOSE
     // AND IEC_GOOSE (the shared-template pair no longer evaporates —
-    // both rows keep their own goose dissection). Kept below 100%:
-    // LLDP (70% — +5 agree over the no-claim row; the tlv views
-    // reclassify beyond→agree, 3 residual gaps).
+    // both rows keep their own goose dissection), LLDP (batch 9: the
+    // tree walk's hollow-wrapper drop — tshark's `lldp.pdu_type` is a
+    // value-less grouping view exactly tiled by the tlv.type/tlv.len/
+    // time_to_live leaves beside it; collected, it made
+    // `repair_tree_fields` eat those leaves and the claim pinned a view
+    // the P1 never emits — 70%, 3 gaps. Dropped, the tree keeps all
+    // 13 fields and the row joins 9 agree + 4 re-views = 100%).
     "LISP", "LLDP", "IEC-GOOSE", "IEC_GOOSE",
     "Teredo", "iSCSI", "CAN_OBD2",
     // Batch-8 retirements (measured): MLDv2 Report REGRESSED the row
@@ -597,9 +605,13 @@ const TEMPLATE_IR_TEXT_DELIM_CLAIMS: &[&str] = &[
     // under the decode-as chain; the batch-6 retirement's can_id
     // overlap was the flat roundtrip's CAN-layer fields), IEC-GOOSE
     // AND IEC_GOOSE (the shared-template pair no longer evaporates —
-    // both rows keep their own goose dissection). Kept below 100%:
-    // LLDP (70% — +5 agree over the no-claim row; the tlv views
-    // reclassify beyond→agree, 3 residual gaps).
+    // both rows keep their own goose dissection), LLDP (batch 9: the
+    // tree walk's hollow-wrapper drop — tshark's `lldp.pdu_type` is a
+    // value-less grouping view exactly tiled by the tlv.type/tlv.len/
+    // time_to_live leaves beside it; collected, it made
+    // `repair_tree_fields` eat those leaves and the claim pinned a view
+    // the P1 never emits — 70%, 3 gaps. Dropped, the tree keeps all
+    // 13 fields and the row joins 9 agree + 4 re-views = 100%).
     "LISP", "LLDP", "IEC-GOOSE", "IEC_GOOSE",
     "Teredo", "iSCSI", "CAN_OBD2",
     // Batch-8 retirements (measured): MLDv2 Report REGRESSED the row
