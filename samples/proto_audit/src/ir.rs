@@ -393,24 +393,6 @@ impl ProtocolDef {
             .sum()
     }
 
-    /// Lay the def out as a sequential cursor under `lookup` (values of
-    /// fields already placed): returns `(field index, offset_bits)` for
-    /// the present fields. Absent fields consume no bytes, so every
-    /// later field shifts up — scapy's `ConditionalField` semantics.
-    /// Defs without conditions keep their fixed offsets untouched.
-    pub fn conditional_layout(&self, lookup: &dyn Fn(&str) -> Option<u64>) -> Vec<(usize, u32)> {
-        let mut out = Vec::with_capacity(self.fields.len());
-        let mut cursor: u32 = 0;
-        for (i, f) in self.fields.iter().enumerate() {
-            match &f.present_when {
-                Some(cond) if !cond.holds(lookup) => continue,
-                _ => {}
-            }
-            out.push((i, cursor));
-            cursor += f.size_bits;
-        }
-        out
-    }
 
     /// Attach a repeating group and pre-expand `fields` to a representative
     /// number of instances so the flat consumers (comparator, serializer,
@@ -987,31 +969,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn test_conditional_layout_echo() {
-        let def = sample_conditional_icmp();
-        assert!(def.has_conditional_fields());
-        let values = |name: &str| if name == "type" { Some(8u64) } else { None };
-        let layout = def.conditional_layout(&values);
-        assert_eq!(
-            layout,
-            vec![(0, 0), (1, 8), (2, 16), (3, 32), (4, 48)],
-            "echo: id/seq present at 32/48, the other arms absent"
-        );
-    }
-
-    #[test]
-    fn test_conditional_layout_redirect_shifts_up() {
-        let def = sample_conditional_icmp();
-        let values = |name: &str| if name == "type" { Some(5u64) } else { None };
-        let layout = def.conditional_layout(&values);
-        assert_eq!(
-            layout,
-            vec![(0, 0), (1, 8), (2, 16), (6, 32)],
-            "redirect: gw sits at byte 4, not the flattened byte 12"
-        );
-    }
-
-    #[test]
     fn test_conditional_min_bits_and_admission() {
         let def = sample_conditional_icmp();
         assert_eq!(def.min_header_bits, 128, "flattened minimum (all arms)");
@@ -1019,17 +976,6 @@ pub(crate) mod tests {
         let plain = sample_ipv4();
         assert!(!plain.has_conditional_fields());
         assert_eq!(plain.conditional_min_bits(), plain.min_header_bits);
-    }
-
-    #[test]
-    fn test_conditional_layout_unknown_discriminator_is_flattened() {
-        let def = sample_conditional_icmp();
-        let layout = def.conditional_layout(&|_| None);
-        let offsets: Vec<u32> = layout.iter().map(|&(i, _)| def.fields[i].offset_bits).collect();
-        assert_eq!(offsets, vec![0, 8, 16, 32, 48, 64, 96], "every arm present, fixed offsets");
-        let plain = sample_ipv4();
-        let fixed: Vec<u32> = plain.conditional_layout(&|_| None).iter().map(|&(i, _)| plain.fields[i].offset_bits).collect();
-        assert_eq!(fixed, plain.fields.iter().map(|f| f.offset_bits).collect::<Vec<_>>(), "defs without conditions keep their offsets");
     }
 
     #[test]

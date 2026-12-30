@@ -1475,6 +1475,26 @@ mod tests {
         assert_eq!(parsed.header_len, 12);
     }
 
+    /// A condition whose discriminator the def does not parse cannot be
+    /// evaluated: every arm stays present (the pre-model flat layout).
+    #[test]
+    fn test_parse_layer_conditional_unknown_discriminator_is_flat() {
+        let mut def = crate::ir::tests::sample_conditional_icmp();
+        for f in def.fields.iter_mut().filter(|f| f.present_when.is_some()) {
+            if let crate::ir::FieldCond::In { field, .. } = f.present_when.as_mut().unwrap() {
+                *field = "not_a_field".into();
+            }
+        }
+        // type 5 satisfies gw's own (unmodified) `Eq`; the `In` arms cannot
+        // be evaluated and stay present — every arm is on the wire
+        let data = [0x05, 0x00, 0x00, 0x00, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0];
+        let parsed = parse_layer(&data, 0, &def).unwrap();
+        assert_eq!(names_of(&parsed).len(), 7, "every arm present");
+        let offsets: Vec<u32> = parsed.layer.fields.iter().map(|f| f.offset_bits).collect();
+        assert_eq!(offsets, vec![0, 8, 16, 32, 48, 64, 96], "all present: the cursor equals the fixed offsets");
+        assert_eq!(parsed.header_len, 16);
+    }
+
     #[test]
     fn test_parse_layer_conditional_truncated_present_field() {
         let def = crate::ir::tests::sample_conditional_icmp();

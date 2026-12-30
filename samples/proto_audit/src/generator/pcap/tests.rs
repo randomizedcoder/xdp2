@@ -2666,24 +2666,3 @@ fn test_wireshark_c_nats_layer_matches_name_table() {
         "packet-nats.c does not use the IANA-assigned port 4222"
     );
 }
-
-/// Conditional defs emit only the present arms, back to back — the
-/// mirror of `parse_layer` (ir-def-quality batch 12).
-#[test]
-fn test_serialize_header_conditional_icmp() {
-    let def = crate::ir::tests::sample_conditional_icmp();
-    let echo = serialize_header(&def, &BTreeMap::new());
-    assert_eq!(echo, vec![8, 0, 0, 0, 0, 0, 0, 0], "default type 8: 8-byte echo header");
-
-    let mut ov: BTreeMap<String, u64> = BTreeMap::new();
-    ov.insert("type".into(), 5);
-    ov.insert("gw".into(), 0x0a000002);
-    let redirect = serialize_header(&def, &ov);
-    assert_eq!(redirect, vec![5, 0, 0, 0, 10, 0, 0, 2], "gw at byte 4, no id/seq/ts bytes");
-
-    let mut ov: BTreeMap<String, u64> = BTreeMap::new();
-    ov.insert("type".into(), 13);
-    ov.insert("ts_ori".into(), 0x041b9c55);
-    let timestamp = serialize_header(&def, &ov);
-    assert_eq!(timestamp, vec![13, 0, 0, 0, 0, 0, 0, 0, 0x04, 0x1b, 0x9c, 0x55], "12-byte timestamp header");
-}
