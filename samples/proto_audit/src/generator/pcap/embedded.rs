@@ -67,6 +67,21 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 ])
                 .with_dispatch_field("dst_port"),
         ),
+        // GPRS Network Service (3GPP TS 48.016) over UDP 23000: the
+        // 4-byte NS_UNITDATA envelope (pdu_type, control bits, BVCI)
+        // ahead of the BSSGP PDU. tshark dissects it as the "gprs-ns"
+        // layer; the P2 walk needs the hop or BSSGP parses at the UDP
+        // payload and every field joins 4 bytes early (bssgp.pdu_type /
+        // gsm_a.rr.tlli were the row's only gaps).
+        "GPRS_NS" => Some(
+            ProtocolDef::new("GPRS_NS", 32)
+                .with_fields(vec![
+                    FieldDef::new("pdu_type", 0, 8, FieldType::Enum).with_dispatch(),
+                    FieldDef::new("control_bits", 8, 8, FieldType::Flags),
+                    FieldDef::new("bvci", 16, 16, FieldType::Uint).with_endian(Endian::Big),
+                ])
+                .with_dispatch_field("pdu_type"),
+        ),
         "TCP" => Some(
             ProtocolDef::new("TCP", 160)
                 .with_variable_length()
