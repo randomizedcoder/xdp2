@@ -400,15 +400,19 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // chassis.id join; superseded at batch 9 — the hollow-wrapper drop
     // fixed the tree def, see the tree-claims note), TWAMP/OWAMP (the claims closed nothing — the
     // test.timestamp gap stays; the def's fixed 8-byte view can't
-    // express the template's layout), LISP (joins 100% but FAILs
+    // express the template's layout; superseded at batch 10 — the claim
+    // never fired: the slot named `owamp`/`twamp`, tshark's layer is
+    // `owamp.test`/`twamp.test`), LISP (joins 100% but FAILs
     // validate: tshark's LISP dissection mixes spellings — lisp.type
     // [ir] vs lisp_type [roundtrip] — and the overlap FAILs the split
     // rule), SMTP (joins 100% but FAILs validate — the text class:
     // the greeting lines tile with the req.parameter view).
     // Earlier-tier rejections: MGCP/Redis (text split rule), iSCSI
     // (isid/scsi.lun overlap), iSCSI_SCSI_Cmd (no-op — the scsi.lun
-    // views are SCSI's own), Teredo (nested ipv6 views missing),
-    // MLDv2 Report (regressed 2→3), IPv4 (dsfield naming mismatch
+    // views are SCSI's own; superseded at batch 10 — the claim was
+    // read as a foreign tree, see all_fields_foreign), Teredo (nested
+    // ipv6 views missing), MLDv2 Report (regressed 2→3; superseded at
+    // batch 10 — the icmpv6 tree claim joins 8/8), IPv4 (dsfield naming mismatch
     // flat-vs-tree), IEC_GOOSE/IEC-GOOSE (shared-template pair — one
     // claim evapates the other's row), BSSGP/S1AP/NGAP (reclassified
     // but closed nothing; fixed by routing at batch 9 — see above).
@@ -468,15 +472,25 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // 13 fields and the row joins 9 agree + 4 re-views = 100%).
     "LISP", "LLDP", "IEC-GOOSE", "IEC_GOOSE",
     "Teredo", "iSCSI", "CAN_OBD2",
+    // ir-def-quality batch 10: the batch-8 "retirements" re-measured —
+    // every one was a claim that never fired, not a def-model limit.
+    // OWAMP + TWAMP (3 agree + 4 re-views each): tshark dissects the
+    // test packets as the dotted `owamp.test`/`twamp.test` layers, so
+    // the name-table slots `owamp`/`twamp` extracted nothing and the
+    // walk kept the scapy def whose sec/frac halves never join the P1's
+    // one 8-byte `sender_timestamp` (the NTP class) — the slot map
+    // below now points the claim at the real layer. iSCSI_SCSI_Cmd
+    // (8 + 2): the claim carried iscsi.* fields and `all_fields_foreign`
+    // read it as another protocol's tree, so the overlay fell back to
+    // the kernel def (8-byte `lun`) and the P1's 1-/2-byte scsi.lun
+    // views stayed gaps — the guard now honors a claim's own registered
+    // dissector names (scoped to claims; see all_fields_foreign).
+    // MLDv2 Report (8/8): the scapy def's 2-byte `records` field never
+    // joins the P1's record_type/aux_data_len bytes; the icmpv6 tree
+    // claim carries exactly the P1's 8 fields.
     "OWAMP", "TWAMP",
     "iSCSI_SCSI_Cmd",
     "MLDv2 Report",
-    // Batch-8 retirements (measured): MLDv2 Report REGRESSED the row
-    // 2→3 gaps (the tree claim reclassifies the icmpv6 beyond-header
-    // view as a gap), OWAMP and TWAMP are no-ops (the rows identical
-    // with and without the claim — the test.timestamp layout), and
-    // iSCSI_SCSI_Cmd is a no-op (the residual scsi.lun views are the
-    // SCSI payload's own fields — SCSI's row, 0-template P1-missing).
     // ir-def-quality batch 3: the NBSS hop. NBSS is claim-only (no
     // xdp2/kernel/scapy def — the 4-byte session header has no in-repo
     // struct); the claim extracts the nbss layer from the smb.pcap
