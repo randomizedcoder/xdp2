@@ -84,6 +84,7 @@ overlay protocols and fine-grained field analysis.
 | `proto-audit-mutation-check` | `nix build` (cached, gated) | Adversarial mutation corpus (Wireshark upstream plan Phase 4): deterministic `truncate`/`zero`/`length`/`bitflip` mutants of every curated protocol's template pcap (464 protocols, ~22k mutants), run against the native P2 parser under `catch_unwind` (a panic fails the build) and the pinned stock tshark 4.6.4 with `-V` (signal death / hang = finding, bisected to the exact mutant). Outputs: `result/mutation.{txt,json,log}`, repro pcaps in `result/findings/` (empty when clean). |
 | `proto-audit-validate-all` | `nix build` (cached) | Runs `validate --proto all --tier curated --json` — IR→PCAP→tshark→IR round-trip for every curated protocol (template-first, same as the interactive `validate`: PROTO_AUDIT_PCAP_TEMPLATES is exported — 496 pass / 0 fail of 496 attempted, all Gold). Outputs: `result/validate_all.json` plus an `audit_baseline.json` for regression tracking. Use as the baseline for CI regressions. |
 | `proto-audit-crosscheck-gate` | `nix build` (cached, gated) | Runs `crosscheck --gold-scan --gate 100` — tshark (P1) vs native IR (P2) target-layer field-value agreement over every Gold protocol's template; fails below 100% (agree/(agree+gaps+mismatch)). The ir-def-quality acceptance gate (48.2% → 100% over batches 1–10). Outputs: `result/crosscheck.txt`, `result/crosscheck.json`. |
+| `proto-audit-variant-gate` | `nix build` (cached, gated) | Runs `crosscheck --variant-scan --gate 100` — ir-def-quality batch 13: `helpers/scapy_variants.py` rebuilds every conditional Gold template's scapy layer once per discriminator value of its modelled conditions (the message types the gold scan's one template never shows); each instance is crosschecked like a template (tshark P1 vs the walk). Fails below 100% or under 15 built instances. Outputs: `result/variants.txt`, `result/variants.json`. |
 | `proto-audit-pcap-coverage` | `nix build` (cached, gated) | Runs `pcap-coverage` — per-protocol PCAP coverage manifest across templates / corpus / OMI / xtcp2. Outputs: `result/pcap_manifest.json`, `result/pcap-coverage.txt`. Fails the build when more routable protocols than the baseline (`samples/proto_audit/pcap_coverage_baseline`) lack any pcap source. See [PCAP Round-Trip Plan](pcap-roundtrip-plan.md). |
 | `proto-audit-pcap-roundtrip` | `nix build` (cached, gated) | Runs `roundtrip --proto all --tier curated --gate 80 --min-byte-exact (samples/proto_audit/roundtrip_baseline) --no-regressions` — pcap→P2 parse→preserve-serialize→byte-exact compare for every curated protocol with a pcap. Outputs: `result/roundtrip.txt` (+`.json`), `result/roundtrip.log`. Fails on a ByteExact count below the ratchet, a share under 80%, or any per-protocol tier regression vs `samples/proto_audit/roundtrip_cache.json` (improvements print in the log — commit the refreshed cache via `roundtrip --update-cache`). See [PCAP Round-Trip Plan](pcap-roundtrip-plan.md). |
 
@@ -101,13 +102,14 @@ overlay protocols and fine-grained field analysis.
     nix build .#proto-audit-mutation-check && head result/mutation.txt
     nix build .#proto-audit-validate-all  && head result/validate_all.json
     nix build .#proto-audit-crosscheck-gate && head result/crosscheck.txt  # P1/P2 crosscheck acceptance (100%)
+    nix build .#proto-audit-variant-gate  && head result/variants.txt  # non-template instances (100%)
     nix build .#proto-audit-pcap-coverage  && cat   result/pcap-coverage.txt
     nix build .#proto-audit-pcap-roundtrip && head result/roundtrip.txt
 
 ### CI usage
 
 `proto-audit-c-check`, `proto-audit-validate-all`,
-`proto-audit-crosscheck-gate`, `proto-audit-pcap-coverage`, and
+`proto-audit-crosscheck-gate`, `proto-audit-variant-gate`, `proto-audit-pcap-coverage`, and
 `proto-audit-pcap-roundtrip` are the regression gates: each produces a
 deterministic output that can be
 diffed against a previous run to detect generator or extractor drift.

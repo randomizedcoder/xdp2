@@ -191,7 +191,10 @@ batch 10); 315 protocols fully explained, gaps 0, byte-mismatch 0,
 sibling-covered 191, `per.*` framing 38, p2-only 189 (batch 12 gave
 scapy's `ConditionalField` an IR model — `present_when`, a sequential
 cursor layout in the walk — taking ICMPv4's union arms off the echo
-template: p2-only 200 → 189).
+template). `nix build .#proto-audit-variant-gate` adds the non-template
+side: scapy rebuilds every conditional Gold template's layer once per
+discriminator value (15 instances, 7 protocols) and each is crosschecked
+the same way — 93/138 agree, gaps 0, gated at 100%.
 Scapy extraction over pcaps remains future work.
 
 #### 8. Generated PCAP Multi-Parse (Implemented: tshark + native P2)
