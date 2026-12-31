@@ -157,6 +157,7 @@ impl FieldAgreement {
         self.p1_sibling += other.p1_sibling;
         self.p1_framing += other.p1_framing;
         self.p1_gap += other.p1_gap;
+        self.p1_tiled += other.p1_tiled;
         if self.mismatch_examples.len() < 8 {
             self.mismatch_examples
                 .extend(other.mismatch_examples.iter().cloned());
@@ -1729,6 +1730,10 @@ mod tests {
             let a = compare_fields(&l1, &l2, None, &[]);
             let got = (a.agree, a.p1_tiled, a.p1_gap, a.p2_only);
             assert_eq!(got, c.expect, "{}", c.description);
+            // The entry totals are a sum over layers: the credit must survive it
+            let mut summed = FieldAgreement::default();
+            summed.add(&a);
+            assert_eq!((summed.agree, summed.p1_tiled), (a.agree, a.p1_tiled), "{}", c.description);
             assert_eq!(a.p1_only, a.p1_total - a.agree - a.byte_mismatch, "{}", c.description);
         }
     }
