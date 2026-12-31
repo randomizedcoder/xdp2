@@ -689,10 +689,36 @@ fn p1_matches_p2(f1: &packet_ir::FieldValue, f2: &packet_ir::FieldValue) -> Opti
 
     if off2 % 8 == 0 && f2.size_bits % 8 == 0 {
         // Byte-aligned P2 field: the P1 counterpart covers exactly the same bytes
-        if off2 != off1 || f2.size_bits != f1.size_bits {
-            return None;
+        if off2 == off1 && f2.size_bits == f1.size_bits {
+            return Some(f1.raw.0 == f2.raw.0);
         }
-        return Some(f1.raw.0 == f2.raw.0);
+        // Partial view: tshark shows PART of the field — a window on the
+        // def's bytes (`scsi.lun`, 2 bytes, and `scsi.lun.address_mode`,
+        // 1 byte, of the 8-byte `lun`). The P1 field must lie wholly
+        // inside the P2 field, byte-aligned; the bytes it shows must be
+        // equal. The rest of the P2 field stays counted as P2-only.
+        if off1 % 8 == 0 && off1 >= off2 && end1 <= end2 {
+            let start = (off1 - off2) / 8;
+            let bytes = &f2.raw.0[start..start + f1.size_bits as usize / 8];
+            return Some(bytes == &f1.raw.0[..]);
+        }
+        // Masked view: tshark reports some bit-fields with their whole
+        // containing header as the extent and the masked extraction in
+        // `value` (`mp2t.sync_byte`: 4 bytes, value 0x47). The field IS
+        // its value; a def field of the value's extent inside the
+        // containing bytes joins when the bits are equal. Unequal bits
+        // are NOT a mismatch: the mask's bit position is not reported,
+        // so an equal-extent field with other bits may be another
+        // sub-field — the P1 field then stays visible as a gap.
+        if let Some(masked) = masked_value_bytes(f1) {
+            if off1 <= off2 && end2 <= end1
+                && masked.len() as u32 * 8 == f2.size_bits
+                && masked == f2.raw.0[..]
+            {
+                return Some(true);
+            }
+        }
+        return None;
     }
     // Sub-byte P2 field: its bits must lie inside the P1 field's bytes
     if off2 < off1 || end2 > end1 || off1 % 8 != 0 {
@@ -700,6 +726,19 @@ fn p1_matches_p2(f1: &packet_ir::FieldValue, f2: &packet_ir::FieldValue) -> Opti
     }
     let bits = extract_bits(&f1.raw.0, off2 - off1, f2.size_bits as usize)?;
     Some(bits == f2.raw.0)
+}
+
+/// The bytes of a P1 field's masked extraction (`value`), when tshark
+/// reported one that differs from the raw containing bytes.
+fn masked_value_bytes(f: &packet_ir::FieldValue) -> Option<Vec<u8>> {
+    let v = f.value.as_deref()?;
+    if v.len() % 2 != 0 || v.is_empty() {
+        return None;
+    }
+    (0..v.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&v[i..i + 2], 16).ok())
+        .collect()
 }
 
 /// Extract `size` bits at `offset` (from the first byte's MSB) out of whole
@@ -737,6 +776,23 @@ struct GoldEntry {
     fields: FieldAgreement,
     /// Coverage: agree / p1_total
     coverage_pct: f64,
+    /// The targeted walk (batch 14): the same records walked with THIS
+    /// protocol named as the decode-as target — the symmetric counterpart
+    /// of the P1 side's decode-as hints.
+    targeted: TargetedEntry,
+}
+
+/// One Gold row under the targeted walk: the walk is told the protocol
+/// (Wireshark's "Decode As"), so `_always` hops (UET-Entropy → PDS
+/// prologue, EAPOL → EAP, HCI_ACL → L2CAP) and decode-as routes are
+/// followed. The generic walk only reaches a protocol through routes
+/// that fire on the parsed bytes alone.
+#[derive(Serialize)]
+struct TargetedEntry {
+    p1_layer: bool,
+    p2_layer: bool,
+    fields: FieldAgreement,
+    coverage_pct: f64,
 }
 
 #[derive(Serialize)]
@@ -765,6 +821,8 @@ struct GoldSummary {
     /// Field-name → count of unexplained-gap occurrences
     gap_names: BTreeMap<String, usize>,
     entries_detail: Vec<GoldEntry>,
+    /// The targeted walk's aggregates over the same entries (batch 14).
+    targeted: Aggregates,
 }
 
 /// Scan every Gold-tier protocol's template and measure target-layer P1 vs
@@ -774,6 +832,17 @@ fn template_dir() -> Result<std::path::PathBuf> {
         .into_iter()
         .find(|d| d.is_dir())
         .context("pcap_templates directory not found (set PROTO_AUDIT_PCAP_TEMPLATES)")
+}
+
+/// `XCHECK_DEBUG=1`: per-packet trace of the gold scan's target-layer
+/// pairing (which P1 layer the scan names matched, which P2 layer the walk
+/// produced, with field counts) — the first question for a row the scan
+/// reports as layer-missing. `XCHECK_FIELDS=<canonical>` adds the paired
+/// layers' field lists for that protocol (the second question: why a
+/// field is a gap).
+fn xcheck_debug() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("XCHECK_DEBUG").is_some())
 }
 
 /// The Gold protocols that have a template: (canonical, template file),
@@ -846,6 +915,7 @@ fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &S
                             p2_layer: false,
                             fields: FieldAgreement::default(),
                             coverage_pct: 0.0,
+                            targeted: TargetedEntry::empty(),
                         }
                     });
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
@@ -880,7 +950,11 @@ fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &S
         coverage_pct: agg.coverage_pct(),
         gap_names: agg.gap_names,
         entries_detail: per_job,
+        targeted: Aggregates::default(),
     };
+    summary.targeted = aggregate_with(summary.entries_detail.iter(), |e| {
+        (e.targeted.p1_layer, e.targeted.p2_layer, &e.targeted.fields)
+    });
 
     if let Some(path) = report {
         std::fs::write(path, render_gold_text(&summary))?;
@@ -901,6 +975,28 @@ fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &S
             "P2 coverage {:.1}% below the {:.1}% gate",
             summary.coverage_pct,
             gate
+        );
+    }
+    // The targeted walk's ratchets (batch 14): its compared set only
+    // grows and its coverage only rises, until it takes the gate.
+    let t = &summary.targeted;
+    if t.compared < TARGETED_COMPARED_BASELINE {
+        anyhow::bail!(
+            "targeted walk compared {} rows, below the {} baseline",
+            t.compared, TARGETED_COMPARED_BASELINE
+        );
+    }
+    if t.coverage_pct() < TARGETED_COVERAGE_BASELINE {
+        anyhow::bail!(
+            "targeted walk coverage {:.1}% below the {:.1}% baseline",
+            t.coverage_pct(),
+            TARGETED_COVERAGE_BASELINE
+        );
+    }
+    if t.byte_mismatch > 0 {
+        anyhow::bail!(
+            "targeted walk has {} byte mismatches",
+            t.byte_mismatch
         );
     }
     Ok(())
@@ -1064,6 +1160,7 @@ fn variant_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths:
                                 p2_layer: false,
                                 fields: FieldAgreement::default(),
                                 coverage_pct: 0.0,
+                                targeted: TargetedEntry::empty(),
                             }
                         });
                     let n = done.fetch_add(1, Ordering::Relaxed) + 1;
@@ -1218,7 +1315,7 @@ fn render_variant_text(s: &VariantSummary) -> String {
 
 /// Counts over a set of crosschecked targets (the gold scan's templates,
 /// or the variant scan's rebuilt instances).
-#[derive(Default)]
+#[derive(Default, Serialize)]
 struct Aggregates {
     p1_layer_missing: usize,
     p2_layer_missing: usize,
@@ -1239,6 +1336,17 @@ struct Aggregates {
     gap_names: BTreeMap<String, usize>,
 }
 
+impl TargetedEntry {
+    fn empty() -> Self {
+        Self {
+            p1_layer: false,
+            p2_layer: false,
+            fields: FieldAgreement::default(),
+            coverage_pct: 0.0,
+        }
+    }
+}
+
 impl Aggregates {
     /// The gate metric: agree / (agree + byte_mismatch + gaps)
     fn coverage_pct(&self) -> f64 {
@@ -1252,35 +1360,52 @@ impl Aggregates {
 }
 
 fn aggregate<'a>(entries: impl Iterator<Item = &'a GoldEntry>) -> Aggregates {
+    aggregate_with(entries, |e| (e.p1_layer, e.p2_layer, &e.fields))
+}
+
+/// Aggregate over a walk's view of each entry: the generic walk reads the
+/// entry's own counters; the targeted walk (batch 14) its `targeted` ones.
+fn aggregate_with<'a>(
+    entries: impl Iterator<Item = &'a GoldEntry>,
+    view: impl Fn(&'a GoldEntry) -> (bool, bool, &'a FieldAgreement),
+) -> Aggregates {
     let mut a = Aggregates::default();
     for e in entries {
-        if !e.p1_layer {
+        let (p1_layer, p2_layer, fields) = view(e);
+        if !p1_layer {
             a.p1_layer_missing += 1;
         }
-        if !e.p2_layer {
+        if !p2_layer {
             a.p2_layer_missing += 1;
         }
-        if e.p1_layer && e.p2_layer {
+        if p1_layer && p2_layer {
             a.compared += 1;
-            a.agree += e.fields.agree;
-            a.p1_total += e.fields.p1_total;
-            a.p2_total += e.fields.p2_total;
-            a.byte_mismatch += e.fields.byte_mismatch;
-            a.p1_only += e.fields.p1_only;
-            a.p1_review += e.fields.p1_review;
-            a.p1_beyond += e.fields.p1_beyond;
-            a.p1_sibling += e.fields.p1_sibling;
-            a.p1_framing += e.fields.p1_framing;
-            a.p1_gap += e.fields.p1_gap;
-            a.p1_tiled += e.fields.p1_tiled;
-            a.p2_only += e.fields.p2_only;
-            for name in &e.fields.gap_examples {
+            a.agree += fields.agree;
+            a.p1_total += fields.p1_total;
+            a.p2_total += fields.p2_total;
+            a.byte_mismatch += fields.byte_mismatch;
+            a.p1_only += fields.p1_only;
+            a.p1_review += fields.p1_review;
+            a.p1_beyond += fields.p1_beyond;
+            a.p1_sibling += fields.p1_sibling;
+            a.p1_framing += fields.p1_framing;
+            a.p1_gap += fields.p1_gap;
+            a.p1_tiled += fields.p1_tiled;
+            a.p2_only += fields.p2_only;
+            for name in &fields.gap_examples {
                 *a.gap_names.entry(name.clone()).or_default() += 1;
             }
         }
     }
     a
 }
+
+/// The targeted walk's acceptance floor (batch 14): coverage of the
+/// rows the targeted walk compares must not fall below the measured
+/// value, and the compared set must not shrink. Raise both as gaps
+/// close; when coverage reaches 100 the targeted walk takes the gate.
+const TARGETED_COVERAGE_BASELINE: f64 = 86.9;
+const TARGETED_COMPARED_BASELINE: usize = 500;
 
 /// Crosscheck one (Gold protocol, template) target layer.
 fn crosscheck_target(
@@ -1351,6 +1476,10 @@ fn crosscheck_target(
     let mut p2_layer_found = false;
     let mut p1_total = 0usize;
 
+    let mut t_fields = FieldAgreement::default();
+    let mut t_p2_layer_found = false;
+    let mut t_p1_total = 0usize;
+
     for (i, rec) in parsed.packets.iter().enumerate() {
         // P1 target layer in this packet (independent of P2's reach)
         let l1 = p1.packets.get(i).and_then(|p| {
@@ -1365,41 +1494,102 @@ fn crosscheck_target(
         // its own def — otherwise the generic root claims the header and
         // the target's layer parses at the wrong origin (the parent's
         // payload) with no field overlap. The broader fallback paths
-        // (decode-as, overlays) stay locked to their explicit-target
-        // callers: the scan has always measured the generic walk, and
-        // unlocking them here would quietly change the acceptance
-        // denominator (314 → 456 compared on the batch-3 tree).
-        let target_hint = if generator::is_root(canonical) {
+        // (decode-as, overlays) are the TARGETED walk below.
+        let root_hint = if generator::is_root(canonical) {
             Some(canonical)
         } else {
             None
         };
-        let p2_layers = packet_parser::parse_packet_as(
-            &rec.data,
-            pcapfile::PcapFile::link_type_for(&parsed, rec),
-            ctx,
-            target_hint,
-        );
+        let link = pcapfile::PcapFile::link_type_for(&parsed, rec);
+        // The generic walk: routes that fire on the parsed bytes alone.
+        let p2_layers = packet_parser::parse_packet_as(&rec.data, link, ctx, root_hint);
+        // The targeted walk (batch 14): the protocol is named as the
+        // decode-as target, so `_always` hops (UET-Entropy → PDS
+        // prologue, EAPOL → EAP, HCI_ACL → L2CAP) and the target's own
+        // routes are followed. Symmetric with the P1 side, which dissects
+        // the same templates under `decode_as_hints(canonical)`.
+        let t_layers = packet_parser::parse_packet_as(&rec.data, link, ctx, Some(canonical));
+        let key = generator::route_key(canonical);
         let l2 = p2_layers
             .iter()
             .find(|l| generator::route_key(&l.protocol) == key);
-        if let (Some(l1), Some(l2)) = (l1, l2) {
-            // Sibling layers: the record's other P2 layers, for the
-            // monolithic-layer split class (see compare_fields)
-            let siblings: Vec<packet_ir::LayerInstance> = p2_layers
+        let tl2 = t_layers
+            .iter()
+            .find(|l| generator::route_key(&l.protocol) == key);
+        // Sibling layers: the record's other P2 layers, for the
+        // monolithic-layer split class (see compareFields)
+        let score = |layers: &[packet_ir::LayerInstance], l2: Option<&packet_ir::LayerInstance>| {
+            let l2 = l2?;
+            let l1 = l1?;
+            let siblings: Vec<packet_ir::LayerInstance> = layers
                 .iter()
                 .filter(|l| l.protocol != l2.protocol || l.offset_bytes != l2.offset_bytes)
                 .cloned()
                 .collect();
-            let f = compare_fields(l1, l2, header_boundary, &siblings);
+            Some(compare_fields(l1, l2, header_boundary, &siblings))
+        };
+        if let Some(f) = score(&p2_layers, l2) {
             p1_total += f.p1_total;
             fields.add(&f);
+        }
+        if let Some(f) = score(&t_layers, tl2) {
+            t_p1_total += f.p1_total;
+            t_fields.add(&f);
         }
         if l1.is_some() {
             p1_layer_seen = true;
         }
         if l2.is_some() {
             p2_layer_found = true;
+        }
+        if tl2.is_some() {
+            t_p2_layer_found = true;
+        }
+        if xcheck_debug() {
+            let show = |l: Option<&packet_ir::LayerInstance>| {
+                l.map(|l| {
+                    format!(
+                        "{}@{}+{} fields={}",
+                        l.dissector.as_deref().unwrap_or(&l.protocol),
+                        l.offset_bytes,
+                        l.len_bytes,
+                        l.fields.len()
+                    )
+                })
+                .unwrap_or_else(|| "-".into())
+            };
+            eprintln!(
+                "[xcheck] {} packet #{} (names {:?}): P1 target {} | P2 target {} | targeted P2 {} | P2 layers {:?} | targeted layers {:?}",
+                canonical,
+                i,
+                names,
+                show(l1),
+                show(l2),
+                show(tl2),
+                p2_layers.iter().map(|l| l.protocol.as_str()).collect::<Vec<_>>(),
+                t_layers.iter().map(|l| l.protocol.as_str()).collect::<Vec<_>>()
+            );
+            // `XCHECK_FIELDS=<canonical>`: the paired layers' field lists
+            // (record-absolute bits) for both walks — the second question
+            // for a row the scan reports as a gap.
+            if std::env::var_os("XCHECK_FIELDS").is_some_and(|v| v == canonical) {
+                let list = |l: Option<&packet_ir::LayerInstance>, tag: &str| {
+                    if let Some(l) = l {
+                        for f in &l.fields {
+                            eprintln!(
+                                "[xcheck]   {tag} {} +{} {}b = {}",
+                                f.name,
+                                f.offset_bits + (l.offset_bytes as u32) * 8,
+                                f.size_bits,
+                                hex(&f.raw.0)
+                            );
+                        }
+                    }
+                };
+                list(l1, "P1");
+                list(l2, "P2");
+                list(tl2, "P2-targeted");
+            }
         }
     }
     let _ = p1_layer;
@@ -1413,9 +1603,17 @@ fn crosscheck_target(
         p2_layer: p2_layer_found,
         fields,
         coverage_pct: 0.0,
+        targeted: TargetedEntry::empty(),
     };
     entry.fields.p1_total = p1_total;
     entry.coverage_pct = entry.fields.coverage() * 100.0;
+    t_fields.p1_total = t_p1_total;
+    entry.targeted = TargetedEntry {
+        p1_layer: t_p1_total > 0,
+        p2_layer: t_p2_layer_found,
+        coverage_pct: t_fields.coverage() * 100.0,
+        fields: t_fields,
+    };
     Ok(entry)
 }
 
@@ -1549,6 +1747,43 @@ fn render_gold_text(s: &GoldSummary) -> String {
         let _ = writeln!(out, "unexplained-gap field names (gate offenders):");
         let mut names: Vec<(&String, &usize)> = s.gap_names.iter().collect();
         names.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
+        for (name, count) in names.iter().take(24) {
+            let _ = writeln!(out, "  {:>5}  {}", count, name);
+        }
+    }
+    let t = &s.targeted;
+    let _ = writeln!(
+        out,
+        "\nTargeted walk (batch 14 — the protocol named as decode-as target):"
+    );
+    let _ = writeln!(
+        out,
+        "  compared {}   agree {}   mismatch {}   gap {}   coverage {:.1}%   (baselines: compared {} , coverage {}%)",
+        t.compared,
+        t.agree,
+        t.byte_mismatch,
+        t.p1_gap,
+        t.coverage_pct(),
+        TARGETED_COMPARED_BASELINE,
+        TARGETED_COVERAGE_BASELINE
+    );
+    let _ = writeln!(
+        out,
+        "  P1 layer missing {}   P2 layer missing {}   P1-only {} (review {} beyond {} sibling {} framing {})   tiled {}   P2-only {}",
+        t.p1_layer_missing,
+        t.p2_layer_missing,
+        t.p1_only,
+        t.p1_review,
+        t.p1_beyond,
+        t.p1_sibling,
+        t.p1_framing,
+        t.p1_tiled,
+        t.p2_only
+    );
+    if !t.gap_names.is_empty() {
+        let mut names: Vec<(&String, &usize)> = t.gap_names.iter().collect();
+        names.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
+        let _ = writeln!(out, "  targeted-walk gap field names:");
         for (name, count) in names.iter().take(24) {
             let _ = writeln!(out, "  {:>5}  {}", count, name);
         }
@@ -1736,6 +1971,107 @@ mod tests {
             assert_eq!((summed.agree, summed.p1_tiled), (a.agree, a.p1_tiled), "{}", c.description);
             assert_eq!(a.p1_only, a.p1_total - a.agree - a.byte_mismatch, "{}", c.description);
         }
+    }
+
+    fn field(name: &str, offset_bits: u32, size_bits: u32, raw: &[u8]) -> crate::packet_ir::FieldValue {
+        crate::packet_ir::FieldValue {
+            name: name.to_string(),
+            offset_bits,
+            size_bits,
+            raw: crate::packet_ir::HexBytes(raw.to_vec()),
+            value: None,
+            show: None,
+        }
+    }
+
+    #[test]
+    fn test_p1_matches_p2_partial_view() {
+        // tshark's two views of the first bytes of the def's 8-byte LUN.
+        let lun = field("lun", 496, 64, &[0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]);
+        let cases: [(&str, crate::packet_ir::FieldValue, Option<bool>); 9] = [
+            // description, P1 field, expected (None = no join)
+            ("exact extent, equal bits", field("lun", 496, 64, &[0, 1, 2, 3, 4, 5, 6, 7]), Some(true)),
+            ("exact extent, unequal bits", field("lun", 496, 64, &[0, 1, 2, 3, 4, 5, 6, 8]), Some(false)),
+            ("leading partial view (scsi.lun)", field("scsi.lun", 496, 16, &[0, 1]), Some(true)),
+            ("interior partial view", field("view", 520, 8, &[3]), Some(true)),
+            ("trailing partial view", field("view", 544, 16, &[6, 7]), Some(true)),
+            ("partial view with unequal bits is a mismatch", field("scsi.lun", 496, 16, &[0, 2]), Some(false)),
+            ("overhangs the start", field("view", 488, 16, &[9, 0]), None),
+            ("overhangs the end", field("view", 544, 24, &[6, 7, 9]), None),
+            ("disjoint", field("view", 560, 8, &[0]), None),
+        ];
+        for (description, p1, expected) in cases {
+            assert_eq!(p1_matches_p2(&p1, &lun), expected, "{description}");
+        }
+    }
+
+    #[test]
+    fn test_p1_matches_p2_masked_view() {
+        // tshark's mp2t.sync_byte: extent = the 4-byte header, value = the
+        // masked byte 0x47. The def's `sync` is that byte.
+        let mut sync = field("mp2t.sync_byte", 0, 32, &[0x47, 0x00, 0x00, 0x10]);
+        sync.value = Some("47".into());
+        let mut pid = field("mp2t.pid", 0, 32, &[0x47, 0x00, 0x00, 0x10]);
+        pid.value = Some("0000".into());
+        let p2_sync = field("sync", 0, 8, &[0x47]);
+        let p2_pid = field("pid_raw", 8, 16, &[0x00, 0x00]);
+        let mut whole = field("whole", 0, 32, &[0x47, 0x00, 0x00, 0x10]);
+        whole.value = Some("47000010".into());
+        let cases: [(&str, crate::packet_ir::FieldValue, crate::packet_ir::FieldValue, Option<bool>); 10] = [
+            // description, P1, P2, expected (None = no join)
+            ("masked byte joins the def field of the same extent", sync.clone(), p2_sync.clone(), Some(true)),
+            ("masked two bytes join a 16-bit def field", pid.clone(), p2_pid.clone(), Some(true)),
+            ("unequal bits: no join (stays a gap, never a false mismatch)", sync.clone(), field("sync", 0, 8, &[0x48]), None),
+            ("extent of the value must equal the def field", sync.clone(), p2_pid.clone(), None),
+            ("def field must lie inside the containing bytes", sync.clone(), field("x", 32, 8, &[0x47]), None),
+            ("value spanning the whole extent is not a masked view", whole.clone(), p2_sync.clone(), None),
+            ("same extent elsewhere in the container, other bits: no join", sync.clone(), field("x", 8, 8, &[0x00]), None),
+            ("same extent elsewhere in the container, equal bits: joins", sync.clone(), field("x", 24, 8, &[0x47]), Some(true)),
+            ("exact-extent rule still applies first", sync.clone(), field("hdr", 0, 32, &[0x47, 0, 0, 0x10]), Some(true)),
+            ("unmasked P1 field is not a masked view", field("plain", 0, 32, &[0x47, 0, 0, 0x10]), p2_sync.clone(), None),
+        ];
+        for (description, p1, p2, expected) in cases {
+            assert_eq!(p1_matches_p2(&p1, &p2), expected, "{description}");
+        }
+    }
+
+    #[test]
+    fn test_compare_fields_partial_view_is_not_a_gap() {
+        use crate::packet_ir::LayerInstance;
+        // Def: one 8-byte `lun`. tshark: a 2-byte view and a 1-byte view of
+        // its first bytes. Both are explained — one joins, the other is a
+        // re-view of the agreed field — and nothing is charged as a gap.
+        let l1 = LayerInstance {
+            dissector: Some("iscsi".into()),
+            protocol: "iSCSI".into(),
+            offset_bytes: 0,
+            len_bytes: 8,
+            raw: Default::default(),
+            fields: vec![
+                field("scsi.lun", 0, 16, &[0, 1]),
+                field("scsi.lun.address_mode", 0, 8, &[0]),
+            ],
+        };
+        let l2 = LayerInstance {
+            dissector: None,
+            protocol: "iSCSI".into(),
+            offset_bytes: 0,
+            len_bytes: 8,
+            raw: Default::default(),
+            fields: vec![field("lun", 0, 64, &[0, 1, 2, 3, 4, 5, 6, 7])],
+        };
+        let a = compare_fields(&l1, &l2, None, &[]);
+        assert_eq!(a.p1_total, 2);
+        assert_eq!(a.agree, 1);
+        assert_eq!(a.p1_review, 1);
+        assert_eq!(a.p1_gap, 0);
+        assert_eq!(a.byte_mismatch, 0);
+
+        // Unequal bits in the window are a mismatch, never explained away.
+        let l1_bad = LayerInstance { fields: vec![field("scsi.lun", 0, 16, &[9, 9])], ..l1.clone() };
+        let a2 = compare_fields(&l1_bad, &l2, None, &[]);
+        assert_eq!(a2.byte_mismatch, 1);
+        assert_eq!(a2.agree, 0);
     }
 
     #[test]

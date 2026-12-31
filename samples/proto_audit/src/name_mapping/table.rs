@@ -2843,56 +2843,74 @@ pub fn protocol_table() -> Vec<ProtocolNames> {
         // RoCEv2 CNP: BTH with opcode 0x81, followed by 16 bytes of reserved payload.
         PN::new("CNP", 16),
         // ── iSCSI PDU types (RFC 7143, opcode-specific 48-byte BHS variants) ──
+        // tshark dissects every PDU type under its one "iscsi" layer, so each
+        // subtype pairs with that layer.
         PN::new("iSCSI_SCSI_Cmd", 48)
             .kernel("iscsi_scsi_req", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_scsi_req", "xdp2/proto_defs/storage/proto_iscsi_pdus.h")
             .tshark("iscsi"),
         PN::new("iSCSI_SCSI_Rsp", 48)
+            .tshark("iscsi")
             .kernel("iscsi_scsi_rsp", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_scsi_rsp", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_TMF", 48)
+            .tshark("iscsi")
             .kernel("iscsi_tm", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_tm", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_TMF_Rsp", 48)
+            .tshark("iscsi")
             .kernel("iscsi_tm_rsp", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_tm_rsp", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_Data_Out", 48)
+            .tshark("iscsi")
             .kernel("iscsi_data", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_data", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_Data_In", 48)
+            .tshark("iscsi")
             .kernel("iscsi_data_rsp", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_data_rsp", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_R2T", 48)
+            .tshark("iscsi")
             .kernel("iscsi_r2t_rsp", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_r2t_rsp", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_NOP_Out", 48)
+            .tshark("iscsi")
             .kernel("iscsi_nopout", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_nopout", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_NOP_In", 48)
+            .tshark("iscsi")
             .kernel("iscsi_nopin", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_nopin", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_Login_Req", 48)
+            .tshark("iscsi")
             .kernel("iscsi_login_req", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_login_req", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_Login_Rsp", 48)
+            .tshark("iscsi")
             .kernel("iscsi_login_rsp", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_login_rsp", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_Text", 48)
+            .tshark("iscsi")
             .kernel("iscsi_text", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_text", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_Text_Rsp", 48)
+            .tshark("iscsi")
             .kernel("iscsi_text_rsp", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_text_rsp", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_Logout", 48)
+            .tshark("iscsi")
             .kernel("iscsi_logout", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_logout", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_Logout_Rsp", 48)
+            .tshark("iscsi")
             .kernel("iscsi_logout_rsp", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_logout_rsp", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_Async", 48)
+            .tshark("iscsi")
             .kernel("iscsi_async", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_async", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         PN::new("iSCSI_Reject", 48)
+            .tshark("iscsi")
             .kernel("iscsi_reject", "scsi/iscsi_proto.h")
             .xdp2_hdr("xdp2_iscsi_reject", "xdp2/proto_defs/storage/proto_iscsi_pdus.h"),
         // ── SRP (SCSI RDMA Protocol, T10) ──

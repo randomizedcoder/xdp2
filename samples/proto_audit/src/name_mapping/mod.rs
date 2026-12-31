@@ -294,6 +294,56 @@ pub fn find_by_canonical(name: &str) -> Option<ProtocolNames> {
         .find(|p| p.canonical.to_lowercase() == lower)
 }
 
+/// The routing key of a name: lowercase, with the separator characters
+/// (`-`, `_`, space, `.`) removed. Sources spell one protocol differently
+/// ("GTP-U" in the table, "GTP_U" in the validation cache, "GTP U" in a
+/// spec); the walk's dispatch compares layers on this form.
+pub fn name_key(name: &str) -> String {
+    name.to_lowercase().replace(['-', '_', ' ', '.'], "")
+}
+
+/// Pick the entry whose routing key equals `key` from `entries`. The
+/// spelling-independent companion of [`find_by_canonical`]. Returns `None`
+/// when no entry matches, and — so that one source's spelling can never be
+/// paired with another protocol's dissector — when the matching entries
+/// disagree on their tshark name (distinct protocols sharing a key; a
+/// duplicate spelling of one protocol agrees with itself and is fine).
+/// Among entries that agree, the first that carries the tshark name wins.
+fn pick_by_key<'a>(entries: impl IntoIterator<Item = &'a ProtocolNames>, key: &str) -> Option<&'a ProtocolNames> {
+    let key = name_key(key);
+    let mut found: Option<&ProtocolNames> = None;
+    let mut tshark: Option<Option<&str>> = None;
+    for p in entries {
+        if name_key(&p.canonical) != key {
+            continue;
+        }
+        // Entries agree when their tshark names agree; an entry without a
+        // tshark name never disagrees (the named one supplies it).
+        match (tshark, p.tshark) {
+            (None, x) => tshark = Some(x),
+            (Some(None), x @ Some(_)) => tshark = Some(x),
+            (Some(Some(a)), Some(b)) if a != b => return None,
+            _ => {}
+        }
+        let better = |f: &ProtocolNames| p.tshark.is_some() && f.tshark.is_none();
+        if found.is_none_or(|f| better(f)) {
+            found = Some(p);
+        }
+    }
+    found
+}
+
+/// Look up a protocol by its routing key ([`name_key`]): case- and
+/// separator-insensitive. Favors an exact canonical match, so a key that is
+/// shared by distinct protocols still resolves for the table's own spelling.
+pub fn find_by_route_key(name: &str) -> Option<ProtocolNames> {
+    if let Some(p) = find_by_canonical(name) {
+        return Some(p);
+    }
+    let key = name_key(name);
+    pick_by_key(protocol_table().iter(), &key).cloned()
+}
+
 /// Look up a protocol by its XDP2 parse node name.
 pub fn find_by_xdp2_name(name: &str) -> Option<ProtocolNames> {
     protocol_table()
@@ -450,6 +500,85 @@ mod tests {
         assert!(find_by_canonical("ipv4").is_some());
         assert!(find_by_canonical("IPV4").is_some());
         assert!(find_by_canonical("tcp").is_some());
+    }
+
+    #[test]
+    fn test_name_key_strips_case_and_separators() {
+        let cases = [
+            ("GTP_U", "gtpu"),
+            ("GTP-U", "gtpu"),
+            ("GTP U", "gtpu"),
+            ("gtp.u", "gtpu"),
+            ("iSCSI_Login_Req", "iscsiloginreq"),
+            ("", ""),
+            ("802.11", "80211"),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(name_key(input), expected, "name_key({input:?})");
+        }
+    }
+
+    #[test]
+    fn test_pick_by_key_resolves_spellings_and_rejects_ambiguity() {
+        let gtp_u = ProtocolNames::new("GTP-U", 8).tshark("gtp");
+        let gtp_u_dup = ProtocolNames::new("GTP_U", 8).tshark("gtp");
+        let gtp_u_bare = ProtocolNames::new("GtpU", 8);
+        let other = ProtocolNames::new("GTPU", 99).tshark("other");
+        let cases: [(&str, Vec<&ProtocolNames>, Option<&str>, Option<&str>, &str); 8] = [
+            // description, entries, expected canonical, expected tshark, key
+            ("spelling variant matches", vec![&gtp_u], Some("GTP-U"), Some("gtp"), "G_T-P u"),
+            ("duplicate spelling of one protocol is not ambiguous", vec![&gtp_u, &gtp_u_dup], Some("GTP-U"), Some("gtp"), "gtpu"),
+            ("the entry carrying the tshark name wins over a bare duplicate", vec![&gtp_u_bare], Some("GtpU"), None, "gtpu"),
+            ("bare duplicate first: the named entry is still picked", vec![&gtp_u_bare, &gtp_u_dup], Some("GTP_U"), Some("gtp"), "gtpu"),
+            ("bare + named duplicates are not ambiguous", vec![&gtp_u_bare, &gtp_u], Some("GTP-U"), Some("gtp"), "gtpu"),
+            ("two distinct protocols on one key are ambiguous", vec![&gtp_u, &other], None, None, "gtpu"),
+            ("no match", vec![&gtp_u], None, None, "gtpc"),
+            ("empty", vec![], None, None, "gtpu"),
+        ];
+        for (description, entries, expected, expected_tshark, key) in cases {
+            let got = pick_by_key(entries, key);
+            assert_eq!(got.map(|p| p.canonical), expected, "{description}: pick_by_key({key:?}) canonical");
+            assert_eq!(got.and_then(|p| p.tshark), expected_tshark, "{description}: pick_by_key({key:?}) tshark");
+        }
+    }
+
+    #[test]
+    fn test_find_by_route_key_cross_source_spellings() {
+        // The validation cache and the table spell these differently; the
+        // crosscheck pairs tshark layers through this lookup.
+        let cases = [
+            ("GTP_U", "GTP-U", "gtp"),
+            ("MPEG_TS", "MPEG-TS", "mp2t"),
+            ("iSCSI_Login_Req", "iSCSI_Login_Req", "iscsi"),
+            ("udplite", "UDP-Lite", "udplite"),
+        ];
+        for (spelled, canonical, tshark) in cases {
+            let p = find_by_route_key(spelled)
+                .unwrap_or_else(|| panic!("find_by_route_key({spelled:?})"));
+            assert_eq!(p.canonical, canonical, "{spelled:?}");
+            assert_eq!(p.tshark, Some(tshark), "{spelled:?}");
+        }
+    }
+
+    #[test]
+    fn test_find_by_route_key_negative() {
+        assert!(find_by_route_key("NotAProtocol").is_none());
+        assert!(find_by_route_key("").is_none());
+    }
+
+    #[test]
+    fn test_table_routing_keys_are_unambiguous() {
+        // Guards the lookup's premise: no two distinct protocols in the
+        // table share a routing key. If this fails, either merge the
+        // spellings or make the crosscheck pair by exact canonical.
+        let mut seen: HashMap<String, &str> = HashMap::new();
+        for p in protocol_table() {
+            let key = name_key(&p.canonical);
+            if let Some(first) = seen.get(&key) {
+                assert_eq!(*first, p.canonical, "routing key {key:?} is shared by {first} and {}", p.canonical);
+            }
+            seen.insert(key, p.canonical);
+        }
     }
 
     #[test]

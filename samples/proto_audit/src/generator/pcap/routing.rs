@@ -50,7 +50,7 @@ pub(super) const LINK_ROOTS: &[(&str, u32)] = &[
 /// (verified across STACK_ROUTES, UPPER_PDU_DISSECTORS, LINK_ROOTS, and the
 /// 567 canonical names).
 pub fn route_key(name: &str) -> String {
-    name.to_lowercase().replace(['-', '_', ' ', '.'], "")
+    crate::name_mapping::name_key(name)
 }
 
 /// Check if a protocol is a link-layer root (i.e., it can be the first layer in a PCAP).
