@@ -711,11 +711,16 @@
 
         # Generate all C headers and compile-test with clang -target bpf
         proto-audit-c-check = pkgs.runCommand "proto-audit-c-check" {
+          # The generated headers include xdp2/parser.h (and the generated
+          # _pmacro_gen.h) from the built package.
           nativeBuildInputs = [
             proto-audit-bin
             protoAuditSources.scapyPython
             protoAuditSources.tshark
-            pkgs.llvmPackages.clang
+            # The unwrapped clang, like every BPF compile in this flake:
+            # the cc-wrapper's hardening flags (-fzero-call-used-regs,
+            # -fstack-protector-strong) are rejected by the bpf target.
+            pkgs.llvmPackages.clang-unwrapped
           ];
         } ''
           mkdir -p $out/headers $out/logs
@@ -728,12 +733,22 @@
 
           echo "Generated $(ls $out/headers/*.h 2>/dev/null | wc -l) C headers"
 
-          # Compile-test each header
+          # Compile-test each header. Two classes: an IR-generated header
+          # defines its own (packed) struct and must compile; a header
+          # that only references a kernel-internal one (the 0-field
+          # "kernel UAPI" defs: #include <linux/aoe.h> + sizeof) cannot
+          # compile outside the kernel's own build environment, so that
+          # class is reported and ratcheted instead of gated.
           passed=0
           failed=0
+          reference=0
+          reference_failed=0
           for h in $out/headers/*.h; do
             [ -f "$h" ] || continue
             base=$(basename "$h" .h)
+            if ! grep -qE '^struct .*\{$|__attribute__\(\(packed\)\)' "$h"; then
+              reference=$((reference + 1))
+            fi
 
             # Create a test .c file that includes the header
             cat > /tmp/test_$base.c <<TESTEOF
@@ -741,10 +756,24 @@
           #include "$h"
           TESTEOF
 
+            # The same include set the BPF objects are built with
+            # (nix/xdp-samples.nix): the built xdp2 package's headers
+            # (they carry the generated _pmacro_gen.h), clang's resource
+            # dir, and the sanitized uapi linuxHeaders — no libc (its
+            # features.h selects 32-bit stubs under the bpf target). The
+            # raw kernel tree comes last: the 0-field reference headers
+            # include kernel-internal headers (linux/aoe.h) that the
+            # sanitized headers lack, while <linux/types.h> must still
+            # resolve to the uapi copy (the kernel-internal one is not
+            # standalone).
             if clang -fsyntax-only -target bpf \
+                -resource-dir ${pkgs.llvmPackages.clang}/resource-root \
+                -I${xdp2}/include \
+                -I${pkgs.llvmPackages.clang}/resource-root/include \
+                -I${pkgs.linuxHeaders}/include \
                 -I${protoAuditSources.kernelSrc}/include \
-                -I${protoAuditSources.kernelSrc}/include/uapi \
-                -I${./src/include} \
+                -I${protoAuditSources.kernelSrc}/arch/x86/include \
+                -I${protoAuditSources.kernelSrc}/arch/x86/include/uapi \
                 -Wno-everything \
                 /tmp/test_$base.c 2>>$out/logs/compile.log; then
               passed=$((passed + 1))
@@ -754,8 +783,31 @@
             fi
           done
 
+          # Split the failures by class.
+          struct_failed=0
+          reference_failed=0
+          while read -r line; do
+            [ -n "$line" ] || continue
+            b=''${line#FAIL: }
+            if grep -qE '^struct .*\{$|__attribute__\(\(packed\)\)' "$out/headers/$b.h"; then
+              struct_failed=$((struct_failed + 1))
+            else
+              reference_failed=$((reference_failed + 1))
+            fi
+          done < $out/logs/failures.txt 2>/dev/null || true
+          ir_generated=$((passed + struct_failed))
           echo "Compile test: $passed passed, $failed failed" | tee $out/logs/summary.txt
+          echo "IR-generated (struct-bearing) headers: $ir_generated, failed: $struct_failed" | tee -a $out/logs/summary.txt
+          echo "Kernel-header-reference headers (not standalone-compilable; ratchet <= 107): $reference, failed: $reference_failed" | tee -a $out/logs/summary.txt
           echo "Compile test results in $out/logs/"
+          if [ "$struct_failed" -ne 0 ]; then
+            echo "C header compile test FAILED ($struct_failed IR-generated headers): $out/logs/compile.log" >&2
+            exit 1
+          fi
+          if [ "$reference_failed" -gt 107 ]; then
+            echo "C header compile test FAILED: kernel-header-reference failures grew past the ratchet ($reference_failed > 107)" >&2
+            exit 1
+          fi
         '';
 
         # Run round-trip validation for all curated protocols (batch)

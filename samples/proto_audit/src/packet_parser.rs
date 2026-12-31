@@ -64,7 +64,20 @@ impl<'a> P2Context<'a> {
                 }
             }
         }
-        self.cache.lock().unwrap().insert(key, cands.clone());
+        // Two threads can build one routing key at once (the scan walks two
+        // spellings of a protocol in parallel). Never replace a richer
+        // list with a poorer build: the build whose tshark claim failed
+        // transiently must not overwrite the complete list for the rest of
+        // the process (batch 14: one row's targeted walk saw the 10-field
+        // claim, its twin a field-less stub).
+        let mut cache = self.cache.lock().unwrap();
+        let richest = |c: &[ProtocolDef]| c.iter().map(|d| d.fields.len()).max().unwrap_or(0);
+        if let Some(hit) = cache.get(&key) {
+            if richest(hit) >= richest(&cands) {
+                return hit.clone();
+            }
+        }
+        cache.insert(key, cands.clone());
         cands
     }
 

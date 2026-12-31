@@ -729,7 +729,11 @@ fn tree_contains(tree: &[Vec<extractors::tshark::PdmlProtoNode>], canonical: &st
 /// tshark dissector names under which the canonical protocol's layer appears.
 pub(crate) fn dissector_names_for(canonical: &str) -> Vec<&'static str> {
     let mut names = Vec::new();
-    if let Some(pn) = name_mapping::find_by_canonical(canonical) {
+    // Spelling-independent: the validation cache spells the canonical
+    // differently from the table ("GTP_U" vs "GTP-U"), and the walk pairs
+    // its layer on the normalized key — the tshark-name lookup must too,
+    // or a template the walk dissected reports tshark's layer as missing.
+    if let Some(pn) = name_mapping::find_by_route_key(canonical) {
         if let Some(t) = pn.tshark {
             names.push(t);
         }

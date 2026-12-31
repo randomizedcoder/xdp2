@@ -219,10 +219,10 @@ build on earlier ones but nothing lands half-wired.
 
 ### Phase 0 — Inventory & manifest (small)
 
-- [ ] `pcap-coverage` subcommand + `pcap_manifest.json` generation.
-- [ ] Fix name-alias resolution in `find_pcap_template`/`load_pcap_template`
+- [x] `pcap-coverage` subcommand + `pcap_manifest.json` generation.
+- [x] Fix name-alias resolution in `find_pcap_template`/`load_pcap_template`
       (same alias table used by both).
-- [ ] Authoritative gap list: how many of 567 curated protocols have zero
+- [x] Authoritative gap list: how many of 567 curated protocols have zero
       pcaps across all four sources.
 - **Acceptance:** `nix build .#proto-audit-pcap-coverage` → text + JSON report
   (`result/pcap-coverage.txt`). Gate: fails if any *routable* protocol has no
@@ -230,9 +230,9 @@ build on earlier ones but nothing lands half-wired.
 
 ### Phase 1 — PacketIR + pcap file I/O (medium)
 
-- [ ] `pcapfile` module: read/write all magic variants, pcapng read, multi-record.
-- [ ] `PacketIR` types with serde JSON (`--json` everywhere, matching repo style).
-- [ ] Refactor `netlink.rs` pcap parsing and template loading onto `pcapfile`.
+- [x] `pcapfile` module: read/write all magic variants, pcapng read, multi-record.
+- [x] `PacketIR` types with serde JSON (`--json` everywhere, matching repo style).
+- [x] Refactor `netlink.rs` pcap parsing and template loading onto `pcapfile`.
 - **Acceptance:** `roundtrip --pcap pcap_templates/dns.pcap --stage parse --json`
   prints layers, field values, payload; unit tests for every magic variant;
   byte-level read→write round trip of an unmodified file is identity
@@ -240,24 +240,24 @@ build on earlier ones but nothing lands half-wired.
 
 ### Phase 2 — P1: tshark PDML → PacketIR values (medium)
 
-- [ ] `pdml_to_packet_ir()` in the tshark extractor (values, nesting, byte ranges).
-- [ ] Dissector→canonical mapping via existing `name_mapping`.
+- [x] `pdml_to_packet_ir()` in the tshark extractor (values, nesting, byte ranges).
+- [x] Dissector→canonical mapping via existing `name_mapping`.
 - **Acceptance:** PacketIR for all 378 templates + corpus sample; report
   per-protocol field-value coverage (how many IR fields got a value).
 
 ### Phase 3 — P2: native IR-driven parser (medium-large)
 
-- [ ] `parse_packet(bytes, &ProtocolDef map)` → `Vec<LayerInstance>`.
-- [ ] Dispatch via `STACK_ROUTES` + `dispatch_table`; payload passthrough.
-- [ ] `crosscheck --pcap F`: P1 vs P2 value agreement report.
+- [x] `parse_packet(bytes, &ProtocolDef map)` → `Vec<LayerInstance>`.
+- [x] Dispatch via `STACK_ROUTES` + `dispatch_table`; payload passthrough.
+- [x] `crosscheck --pcap F`: P1 vs P2 value agreement report.
 - **Acceptance:** on the 112 Gold protocols' templates, P2 extracts ≥95% of
   the field values P1 does, with all disagreements explained (expected
   classes: tshark-only heuristic fields, merged sub-byte splits).
 
 ### Phase 4 — Value-driven serializer + `roundtrip` command (medium)
 
-- [ ] `serialize_packet(PacketIR)` in `preserve` mode.
-- [ ] `roundtrip --pcap F [--proto P]` and `roundtrip --proto all [--tier curated]`:
+- [x] `serialize_packet(PacketIR)` in `preserve` mode.
+- [x] `roundtrip --pcap F [--proto P]` and `roundtrip --proto all [--tier curated]`:
       pcap → PacketIR → pcap → compare; per-protocol tier assignment; results
       persisted to a roundtrip cache (mirroring `validation_cache.json`).
 - [ ] Diff report: first differing layer/field/bit + hexdiff.

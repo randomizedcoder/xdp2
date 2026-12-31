@@ -714,9 +714,17 @@ fn try_template_ir(
 ) -> Option<ir::ProtocolDef> {
     let path = template_pcap_path(proto)?;
     let hints = extractors::tshark::decode_as_hints(proto);
-    let xml =
-        extractors::tshark::run_tshark_with_hints(&path, &paths.tshark_bin, 10, &hints)
-            .ok()?;
+    // One retry: the scan builds claims on parallel threads and a tshark
+    // run can fail transiently under that load. A failed run must not
+    // read as "no claim" — that would cache the field-less stub for the
+    // protocol's routing key for the rest of the process.
+    let xml = extractors::tshark::run_tshark_with_hints(&path, &paths.tshark_bin, 10, &hints)
+        .or_else(|err| {
+            eprintln!("  warning: tshark claim for {proto} failed ({err}); retrying");
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            extractors::tshark::run_tshark_with_hints(&path, &paths.tshark_bin, 10, &hints)
+        })
+        .ok()?;
     let pdml = if TEMPLATE_IR_BITS_CLAIMS.contains(&proto) {
         let packets = extractors::tshark::parse_pdml_tree(&xml).ok()?;
         extractors::tshark::extract_protocol_from_pdml_tree_bits(&packets, slot)?
@@ -1664,6 +1672,17 @@ pub(crate) fn all_fields_foreign(d: &ir::ProtocolDef) -> bool {
 /// richer than kernel's (12 fields, min 24), but a real FC frame is 24 bytes
 /// — the fits-aware walk picks the def that matches the wire.
 pub(crate) fn build_rich_ir_candidates(proto: &str, paths: &SourcePaths) -> Vec<ir::ProtocolDef> {
+    rank_rich_ir_candidates(collect_rich_ir_candidates(proto, paths), proto)
+}
+
+/// Every source's def for `proto`, unranked: `(source priority, def)`.
+/// Sources resolve by exact canonical name, so a dialect spelling of a
+/// protocol collects a different set than the table's canonical —
+/// [`crate::packet_parser::P2Context::def_candidates`] merges both.
+pub(crate) fn collect_rich_ir_candidates(
+    proto: &str,
+    paths: &SourcePaths,
+) -> Vec<(usize, ir::ProtocolDef)> {
     let source_priority = [
         "kernel", "xdp2_headers", "ue_spec", "xtcp2", "omi", "kaitai", "scapy", "tshark",
         "etherparse",
@@ -1725,6 +1744,15 @@ pub(crate) fn build_rich_ir_candidates(proto: &str, paths: &SourcePaths) -> Vec<
         }
         cands.push((source_priority.len() + 2, def));
     }
+    cands
+}
+
+/// Rank collected candidates and inject the protocol's standards
+/// metadata — the order the native parser tries them in.
+pub(crate) fn rank_rich_ir_candidates(
+    mut cands: Vec<(usize, ir::ProtocolDef)>,
+    proto: &str,
+) -> Vec<ir::ProtocolDef> {
     cands.sort_by(|a, b| {
         // A non-empty template-IR claim outranks everything: the claim is
         // a curated, reviewed decision that this protocol's def comes
