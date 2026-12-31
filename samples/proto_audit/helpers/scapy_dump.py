@@ -132,7 +132,12 @@ def get_packet_class(name):
 def field_is_le(field):
     """Scapy's convention: a negative size on the BitField family (which
     includes FlagsField) is a little-endian field; the LE* classes say so
-    in their name."""
+    in their name. A byte order only exists from one byte up — a sub-byte
+    field's negative size has no effect on the wire and no LE class to
+    emit (scapy has no LEBitField), so it stays byte-order-neutral."""
+    bits = field_size_bits(field)
+    if not isinstance(bits, (int, float)) or bits < 8:
+        return False
     return type(field).__name__.startswith('LE') or bool(getattr(field, 'rev', False))
 
 
