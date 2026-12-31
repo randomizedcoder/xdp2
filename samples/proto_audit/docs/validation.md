@@ -201,10 +201,17 @@ hints tshark already gets), so `_always` hops (UET-Entropy → PDS
 prologue, EAPOL → EAP, HCI_ACL → L2CAP) and decode-as routes are
 followed. The generic walk keeps the 100% gate; the targeted walk is
 reported per row (`targeted` in `crosscheck.json`) and ratcheted by the
-same gate — compared ≥ 500 rows (measured 509 of 550 templates; the
-generic walk reaches 358), coverage ≥ 86.9% (shipped artifact 87.3%:
-2649 agree, 387 gap fields, 0 byte mismatches), raising per batch until
-it takes the gate. Debug aids:
+same gate — compared ≥ 508 rows (measured 509 of 550 templates; the
+generic walk reaches 359), coverage ≥ 99.8% (shipped artifact 99.9%:
+2892 agree, 2 gap fields, 0 byte mismatches), raising per batch until
+it takes the gate. Batch 15 closed 385 of the 387 gap fields the
+targeted walk started with (template-IR claims for the rows whose packet
+the generic walk parses under another name, authored conditional walk
+defs for 802.15.4 addressing / SCTP chunk bodies / the SRv6 segment
+list, three routes, two templates — the plan's batch 15 row has the
+measurements); the two survivors are QUIC Retry's token and integrity
+tag, whose length is measured from the end of the packet.
+`crosscheck --gold-scan --protocol P` measures one row. Debug aids:
 `XCHECK_DEBUG=1` traces each packet's target-layer pairing on both walks,
 `XCHECK_FIELDS=<canonical>` prints the paired layers' fields.
 Scapy extraction over pcaps remains future work.
