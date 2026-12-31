@@ -194,7 +194,18 @@ cursor layout in the walk — taking ICMPv4's union arms off the echo
 template). `nix build .#proto-audit-variant-gate` adds the non-template
 side: scapy rebuilds every conditional Gold template's layer once per
 discriminator value (15 instances, 7 protocols) and each is crosschecked
-the same way — 93/138 agree, gaps 0, gated at 100%.
+the same way — 93/138 agree, gaps 0, gated at 100%. Batch 14 added a
+second walk to the gold scan: the **targeted walk** names the row's
+protocol as the walk's decode-as target (the counterpart of the decode-as
+hints tshark already gets), so `_always` hops (UET-Entropy → PDS
+prologue, EAPOL → EAP, HCI_ACL → L2CAP) and decode-as routes are
+followed. The generic walk keeps the 100% gate; the targeted walk is
+reported per row (`targeted` in `crosscheck.json`) and ratcheted by the
+same gate — compared ≥ 500 rows (measured 509 of 550 templates; the
+generic walk reaches 358), coverage ≥ 86.9% (measured 87.5%, 0 byte
+mismatches), raising per batch until it takes the gate. Debug aids:
+`XCHECK_DEBUG=1` traces each packet's target-layer pairing on both walks,
+`XCHECK_FIELDS=<canonical>` prints the paired layers' fields.
 Scapy extraction over pcaps remains future work.
 
 #### 8. Generated PCAP Multi-Parse (Implemented: tshark + native P2)
