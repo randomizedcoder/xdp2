@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::ir::ProtocolDef;
 use crate::name_mapping;
 
@@ -197,9 +199,37 @@ pub fn generate_proto_def_synthetic(proto: &ProtocolDef) -> String {
         struct_name
     ));
 
+    // Several IR fields may share one display name (DHCPv6 has four
+    // `dhcpv6_type_str` at different offsets); C forbids duplicate
+    // members, so the second and later ones get a _2, _3… suffix. The
+    // helpers below resolve their field through the same mapping.
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    let member_names: Vec<String> = proto
+        .fields
+        .iter()
+        .map(|field| {
+            let base = canonical_to_snake(&field.name);
+            let n = seen.entry(base.clone()).or_insert(0);
+            *n += 1;
+            if *n == 1 {
+                base
+            } else {
+                format!("{}_{}", base, n)
+            }
+        })
+        .collect();
+    let member_name = |field: &crate::ir::FieldDef| -> String {
+        proto
+            .fields
+            .iter()
+            .position(|f| std::ptr::eq(f, field))
+            .map(|i| member_names[i].clone())
+            .unwrap_or_else(|| canonical_to_snake(&field.name))
+    };
+
     // Only emit byte-aligned fields
     let mut current_bit = 0u32;
-    for field in &proto.fields {
+    for (field, member) in proto.fields.iter().zip(&member_names) {
         // Skip sub-byte fields that aren't byte-aligned
         if field.offset_bits != current_bit {
             // Insert padding if there's a gap
@@ -213,8 +243,7 @@ pub fn generate_proto_def_synthetic(proto: &ProtocolDef) -> String {
         }
 
         let c_type = ir_field_to_c_type(field);
-        let field_name = canonical_to_snake(&field.name);
-        out.push_str(&format!("\t{} {};\n", c_type, field_name));
+        out.push_str(&format!("\t{} {};\n", c_type, member));
         current_bit = field.offset_bits + field.size_bits;
     }
 
@@ -223,6 +252,8 @@ pub fn generate_proto_def_synthetic(proto: &ProtocolDef) -> String {
     // Helper functions
     if has_next_proto {
         if let Some(ref dispatch_field) = proto.dispatch_field {
+            // dispatch_field is a name: the first member of that name
+            // carries it unsuffixed.
             let field_name = canonical_to_snake(dispatch_field);
             out.push_str(&format!(
                 "static inline int {}_proto(const void *vhdr)\n\
@@ -237,7 +268,7 @@ pub fn generate_proto_def_synthetic(proto: &ProtocolDef) -> String {
     if has_variable_len {
         let len_field = proto.fields.iter().find(|f| f.is_length);
         if let Some(lf) = len_field {
-            let field_name = canonical_to_snake(&lf.name);
+            let field_name = member_name(lf);
             let multiplier = lf.length_multiplier.unwrap_or(1);
             out.push_str(&format!(
                 "static inline ssize_t {}_length(const void *vhdr, size_t maxlen)\n\
@@ -516,6 +547,30 @@ mod tests {
         assert!(header.contains("__u8 remaining_len"));
         assert!(header.contains("sizeof(struct proto_audit_mqtt_hdr)"));
         assert!(header.contains("#include <linux/types.h>"));
+    }
+
+    #[test]
+    fn test_synthetic_struct_dedupes_member_names() {
+        // Four IR fields share the display name (DHCPv6's type_str);
+        // C forbids duplicate members, and the length helper must still
+        // name the field it reads.
+        let proto = ProtocolDef::new("DHCPv6", 16)
+            .with_variable_length()
+            .with_fields(vec![
+                FieldDef::new("type_str", 0, 8, FieldType::Uint),
+                FieldDef::new("xid", 8, 8, FieldType::Uint),
+                FieldDef::new("type_str", 16, 8, FieldType::Uint),
+                FieldDef::new("type_str", 24, 8, FieldType::Uint).with_length(None),
+            ]);
+
+        let header = generate_proto_def_synthetic(&proto);
+
+        assert!(header.contains("\t__u8 type_str;\n"));
+        assert!(header.contains("\t__u8 type_str_2;\n"));
+        assert!(header.contains("\t__u8 type_str_3;\n"));
+        assert!(!header.contains("type_str_4"));
+        assert!(header.contains(")->type_str_3;"));
+        assert_eq!(header.matches("\t__u8 type_str_3;\n").count(), 1);
     }
 
     #[test]

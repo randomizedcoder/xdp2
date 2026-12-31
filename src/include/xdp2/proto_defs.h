@@ -44,7 +44,6 @@
 #include "xdp2/proto_defs/ip/proto_pim.h"
 #include "xdp2/proto_defs/ip/proto_rsvp.h"
 #include "xdp2/proto_defs/ip/proto_rtcp.h"
-#include "xdp2/proto_defs/ip/proto_rtp.h"
 #include "xdp2/proto_defs/ip/proto_srv6.h"
 #include "xdp2/proto_defs/ip/proto_ipcomp.h"
 #include "xdp2/proto_defs/ip/proto_pgm.h"

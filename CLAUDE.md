@@ -9,7 +9,7 @@ Key targets:
 - `nix build .#xdp2` — production build
 - `nix build .#proto-audit` — protocol audit tool (wrapped with all sources)
 - `nix build .#proto-audit-report` — full cached audit report (audit, matrix, findings, list, xdp2-scan — text + JSON)
-- `nix build .#proto-audit-c-check` — generate every curated protocol as a C header and compile-test with `clang -target bpf` (CI regression gate)
+- `nix build .#proto-audit-c-check` — generate every curated protocol as a C header and compile-test with `clang -target bpf` (CI regression gate: every IR-generated header must compile; the kernel-header-reference class is ratcheted at ≤ 107 failures)
 - `nix build .#proto-audit-validate-all` — round-trip `validate --proto all --tier curated` (CI regression gate with baseline audit.json)
 - `nix build .#proto-audit-crosscheck-gate` — P1/P2 crosscheck acceptance gate: `crosscheck --gold-scan --gate 100` (tshark vs native IR field agreement; the ir-def-quality queue closed at 100% on the generic walk; the targeted walk — batch 14, the protocol named as decode-as target, 509 templates — is ratcheted: compared ≥ 500, coverage ≥ 86.9%)
 - `nix build .#proto-audit-variant-gate` — non-template instance gate: `crosscheck --variant-scan --gate 100` (scapy rebuilds every conditional Gold template once per discriminator value; each instance crosschecked like a template, plus an instance-count floor)

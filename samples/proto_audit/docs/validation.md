@@ -202,8 +202,9 @@ prologue, EAPOL → EAP, HCI_ACL → L2CAP) and decode-as routes are
 followed. The generic walk keeps the 100% gate; the targeted walk is
 reported per row (`targeted` in `crosscheck.json`) and ratcheted by the
 same gate — compared ≥ 500 rows (measured 509 of 550 templates; the
-generic walk reaches 358), coverage ≥ 86.9% (measured 87.5%, 0 byte
-mismatches), raising per batch until it takes the gate. Debug aids:
+generic walk reaches 358), coverage ≥ 86.9% (shipped artifact 87.3%:
+2649 agree, 387 gap fields, 0 byte mismatches), raising per batch until
+it takes the gate. Debug aids:
 `XCHECK_DEBUG=1` traces each packet's target-layer pairing on both walks,
 `XCHECK_FIELDS=<canonical>` prints the paired layers' fields.
 Scapy extraction over pcaps remains future work.
