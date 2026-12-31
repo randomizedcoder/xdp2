@@ -189,7 +189,15 @@ pub fn parse_packet_as(
         let mut def = None;
         let mut first_fit = None;
         for cand in ctx.def_candidates(&proto) {
-            let min_len = (cand.min_header_bits as usize + 7) / 8;
+            // A conditional def's flattened minimum describes every arm
+            // present at once; the walk lays it out as a cursor, so the
+            // bytes it must at least see are the unconditional prefix.
+            let min_bits = if cand.has_conditional_fields() {
+                cand.conditional_min_bits()
+            } else {
+                cand.min_header_bits
+            };
+            let min_len = (min_bits as usize + 7) / 8;
             if min_len == 0 || data.len().saturating_sub(offset) < min_len {
                 continue;
             }
@@ -525,7 +533,10 @@ fn parse_layer(data: &[u8], offset: usize, def: &ProtocolDef) -> Option<ParsedLa
         };
         let size_bits = f.size_bits;
         if size_bits <= 64 {
-            if let Some(v) = raw_to_u64(&raw.0) {
+            // The discriminator must decode the way the def says (scapy's
+            // negative-size bit fields are little-endian) or every arm
+            // keyed on it is evaluated against the wrong value.
+            if let Some(v) = field_value_u64(f, &raw.0) {
                 seen.insert(f.name.clone(), v);
             }
         }
@@ -1504,5 +1515,35 @@ mod tests {
         let parsed = parse_layer(&data, 0, &def).unwrap();
         assert_eq!(names_of(&parsed), vec!["type", "code", "chksum", "id", "seq"]);
         assert_eq!(parsed.header_len, 8);
+    }
+
+    /// The walk admits a conditional def on its unconditional prefix, not
+    /// on the flattened every-arm minimum: a 32-byte radiotap header with
+    /// only TSFT present is far shorter than RadioTap's 110-byte flattened
+    /// minimum, and must still take the scapy def (and lay `mac_timestamp`
+    /// out after `present` — a little-endian discriminator).
+    #[test]
+    fn test_walk_admits_conditional_def_below_flat_min() {
+        let Some(paths) = crate::roundtrip_tests::env_paths() else {
+            return;
+        };
+        let ctx = P2Context::new(&paths);
+        let def = ctx.def_for("Radiotap").expect("def");
+        assert!(def.has_conditional_fields());
+        assert!(def.min_header_bits > 256, "flattened minimum {}", def.min_header_bits);
+        assert!(def.conditional_min_bits() <= 96, "{}", def.conditional_min_bits());
+        // version 0, pad 0, len 16, present = 0x00000001 (TSFT, little-endian),
+        // mac_timestamp 0, extended present word 0 (no more), 802.11 bytes
+        let mut data = vec![0x00, 0x00, 0x10, 0x00, 0x01, 0x00, 0x00, 0x00];
+        data.extend_from_slice(&[0u8; 8]);
+        data.extend_from_slice(&[0x08, 0x00, 0x00, 0x00]);
+        data.extend_from_slice(&[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
+        let layers = parse_packet(&data, 127, &ctx);
+        let rt = layers.iter().find(|l| l.protocol == "Radiotap").expect("radiotap layer");
+        let names: Vec<&str> = rt.fields.iter().map(|f| f.name.as_str()).collect();
+        assert!(names.contains(&"mac_timestamp"), "TSFT arm missing: {names:?}");
+        assert!(!names.contains(&"Flags"), "arms absent from the bitmap must not parse: {names:?}");
+        let ts = rt.fields.iter().find(|f| f.name == "mac_timestamp").unwrap();
+        assert_eq!((ts.offset_bits, ts.size_bits), (64, 64));
     }
 }

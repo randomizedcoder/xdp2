@@ -1507,7 +1507,7 @@ fn roundtrip_omi_eobi_v3_triangle_entries() {
 /// SourcePaths filled from the PROTO_AUDIT_* environment (the way clap
 /// fills them for the binary); tests that need real defs skip when the
 /// sources are absent.
-fn env_paths() -> Option<crate::SourcePaths> {
+pub(crate) fn env_paths() -> Option<crate::SourcePaths> {
     let var = |k: &str| std::env::var(k).ok().map(std::path::PathBuf::from);
     let paths = crate::SourcePaths {
         proto_defs_dir: var("PROTO_AUDIT_PROTO_DEFS_DIR"),
@@ -2043,5 +2043,6 @@ fn committed_roundtrip_cache_parses_and_is_self_consistent() {
     let (regressions, improvements) = regression_report(&cache, &measured);
     assert!(regressions.is_empty() && improvements.is_empty());
 }
+
 
 

@@ -895,6 +895,13 @@ pub(crate) enum Commands {
         #[arg(long)]
         gold_scan: bool,
 
+        /// Batch 13: rebuild every conditional Gold template's layer once
+        /// per discriminator value of its modelled conditions (scapy) and
+        /// crosscheck each instance — the non-template message types the
+        /// gold scan never sees
+        #[arg(long)]
+        variant_scan: bool,
+
         /// Minimum aggregate P2 coverage for --gold-scan to pass (percent)
         #[arg(long, default_value = "95.0")]
         gate: f64,

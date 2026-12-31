@@ -295,6 +295,7 @@ fn main() -> Result<()> {
         Commands::Crosscheck {
             protocol,
             gold_scan,
+            variant_scan,
             gate,
             report,
             json,
@@ -303,6 +304,7 @@ fn main() -> Result<()> {
             paths.pcap.as_deref(),
             protocol.as_deref(),
             gold_scan,
+            variant_scan,
             gate,
             report.as_deref(),
             json,

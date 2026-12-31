@@ -117,6 +117,12 @@ struct FieldAgreement {
     /// p1-only fields inside the fixed header that no P2 field covers —
     /// genuine gaps, they count in the gate denominator
     p1_gap: usize,
+    /// P1 fields that no single P2 field joins because the P2 def splits
+    /// them at another granularity — tshark's one 3-byte `icmp.unused`
+    /// against scapy's `length` (1) + `unused` (2). The P2 pieces must
+    /// tile the P1 range contiguously with equal bits; they then count as
+    /// agree (both sides extracted the same bytes) and not as p2-only.
+    p1_tiled: usize,
     /// Up to 8 `name: p1=<hex> p2=<hex>` examples
     mismatch_examples: Vec<String>,
     /// Up to 8 p1-only field names
@@ -219,6 +225,7 @@ pub(crate) fn cmd_crosscheck(
     pcap: Option<&Path>,
     protocol: Option<&str>,
     gold_scan: bool,
+    variant_scan: bool,
     gate: f64,
     report: Option<&Path>,
     json_output: bool,
@@ -226,6 +233,9 @@ pub(crate) fn cmd_crosscheck(
 ) -> Result<()> {
     if gold_scan {
         return gold_scan_mode(gate, report, json_output, paths);
+    }
+    if variant_scan {
+        return variant_scan_mode(gate, report, json_output, paths);
     }
     let Some(pcap) = pcap else {
         anyhow::bail!("crosscheck needs --pcap FILE (or --gold-scan)");
@@ -511,7 +521,31 @@ fn compare_fields(
             }
         }
     }
-    for (f1, duplicate_view) in p1_only {
+    // Same-layer tiling: the P2 def splits a P1 field into pieces. Only
+    // pieces nobody else joined with can tile it — a piece that agreed
+    // with another P1 view makes this field a re-view (class 1 below).
+    let mut tiled_p1 = vec![false; p1_only.len()];
+    for (i, (f1, _)) in p1_only.iter().enumerate() {
+        let idxs: Vec<usize> = (0..f2s.len())
+            .filter(|&j| !used_p2[j] && overlaps(&f2s[j], f1))
+            .collect();
+        if idxs.len() >= 2 {
+            let pieces: Vec<&packet_ir::FieldValue> = idxs.iter().map(|&j| &f2s[j]).collect();
+            if tiles(f1, pieces) {
+                tiled_p1[i] = true;
+                for j in idxs {
+                    used_p2[j] = true;
+                }
+            }
+        }
+    }
+    for (i, (f1, duplicate_view)) in p1_only.into_iter().enumerate() {
+        if tiled_p1[i] {
+            a.p1_only -= 1;
+            a.p1_tiled += 1;
+            a.agree += 1;
+            continue;
+        }
         if a.p1_only_examples.len() < 8 {
             let note = if duplicate_view { " (duplicate view)" } else { "" };
             a.p1_only_examples.push(format!("{}{}", f1.name, note));
@@ -618,6 +652,15 @@ fn sibling_tiles(
     if fields.is_empty() {
         return false;
     }
+    tiles(f1, fields)
+}
+
+/// The contiguity test behind `sibling_tiles` and the same-layer tiling:
+/// `fields`, sorted by offset, must run exactly from the P1 field's first
+/// to its last bit with equal bits.
+fn tiles(f1: &packet_ir::FieldValue, mut fields: Vec<&packet_ir::FieldValue>) -> bool {
+    let start = f1.offset_bits as usize;
+    let end = start + f1.size_bits as usize;
     fields.sort_by_key(|f| f.offset_bits);
     let mut cursor = start;
     let mut raw: Vec<u8> = Vec::new();
@@ -713,6 +756,9 @@ struct GoldSummary {
     p1_sibling: usize,
     p1_framing: usize,
     p1_gap: usize,
+    /// P1 fields the same-layer P2 def splits into pieces (tiled, equal
+    /// bits — counted as agree)
+    p1_tiled: usize,
     p2_only: usize,
     coverage_pct: f64,
     /// Field-name → count of unexplained-gap occurrences
@@ -722,7 +768,16 @@ struct GoldSummary {
 
 /// Scan every Gold-tier protocol's template and measure target-layer P1 vs
 /// P2 field-value agreement.
-fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &SourcePaths) -> Result<()> {
+fn template_dir() -> Result<std::path::PathBuf> {
+    crate::commands::template_dirs()
+        .into_iter()
+        .find(|d| d.is_dir())
+        .context("pcap_templates directory not found (set PROTO_AUDIT_PCAP_TEMPLATES)")
+}
+
+/// The Gold protocols that have a template: (canonical, template file),
+/// with the Gold-set size.
+fn gold_jobs() -> Result<(usize, Vec<(String, String)>)> {
     // Gold set from the validation cache
     let cache_path = super::helpers::validation_cache_path();
     let cache: BTreeMap<String, super::helpers::ValidationCacheEntry> = if cache_path.exists() {
@@ -733,10 +788,10 @@ fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &S
             cache_path.display()
         );
     };
-    let gold: Vec<&str> = cache
+    let gold: Vec<String> = cache
         .iter()
         .filter(|(_, v)| v.validation_tier == "Gold")
-        .map(|(k, _)| k.as_str())
+        .map(|(k, _)| k.clone())
         .collect();
     anyhow::ensure!(!gold.is_empty(), "no Gold-tier protocols in the cache");
 
@@ -758,14 +813,16 @@ fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &S
                 candidates.iter().any(|c| c.eq_ignore_ascii_case(base))
             });
         if let Some(file) = hit {
-            jobs.push((*canonical, file));
+            jobs.push((canonical.clone(), file));
         }
     }
-    eprintln!(
-        "  Gold protocols: {} ({} with templates)",
-        gold.len(),
-        jobs.len()
-    );
+    Ok((gold.len(), jobs))
+}
+
+fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &SourcePaths) -> Result<()> {
+    let (gold_count, jobs) = gold_jobs()?;
+    eprintln!("  Gold protocols: {} ({} with templates)", gold_count, jobs.len());
+    let template_dir = template_dir()?;
 
     // P2 context shared across the pool (memoized rich IR defs)
     let ctx = Arc::new(packet_parser::P2Context::new(paths));
@@ -778,7 +835,7 @@ fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &S
     let per_job: Vec<GoldEntry> = pool.install(|| {
         jobs.par_iter()
             .map(|(canonical, file)| {
-                let e = crosscheck_target(template_dir, canonical, file, &ctx, paths)
+                let e = crosscheck_target(&template_dir, canonical, file, &ctx, paths)
                     .unwrap_or_else(|err| {
                         eprintln!("  warning: {} {}: {}", canonical, file, err);
                         GoldEntry {
@@ -799,59 +856,29 @@ fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &S
             .collect()
     });
 
+    let agg = aggregate(per_job.iter());
     let mut summary = GoldSummary {
-        gold_protocols: gold.len(),
+        gold_protocols: gold_count,
         with_template: jobs.len(),
         entries: per_job.len(),
-        p1_layer_missing: 0,
-        p2_layer_missing: 0,
-        compared: 0,
-        agree: 0,
-        p1_total: 0,
-        p2_total: 0,
-        byte_mismatch: 0,
-        p1_only: 0,
-        p1_review: 0,
-        p1_beyond: 0,
-        p1_sibling: 0,
-        p1_framing: 0,
-        p1_gap: 0,
-        p2_only: 0,
-        coverage_pct: 0.0,
-        gap_names: BTreeMap::new(),
+        p1_layer_missing: agg.p1_layer_missing,
+        p2_layer_missing: agg.p2_layer_missing,
+        compared: agg.compared,
+        agree: agg.agree,
+        p1_total: agg.p1_total,
+        p2_total: agg.p2_total,
+        byte_mismatch: agg.byte_mismatch,
+        p1_only: agg.p1_only,
+        p1_review: agg.p1_review,
+        p1_beyond: agg.p1_beyond,
+        p1_sibling: agg.p1_sibling,
+        p1_framing: agg.p1_framing,
+        p1_gap: agg.p1_gap,
+        p1_tiled: agg.p1_tiled,
+        p2_only: agg.p2_only,
+        coverage_pct: agg.coverage_pct(),
+        gap_names: agg.gap_names,
         entries_detail: per_job,
-    };
-    for e in &summary.entries_detail {
-        if !e.p1_layer {
-            summary.p1_layer_missing += 1;
-        }
-        if !e.p2_layer {
-            summary.p2_layer_missing += 1;
-        }
-        if e.p1_layer && e.p2_layer {
-            summary.compared += 1;
-            summary.agree += e.fields.agree;
-            summary.p1_total += e.fields.p1_total;
-            summary.p2_total += e.fields.p2_total;
-            summary.byte_mismatch += e.fields.byte_mismatch;
-            summary.p1_only += e.fields.p1_only;
-            summary.p1_review += e.fields.p1_review;
-            summary.p1_beyond += e.fields.p1_beyond;
-            summary.p1_sibling += e.fields.p1_sibling;
-            summary.p1_framing += e.fields.p1_framing;
-            summary.p1_gap += e.fields.p1_gap;
-            summary.p2_only += e.fields.p2_only;
-            // Name histogram over the unexplained gaps
-            for name in &e.fields.gap_examples {
-                *summary.gap_names.entry(name.clone()).or_default() += 1;
-            }
-        }
-    }
-    let gate_denom = summary.agree + summary.byte_mismatch + summary.p1_gap;
-    summary.coverage_pct = if gate_denom > 0 {
-        (summary.agree as f64 / gate_denom as f64) * 100.0
-    } else {
-        100.0
     };
 
     if let Some(path) = report {
@@ -876,6 +903,382 @@ fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &S
         );
     }
     Ok(())
+}
+
+// ── Batch 13: non-template instances of conditional layers ──
+
+/// One instance the variant helper built: the template packet with its
+/// `class` layer rebuilt so the discriminator field takes `value`.
+#[derive(serde::Deserialize)]
+struct HelperVariant {
+    field: String,
+    value: serde_json::Value,
+    file: String,
+    /// scapy's own dissection of the rebuilt layer
+    #[serde(default)]
+    scapy_fields: Vec<(String, serde_json::Value)>,
+}
+
+#[derive(serde::Deserialize)]
+struct HelperOutput {
+    #[serde(default)]
+    variants: Vec<HelperVariant>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+/// One rebuilt instance, crosschecked like a template.
+#[derive(Serialize)]
+struct VariantEntry {
+    protocol: String,
+    scapy_class: String,
+    discriminator: String,
+    value: serde_json::Value,
+    file: String,
+    scapy_fields: Vec<(String, serde_json::Value)>,
+    #[serde(flatten)]
+    target: GoldEntry,
+}
+
+#[derive(Serialize)]
+struct VariantSummary {
+    /// Gold protocols with a template whose def carries conditions and
+    /// whose scapy class the name table knows
+    conditional_protocols: usize,
+    with_variants: usize,
+    variants: usize,
+    /// (protocol, why scapy could not rebuild an instance)
+    build_failures: Vec<(String, String)>,
+    p1_layer_missing: usize,
+    p2_layer_missing: usize,
+    compared: usize,
+    agree: usize,
+    p1_total: usize,
+    p2_total: usize,
+    byte_mismatch: usize,
+    p1_only: usize,
+    p1_review: usize,
+    p1_beyond: usize,
+    p1_sibling: usize,
+    p1_framing: usize,
+    p1_gap: usize,
+    p1_tiled: usize,
+    p2_only: usize,
+    coverage_pct: f64,
+    gap_names: BTreeMap<String, usize>,
+    entries: Vec<VariantEntry>,
+}
+
+/// Instances the variant helper built when the gate was introduced: a
+/// helper or scapy regression that stops rebuilding an arm would otherwise
+/// only shrink the compared set (and a smaller set can still be 100%).
+const VARIANT_INSTANCES_BASELINE: usize = 15;
+
+fn variant_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &SourcePaths) -> Result<()> {
+    let (_, jobs) = gold_jobs()?;
+    let template_dir = template_dir()?;
+    let helper = paths
+        .scapy_helper
+        .as_deref()
+        .and_then(|h| h.parent())
+        .map(|d| d.join("scapy_variants.py"))
+        .filter(|h| h.exists())
+        .context("variant scan needs the scapy helpers next to --scapy-helper (scapy_variants.py)")?;
+
+    let ctx = Arc::new(packet_parser::P2Context::new(paths));
+    let mut targets: Vec<(String, String, String)> = Vec::new();
+    for (canonical, file) in &jobs {
+        let conditional = ctx
+            .def_for(canonical)
+            .map(|d| d.has_conditional_fields())
+            .unwrap_or(false);
+        let class = crate::name_mapping::find_by_canonical(canonical).and_then(|p| p.scapy);
+        if conditional {
+            if let Some(class) = class {
+                targets.push((canonical.clone(), file.clone(), class.to_string()));
+            }
+        }
+    }
+    eprintln!(
+        "  Conditional Gold protocols with templates: {}",
+        targets.len()
+    );
+
+    let out_dir: std::path::PathBuf = std::env::var_os("PROTO_AUDIT_VARIANT_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("proto-audit-variants-{}", std::process::id()))
+        });
+    std::fs::create_dir_all(&out_dir)?;
+
+    // Build the instances (one helper run per protocol; scapy loads once
+    // per run and each run is short)
+    let mut built: Vec<(String, String, Vec<HelperVariant>)> = Vec::new();
+    let mut build_failures: Vec<(String, String)> = Vec::new();
+    for (canonical, file, class) in &targets {
+        let out = std::process::Command::new(&paths.python)
+            .arg(&helper)
+            .arg(template_dir.join(file))
+            .arg(class)
+            .arg(&out_dir)
+            .output()?;
+        let parsed: HelperOutput = serde_json::from_slice(&out.stdout).map_err(|e| {
+            anyhow::anyhow!("{}: variant helper output: {}{}", canonical, e, String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or(""))
+        })?;
+        if let Some(err) = parsed.error {
+            build_failures.push((canonical.clone(), err));
+            continue;
+        }
+        if !parsed.variants.is_empty() {
+            built.push((canonical.clone(), class.clone(), parsed.variants));
+        }
+    }
+    eprintln!(
+        "  {} instances built for {} protocols ({} build failures)",
+        built.iter().map(|(_, _, v)| v.len()).sum::<usize>(),
+        built.len(),
+        build_failures.len()
+    );
+
+    let done = AtomicUsize::new(0);
+    let workers = super::helpers::pool_workers(16);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(workers)
+        .build()?;
+    let total: usize = built.iter().map(|(_, _, v)| v.len()).sum();
+    let ctx = ctx.as_ref();
+    let out_dir = out_dir.as_path();
+    let done = &done;
+    let entries: Vec<VariantEntry> = pool.install(|| {
+        built.par_iter()
+            .flat_map(|(canonical, class, variants)| {
+                variants.par_iter().map(move |v| {
+                    let target =
+                        crosscheck_target(&out_dir, canonical, &v.file, &ctx, paths).unwrap_or_else(|err| {
+                            eprintln!("  warning: {} {}={}: {}", canonical, v.field, v.value, err);
+                            GoldEntry {
+                                protocol: canonical.to_string(),
+                                template: v.file.clone(),
+                                p1_layer: false,
+                                p2_layer: false,
+                                fields: FieldAgreement::default(),
+                                coverage_pct: 0.0,
+                            }
+                        });
+                    let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                    if n % 25 == 0 || n == total {
+                        eprintln!("  [{}/{}] instances cross-checked", n, total);
+                    }
+                    VariantEntry {
+                        protocol: canonical.clone(),
+                        scapy_class: class.clone(),
+                        discriminator: v.field.clone(),
+                        value: v.value.clone(),
+                        file: v.file.clone(),
+                        scapy_fields: v.scapy_fields.clone(),
+                        target,
+                    }
+                })
+            })
+            .collect()
+    });
+
+    if std::env::var_os("PROTO_AUDIT_VARIANT_DIR").is_none() {
+        let _ = std::fs::remove_dir_all(&out_dir);
+    }
+    let agg = aggregate(entries.iter().map(|e| &e.target));
+    let mut summary = VariantSummary {
+        conditional_protocols: targets.len(),
+        with_variants: built.len(),
+        variants: entries.len(),
+        build_failures,
+        p1_layer_missing: agg.p1_layer_missing,
+        p2_layer_missing: agg.p2_layer_missing,
+        compared: agg.compared,
+        agree: agg.agree,
+        p1_total: agg.p1_total,
+        p2_total: agg.p2_total,
+        byte_mismatch: agg.byte_mismatch,
+        p1_only: agg.p1_only,
+        p1_review: agg.p1_review,
+        p1_beyond: agg.p1_beyond,
+        p1_sibling: agg.p1_sibling,
+        p1_framing: agg.p1_framing,
+        p1_gap: agg.p1_gap,
+        p1_tiled: agg.p1_tiled,
+        p2_only: agg.p2_only,
+        coverage_pct: agg.coverage_pct(),
+        gap_names: agg.gap_names,
+        entries,
+    };
+    if let Some(path) = report {
+        std::fs::write(path, render_variant_text(&summary))?;
+        std::fs::write(
+            path.with_extension("json"),
+            serde_json::to_string_pretty(&summary)?,
+        )?;
+        eprintln!("  Report written to {} (+ .json)", path.display());
+    }
+    if json_output {
+        println!("{}", serde_json::to_string_pretty(&summary)?);
+        return Ok(());
+    }
+    print!("{}", render_variant_text(&summary));
+    if gate > 0.0 && summary.variants < VARIANT_INSTANCES_BASELINE {
+        anyhow::bail!(
+            "{} instances built, below the {} baseline — the variant helper stopped rebuilding arms",
+            summary.variants,
+            VARIANT_INSTANCES_BASELINE
+        );
+    }
+    if summary.coverage_pct < gate {
+        anyhow::bail!(
+            "variant P2 coverage {:.1}% below the {:.1}% gate",
+            summary.coverage_pct,
+            gate
+        );
+    }
+    Ok(())
+}
+
+fn render_variant_text(s: &VariantSummary) -> String {
+    let mut out = String::new();
+    out.push_str(&format!(
+        "Variant scan: {} conditional protocols — {} with instances, {} instances built, {} build failures\n",
+        s.conditional_protocols,
+        s.with_variants,
+        s.variants,
+        s.build_failures.len()
+    ));
+    out.push_str(&format!(
+        "  compared {} — agree {}/{} ({:.1}%)  mismatch {}  gaps {}  p2-only {}  tiled {}  p1-layer-missing {}  p2-layer-missing {}\n",
+        s.compared,
+        s.agree,
+        s.p1_total,
+        s.coverage_pct,
+        s.byte_mismatch,
+        s.p1_gap,
+        s.p2_only,
+        s.p1_tiled,
+        s.p1_layer_missing,
+        s.p2_layer_missing
+    ));
+    for (proto, err) in &s.build_failures {
+        out.push_str(&format!("  build failure {}: {}\n", proto, err));
+    }
+    if !s.gap_names.is_empty() {
+        out.push_str("  gap names:\n");
+        for (name, n) in &s.gap_names {
+            out.push_str(&format!("    {} ×{}\n", name, n));
+        }
+    }
+    // Per protocol, then the instances that disagree
+    let mut by_proto: BTreeMap<&str, Vec<&VariantEntry>> = BTreeMap::new();
+    for e in &s.entries {
+        by_proto.entry(e.protocol.as_str()).or_default().push(e);
+    }
+    for (proto, es) in &by_proto {
+        let (agree, gap, mm, compared) = es.iter().fold((0, 0, 0, 0), |a, e| {
+            if e.target.p1_layer && e.target.p2_layer {
+                (a.0 + e.target.fields.agree, a.1 + e.target.fields.p1_gap, a.2 + e.target.fields.byte_mismatch, a.3 + 1)
+            } else {
+                a
+            }
+        });
+        out.push_str(&format!(
+            "  {} ({}): {} instances — compared {}  agree {}  gaps {}  mismatch {}\n",
+            proto,
+            es[0].scapy_class,
+            es.len(),
+            compared,
+            agree,
+            gap,
+            mm
+        ));
+        for e in es {
+            let f = &e.target.fields;
+            if f.p1_gap > 0 || f.byte_mismatch > 0 || !e.target.p1_layer || !e.target.p2_layer {
+                out.push_str(&format!(
+                    "    {}={}: p1 {} p2 {}  agree {}  gaps {}  mismatch {}{}\n",
+                    e.discriminator,
+                    e.value,
+                    e.target.p1_layer,
+                    e.target.p2_layer,
+                    f.agree,
+                    f.p1_gap,
+                    f.byte_mismatch,
+                    if f.gap_examples.is_empty() { String::new() } else { format!("  gaps: {}", f.gap_examples.join(", ")) }
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// Counts over a set of crosschecked targets (the gold scan's templates,
+/// or the variant scan's rebuilt instances).
+#[derive(Default)]
+struct Aggregates {
+    p1_layer_missing: usize,
+    p2_layer_missing: usize,
+    compared: usize,
+    agree: usize,
+    p1_total: usize,
+    p2_total: usize,
+    byte_mismatch: usize,
+    p1_only: usize,
+    p1_review: usize,
+    p1_beyond: usize,
+    p1_sibling: usize,
+    p1_framing: usize,
+    p1_gap: usize,
+    p1_tiled: usize,
+    p2_only: usize,
+    /// Name histogram over the unexplained gaps
+    gap_names: BTreeMap<String, usize>,
+}
+
+impl Aggregates {
+    /// The gate metric: agree / (agree + byte_mismatch + gaps)
+    fn coverage_pct(&self) -> f64 {
+        let denom = self.agree + self.byte_mismatch + self.p1_gap;
+        if denom > 0 {
+            (self.agree as f64 / denom as f64) * 100.0
+        } else {
+            100.0
+        }
+    }
+}
+
+fn aggregate<'a>(entries: impl Iterator<Item = &'a GoldEntry>) -> Aggregates {
+    let mut a = Aggregates::default();
+    for e in entries {
+        if !e.p1_layer {
+            a.p1_layer_missing += 1;
+        }
+        if !e.p2_layer {
+            a.p2_layer_missing += 1;
+        }
+        if e.p1_layer && e.p2_layer {
+            a.compared += 1;
+            a.agree += e.fields.agree;
+            a.p1_total += e.fields.p1_total;
+            a.p2_total += e.fields.p2_total;
+            a.byte_mismatch += e.fields.byte_mismatch;
+            a.p1_only += e.fields.p1_only;
+            a.p1_review += e.fields.p1_review;
+            a.p1_beyond += e.fields.p1_beyond;
+            a.p1_sibling += e.fields.p1_sibling;
+            a.p1_framing += e.fields.p1_framing;
+            a.p1_gap += e.fields.p1_gap;
+            a.p1_tiled += e.fields.p1_tiled;
+            a.p2_only += e.fields.p2_only;
+            for name in &e.fields.gap_examples {
+                *a.gap_names.entry(name.clone()).or_default() += 1;
+            }
+        }
+    }
+    a
 }
 
 /// Crosscheck one (Gold protocol, template) target layer.
@@ -1112,8 +1515,8 @@ fn render_gold_text(s: &GoldSummary) -> String {
     );
     let _ = writeln!(
         out,
-        "compared: {} protocols — agree {}/{} ({:.1}%)  mismatch {}  p1-only {} (re-views {}, beyond-header {}, sibling-covered {}, framing {})  gaps {}  p2-only {}",
-        s.compared, s.agree, s.p1_total, s.coverage_pct, s.byte_mismatch, s.p1_only, s.p1_review, s.p1_beyond, s.p1_sibling, s.p1_framing, s.p1_gap, s.p2_only
+        "compared: {} protocols — agree {}/{} ({:.1}%)  mismatch {}  p1-only {} (re-views {}, beyond-header {}, sibling-covered {}, framing {})  gaps {}  p2-only {}  tiled {}",
+        s.compared, s.agree, s.p1_total, s.coverage_pct, s.byte_mismatch, s.p1_only, s.p1_review, s.p1_beyond, s.p1_sibling, s.p1_framing, s.p1_gap, s.p2_only, s.p1_tiled
     );
     out.push('\n');
     let _ = writeln!(
@@ -1246,6 +1649,88 @@ mod tests {
         assert_eq!(a.p2_only, 1); // src_addr
         assert_eq!(a.coverage(), 0.75); // 3 / (3 + 0 + 1)
         assert_eq!(a.gap_examples, vec!["ip.analysis.timeout".to_string()]);
+    }
+
+    /// Same-layer tiling: the P2 def splits one P1 field into pieces
+    /// (tshark's 3-byte `icmp.unused` against scapy's `length` + `unused`
+    /// on a parameter-problem). Only a contiguous, byte-equal split of the
+    /// whole P1 range counts.
+    #[test]
+    fn test_compare_fields_tiled_split() {
+        use crate::packet_ir::{FieldValue, LayerInstance};
+        let mk = |name: &str, off: u32, size: u32, raw: Vec<u8>| FieldValue {
+            name: name.into(),
+            offset_bits: off,
+            size_bits: size,
+            raw: crate::packet_ir::HexBytes(raw),
+            value: None,
+            show: None,
+        };
+        struct Case {
+            description: &'static str,
+            pieces: Vec<(&'static str, u32, u32, Vec<u8>)>,
+            expect: (usize, usize, usize, usize), // (agree incl. icmp.type, tiled, gap, p2_only)
+        }
+        let cases = vec![
+            Case {
+                description: "two pieces tile the field with equal bits",
+                pieces: vec![("length", 40, 8, vec![0x00]), ("unused", 48, 16, vec![0x00, 0x00])],
+                expect: (2, 1, 0, 0),
+            },
+            Case {
+                description: "three pieces tile the field",
+                pieces: vec![("a", 40, 8, vec![0]), ("b", 48, 8, vec![0]), ("c", 56, 8, vec![0])],
+                expect: (2, 1, 0, 0),
+            },
+            Case {
+                description: "different bits in a piece is not agreement",
+                pieces: vec![("length", 40, 8, vec![0x01]), ("unused", 48, 16, vec![0x00, 0x00])],
+                expect: (1, 0, 1, 2),
+            },
+            Case {
+                description: "a hole between the pieces leaves the field uncovered",
+                pieces: vec![("a", 40, 8, vec![0]), ("c", 56, 8, vec![0])],
+                expect: (1, 0, 1, 2),
+            },
+            Case {
+                description: "one piece is a plain join failure, not a split",
+                pieces: vec![("length", 40, 8, vec![0])],
+                expect: (1, 0, 1, 1),
+            },
+            Case {
+                description: "pieces spilling past the field do not tile it",
+                pieces: vec![("a", 40, 8, vec![0]), ("b", 48, 24, vec![0, 0, 0])],
+                expect: (1, 0, 1, 2),
+            },
+        ];
+        for c in cases {
+            let l1 = LayerInstance {
+                protocol: "ICMPv4".into(),
+                dissector: Some("icmp".into()),
+                offset_bytes: 34,
+                len_bytes: 8,
+                raw: Default::default(),
+                fields: vec![
+                    mk("icmp.type", 0, 8, vec![12]),
+                    mk("icmp.unused", 40, 24, vec![0, 0, 0]),
+                ],
+            };
+            let l2 = LayerInstance {
+                protocol: "ICMPv4".into(),
+                dissector: None,
+                offset_bytes: 34,
+                len_bytes: 8,
+                raw: Default::default(),
+                fields: vec![mk("type", 0, 8, vec![12])]
+                    .into_iter()
+                    .chain(c.pieces.iter().map(|(n, o, sz, r)| mk(n, *o, *sz, r.clone())))
+                    .collect(),
+            };
+            let a = compare_fields(&l1, &l2, None, &[]);
+            let got = (a.agree, a.p1_tiled, a.p1_gap, a.p2_only);
+            assert_eq!(got, c.expect, "{}", c.description);
+            assert_eq!(a.p1_only, a.p1_total - a.agree - a.byte_mismatch, "{}", c.description);
+        }
     }
 
     #[test]
