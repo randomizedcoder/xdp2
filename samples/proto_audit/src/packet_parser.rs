@@ -282,7 +282,13 @@ pub fn parse_packet_as(
                     // target room; the greedy one remains the fallback
                     // when nothing shorter fits.
                     if let Some(t) = target {
-                        if t != proto
+                        // Compare by routing key: the target arrives in the
+                        // table's spelling, the route's child in another
+                        // (TP-Link-SmartHome vs TPLINK_SMARTHOME) — a
+                        // spelling comparison read the target's own
+                        // record-consuming claim as a greedy parent and
+                        // dropped to the empty def (batch 15).
+                        if crate::generator::route_key(t) != crate::generator::route_key(&proto)
                             && offset + parsed.header_len == data.len()
                             && ctx
                                 .def_candidates(t)
@@ -703,7 +709,12 @@ fn header_length(def: &ProtocolDef, fields: &[FieldValue], min_len: usize, avail
     // or every field joins late. Only the DATA-chunk def is affected:
     // SCTP_Chunk never parses generically outside the structural
     // _always hop.
-    if crate::generator::route_key(&def.name) == "sctpchunk" && offset_fits(16, avail) {
+    // The authored conditional def (walk_authored_proto) lays the body out
+    // itself; the cursor is exact and must not be forced back to 4.
+    if crate::generator::route_key(&def.name) == "sctpchunk"
+        && !def.has_conditional_fields()
+        && offset_fits(16, avail)
+    {
         let ty = field_u64(fields, "type")
             .or_else(|| field_u64(fields, "chunk_type"))
             .or_else(|| field_u64(fields, "sctp.chunk_type"));
@@ -1497,6 +1508,248 @@ mod tests {
         assert_eq!(names_of(&parsed), vec!["type", "code", "chksum", "id", "seq", "ts_ori"]);
         assert_eq!(parsed.layer.fields.last().unwrap().offset_bits, 64);
         assert_eq!(parsed.header_len, 12);
+    }
+
+    /// The authored 802.15.4 def (`walk_authored_proto`), IEEE 802.15.4
+    /// §7.2.1: the addressing fields present per the frame control's
+    /// addressing-mode bits, laid out as a cursor (the Zigbee-NWK gold
+    /// template's first 9 bytes are row 1).
+    #[test]
+    fn test_parse_layer_authored_ieee802154_addressing() {
+        let def = crate::generator::pcap::walk_authored_proto("IEEE802154").unwrap();
+        let frame = |fcf: [u8; 2], rest: &[u8]| {
+            let mut v = fcf.to_vec();
+            v.extend_from_slice(rest);
+            v
+        };
+        let bytes = |mut v: Vec<u8>, n: usize| {
+            v.resize(v.len() + 8, 0xee);
+            let parsed = parse_layer(&v, 0, &def).expect("parses");
+            assert_eq!(
+                parsed.header_len,
+                n,
+                "{:02x?} parsed {:?}",
+                &v[..n + 2],
+                names_of(&parsed)
+            );
+            parsed
+        };
+        // data, PAN-ID compression, short dst + short src: the gold frame
+        let p = bytes(
+            frame([0x41, 0x88], &[0x00, 0x34, 0x12, 0x00, 0x00, 0x01, 0x00]),
+            9,
+        );
+        assert_eq!(
+            names_of(&p),
+            vec![
+                "fcf.reserved",
+                "fcf.pan_id_compression",
+                "fcf.ack_request",
+                "fcf.frame_pending",
+                "fcf.security_enabled",
+                "fcf.frame_type",
+                "fcf.src_addr_mode",
+                "fcf.reserved_2",
+                "fcf.dst_addr_mode",
+                "fcf.ie_present",
+                "fcf.seq_suppression",
+                "seq_no",
+                "dst_pan",
+                "dst_addr16",
+                "src_addr16",
+            ]
+        );
+        let val = |p: &ParsedLayer, name: &str| {
+            p.layer
+                .fields
+                .iter()
+                .find(|f| f.name == name)
+                .map(|f| f.raw.0.clone())
+        };
+        assert_eq!(val(&p, "fcf.frame_type"), Some(vec![1]), "data");
+        assert_eq!(val(&p, "fcf.dst_addr_mode"), Some(vec![2]), "short");
+        assert_eq!(val(&p, "fcf.src_addr_mode"), Some(vec![2]), "short");
+        assert_eq!(val(&p, "dst_pan"), Some(vec![0x34, 0x12]), "little-endian");
+        assert_eq!(val(&p, "src_addr16"), Some(vec![0x01, 0x00]));
+        assert_eq!(
+            p.layer.fields.last().unwrap().offset_bits,
+            7 * 8,
+            "src at byte 7"
+        );
+        // ack: dst mode 0, src mode 0 — frame control + sequence only
+        bytes(frame([0x02, 0x00], &[0x7a]), 3);
+        // beacon: src PAN + short src (PAN-ID compression 0), no dst
+        bytes(frame([0x00, 0x80], &[0x01, 0x34, 0x12, 0xaa, 0xbb]), 7);
+        // data, extended dst + extended src: the source PAN is present
+        // without PAN-ID compression (byte 0 = 0x01) and absent with it
+        let ext = [
+            0x01, 0x34, 0x12, 1, 2, 3, 4, 5, 6, 7, 8, 0x56, 0x78, 9, 10, 11, 12, 13, 14, 15, 16,
+        ];
+        bytes(frame([0x01, 0xcc], &ext), 23);
+        let p = bytes(frame([0x41, 0xcc], &ext), 21);
+        assert!(val(&p, "src_pan").is_none());
+        assert!(val(&p, "dst_addr64").is_some());
+        // sequence suppression (2020): no sequence number
+        let p = bytes(
+            frame([0xc1, 0x89], &[0x34, 0x12, 0x00, 0x00, 0x01, 0x00]),
+            8,
+        );
+        assert!(val(&p, "seq_no").is_none());
+        assert!(val(&p, "dst_pan").is_some());
+    }
+
+    /// The authored SCTP chunk def (`walk_authored_proto`), RFC 9260 §3:
+    /// common header, then the body each chunk type carries. The gold
+    /// SCTP_Chunk template's chunk is row 2 (INIT).
+    #[test]
+    fn test_parse_layer_authored_sctp_chunk_bodies() {
+        let def = crate::generator::pcap::walk_authored_proto("SCTP_Chunk").unwrap();
+        assert_eq!(def.conditional_min_bits(), 32, "the common header");
+        let rows: [(&str, &[u8], usize, &[&str]); 7] = [
+            (
+                "DATA: tsn, stream ids, protocol id (the payload layer follows)",
+                &[0x00, 0x03, 0x00, 0x10, 0, 0, 0, 1, 0, 1, 0, 2, 0, 0, 0, 18],
+                16,
+                &["type", "flags", "length", "tsn", "stream_id", "stream_seq", "proto_id"],
+            ),
+            (
+                "INIT: initiate tag, receive window, stream counts, initial TSN",
+                &[0x01, 0x00, 0x00, 0x14, 0x12, 0x34, 0x56, 0x78, 0, 0, 0xff, 0xff, 0, 10, 0, 10, 0, 0, 0, 1],
+                20,
+                &["type", "flags", "length", "initiate_tag", "a_rwnd", "outbound_streams", "inbound_streams", "initial_tsn"],
+            ),
+            (
+                "INIT_ACK carries the INIT body",
+                &[0x02, 0x00, 0x00, 0x14, 0x12, 0x34, 0x56, 0x78, 0, 0, 0xff, 0xff, 0, 10, 0, 10, 0, 0, 0, 1],
+                20,
+                &["type", "flags", "length", "initiate_tag", "a_rwnd", "outbound_streams", "inbound_streams", "initial_tsn"],
+            ),
+            (
+                "SACK: cumulative TSN, receive window, gap count (blocks are beyond the fixed part)",
+                &[0x03, 0x00, 0x00, 0x10, 0, 0, 0, 5, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0],
+                14,
+                &["type", "flags", "length", "cumulative_tsn_ack", "a_rwnd", "gap_ack_count"],
+            ),
+            (
+                "SHUTDOWN: cumulative TSN only",
+                &[0x07, 0x00, 0x00, 0x08, 0, 0, 0, 5],
+                8,
+                &["type", "flags", "length", "cumulative_tsn_ack"],
+            ),
+            (
+                "HEARTBEAT: its information is variable — the common header only",
+                &[0x04, 0x00, 0x00, 0x04, 0xde, 0xad],
+                4,
+                &["type", "flags", "length"],
+            ),
+            (
+                "COOKIE_ACK: the common header only",
+                &[0x0b, 0x00, 0x00, 0x04],
+                4,
+                &["type", "flags", "length"],
+            ),
+        ];
+        for (description, data, header_len, names) in rows {
+            let mut data = data.to_vec();
+            data.extend_from_slice(&[0xee; 4]);
+            let parsed = parse_layer(&data, 0, &def).unwrap_or_else(|| panic!("{}", description));
+            assert_eq!(parsed.header_len, header_len, "{}", description);
+            assert_eq!(names_of(&parsed), names, "{}", description);
+        }
+        // The protocol id decodes: the S1AP/NGAP routes dispatch on it
+        let data = [0x00, 0x03, 0x00, 0x10, 0, 0, 0, 1, 0, 1, 0, 2, 0, 0, 0, 18];
+        let parsed = parse_layer(&data, 0, &def).unwrap();
+        let ppid = parsed
+            .layer
+            .fields
+            .iter()
+            .find(|f| f.name == "proto_id")
+            .unwrap();
+        assert_eq!(
+            field_value_u64(
+                &def.fields.iter().find(|f| f.name == "proto_id").unwrap(),
+                &ppid.raw.0
+            ),
+            Some(18)
+        );
+        // An INIT cut after the initiate tag ends there: no partial field
+        let data = [0x01, 0x00, 0x00, 0x14, 0x12, 0x34, 0x56, 0x78, 0, 0];
+        let parsed = parse_layer(&data, 0, &def).unwrap();
+        assert_eq!(
+            names_of(&parsed),
+            vec!["type", "flags", "length", "initiate_tag"]
+        );
+        assert_eq!(parsed.header_len, 8);
+    }
+
+    /// The authored SRv6 def (`walk_authored_proto`), RFC 8754 §2: the
+    /// segment list has `last_entry` + 1 addresses.
+    #[test]
+    fn test_parse_layer_authored_srv6_segment_list() {
+        let def =
+            crate::generator::pcap::walk_authored_proto("SRV6").expect("twin spelling resolves");
+        assert_eq!(
+            def.conditional_min_bits(),
+            192,
+            "the fixed 8 bytes and the first segment"
+        );
+        let seg = |n: u8| vec![0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, n];
+        let header = |count: u8| {
+            vec![
+                17,
+                (8 + 16 * count as u8) / 8 - 1,
+                4,
+                0,
+                count - 1,
+                0,
+                0x12,
+                0x34,
+            ]
+        };
+        // The gold template's header: one segment (the scapy def's 16-bit
+        // `addresses` left its 128 bits without a counterpart)
+        let mut data = header(1);
+        data.extend_from_slice(&seg(1));
+        data.extend_from_slice(&[0xee; 8]);
+        let parsed = parse_layer(&data, 0, &def).unwrap();
+        assert_eq!(parsed.header_len, 24);
+        assert_eq!(
+            names_of(&parsed),
+            vec![
+                "next_header",
+                "hdr_ext_len",
+                "routing_type",
+                "segments_left",
+                "last_entry",
+                "flags",
+                "tag",
+                "seg_0"
+            ]
+        );
+        assert_eq!(parsed.layer.fields.last().unwrap().raw.0, seg(1));
+        // Three segments, in order
+        let mut data = header(3);
+        for n in 1..=3 {
+            data.extend_from_slice(&seg(n));
+        }
+        data.extend_from_slice(&[0xee; 8]);
+        let parsed = parse_layer(&data, 0, &def).unwrap();
+        assert_eq!(parsed.header_len, 56);
+        let segs: Vec<Vec<u8>> = parsed
+            .layer
+            .fields
+            .iter()
+            .filter(|f| f.name.starts_with("seg_"))
+            .map(|f| f.raw.0.clone())
+            .collect();
+        assert_eq!(segs, vec![seg(1), seg(2), seg(3)]);
+        // Cut inside the second segment: the layer ends at the whole ones
+        let mut data = header(3);
+        data.extend_from_slice(&seg(1));
+        data.extend_from_slice(&seg(2)[..10]);
+        let parsed = parse_layer(&data, 0, &def).unwrap();
+        assert_eq!(parsed.header_len, 24);
+        assert!(parsed.layer.fields.iter().all(|f| f.name != "seg_1"));
     }
 
     /// A condition whose discriminator the def does not parse cannot be

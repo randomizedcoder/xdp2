@@ -1417,9 +1417,13 @@ pub fn pdml_to_packet_ir(
         }
         let data = pcap.and_then(|p| p.packets.get(i)).map(|r| r.data.as_slice());
         let data_len = data.map_or(usize::MAX, |d| d.len());
+        let shift = pcap
+            .and_then(|p| p.packets.get(i))
+            .and_then(|r| pcap.and_then(|p| p.link_types.get(r.interface as usize)))
+            .map_or(0, |lt| pdml_position_shift(*lt));
 
         let mut layers = Vec::new();
-        collect_layers(protos, &mappings, data_len, data, &mut layers);
+        collect_layers(protos, &mappings, data_len, data, shift, &mut layers);
 
         // Payload: the trailing bytes after the last layer (interior gaps are
         // rare; "data" pseudo-layers usually cover them).
@@ -1490,11 +1494,27 @@ fn synth_framing_from_pdml(
 /// Walk the proto tree in document order, building one `LayerInstance` per
 /// protocol layer (nested protos included; `geninfo`/`frame` skipped).
 #[allow(clippy::too_many_arguments)]
+/// Record bytes that the file reader strips before tshark dissects, so
+/// PDML positions count from behind them (ir-def-quality batch 15):
+/// libpcap's DLT_BLUETOOTH_HCI_H4_WITH_PHDR (201) and DLT_BLUETOOTH_HCI_UART
+/// (202) records carry a 4-byte direction word that wiretap moves into the
+/// packet header — tshark reported the AVDTP layer at byte 11 of a
+/// 13-byte frame while the record the native walk parses is 17 bytes and
+/// holds it at 15. DLT 203 keeps its pseudo-header in the frame and tshark
+/// dissects it as a layer: no shift.
+fn pdml_position_shift(link_type: u32) -> usize {
+    match link_type {
+        201 | 202 => 4,
+        _ => 0,
+    }
+}
+
 fn collect_layers(
     protos: &[PdmlProtoNode],
     mappings: &TsharkMappings,
     data_len: usize,
     data: Option<&[u8]>,
+    shift: usize,
     out: &mut Vec<crate::packet_ir::LayerInstance>,
 ) {
     use crate::packet_ir::{HexBytes, LayerInstance};
@@ -1511,7 +1531,7 @@ fn collect_layers(
             continue;
         }
 
-        let offset = proto.pos as usize;
+        let offset = proto.pos as usize + shift;
         let declared = proto.size as usize;
         if data_len != usize::MAX && declared > 0 && offset >= data_len {
             continue; // entirely outside the captured bytes
@@ -1545,7 +1565,7 @@ fn collect_layers(
         });
 
         // Nested protos (e.g. IPv6 extension headers inside `<proto ipv6>`)
-        collect_layers(&proto.children, mappings, data_len, data, out);
+        collect_layers(&proto.children, mappings, data_len, data, shift, out);
     }
 }
 
@@ -2051,6 +2071,93 @@ mod tests {
         assert_eq!(pir.payload_bytes(), 0);
         assert_eq!(pir.layered_bytes(), 34);
         assert!(pir.field_value_count() >= 6);
+    }
+
+    /// Record bytes the file reader strips (DLT 201/202 direction word):
+    /// PDML positions count from behind them, the record the walk parses
+    /// starts with them. Field offsets stay relative to their layer.
+    #[test]
+    fn test_pdml_to_packet_ir_stripped_pseudo_header_shift() {
+        use crate::pcapfile::{ByteOrder, FileFormat, PacketRecord, PcapFile, TimestampPrecision};
+        let field = |name: &str, pos: u32, value: &str| PdmlFieldNode {
+            name: name.into(),
+            show_name: String::new(),
+            pos,
+            size: 1,
+            value: value.into(),
+            unmasked_value: String::new(),
+            show: String::new(),
+            hide: false,
+            children: Vec::new(),
+        };
+        let proto = |name: &str, pos: u32, size: u32, fields: Vec<PdmlFieldNode>| PdmlProtoNode {
+            name: name.into(),
+            show_name: String::new(),
+            pos,
+            size,
+            fields,
+            children: Vec::new(),
+        };
+        // tshark's view of bt_avdtp.pcap: H4 type byte, AVDTP at 11
+        let packets = vec![vec![
+            proto("hci_h4", 0, 1, vec![field("hci_h4.type", 0, "02")]),
+            proto(
+                "btavdtp",
+                11,
+                2,
+                vec![
+                    field("btavdtp.transaction", 11, "2"),
+                    field("btavdtp.signal_id", 12, "1"),
+                ],
+            ),
+        ]];
+        let mut record = vec![0u8; 4]; // the direction pseudo-header
+        record.extend_from_slice(&[
+            0x02, 0x01, 0x00, 0x08, 0x00, 0x04, 0x00, 0x02, 0x00, 0x19, 0x00, 0x20, 0x01,
+        ]);
+        let cases = [
+            (201, "HCI H4 with pseudo-header: stripped", 4usize),
+            (202, "HCI UART: stripped", 4),
+            (187, "HCI H4: nothing to strip", 0),
+            (203, "HCI UART with pseudo-header: dissected as a layer", 0),
+        ];
+        for (link_type, description, shift) in cases {
+            let pcap = PcapFile {
+                format: FileFormat::Pcap,
+                byte_order: ByteOrder::Little,
+                precision: TimestampPrecision::Micro,
+                global_header: None,
+                link_types: vec![link_type],
+                tsresol: Vec::new(),
+                packets: vec![PacketRecord {
+                    ts_sec: 1,
+                    ts_frac: 2,
+                    incl_len: 17,
+                    orig_len: 17,
+                    data: record.clone(),
+                    truncated: false,
+                    interface: 0,
+                    precision: TimestampPrecision::Micro,
+                }],
+                blocks: Vec::new(),
+                trailing: Vec::new(),
+            };
+            let pir = pdml_to_packet_ir(&packets, Some(&pcap), "test.pcap");
+            let layers = &pir.packets[0].layers;
+            assert_eq!(layers.len(), 2, "{}", description);
+            assert_eq!(layers[0].offset_bytes, shift, "{}", description);
+            assert_eq!(layers[1].offset_bytes, 11 + shift, "{}", description);
+            assert_eq!(layers[1].len_bytes, 2, "{}", description);
+            assert_eq!(
+                layers[1].raw.0,
+                record[11 + shift..13 + shift],
+                "{}",
+                description
+            );
+            // Field offsets are layer-relative: unchanged by the shift
+            let offs: Vec<u32> = layers[1].fields.iter().map(|f| f.offset_bits).collect();
+            assert_eq!(offs, vec![0, 8], "{}", description);
+        }
     }
 
     #[test]

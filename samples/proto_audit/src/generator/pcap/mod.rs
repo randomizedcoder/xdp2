@@ -12,7 +12,7 @@ mod serialize;
 mod tests;
 
 // Public API (what external callers already use)
-pub use embedded::embedded_proto;
+pub use embedded::{embedded_proto, walk_authored_proto};
 pub use routing::{is_root, load_pcap_template, stack_route_for, template_filename_candidates, upper_pdu_dissectors, PcapTemplate};
 pub use serialize::{
     generate_pcap, generate_pcap_with_discovery, hex_dump, ipv4_checksum, pack_field,

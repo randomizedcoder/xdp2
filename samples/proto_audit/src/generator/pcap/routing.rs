@@ -657,7 +657,11 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("XCP", "UDP", "dst_port", 5555),
     ("S7COMM", "TCP", "dst_port", 102),
     ("IEC_104", "TCP", "dst_port", 2404),
-    ("PROFINET_DCP", "Ethernet", "ether_type", 0x8892),
+    // After the 2-byte PROFINET frame-ID word (0xFEFC..0xFEFF select
+    // DCP; one value per route, the identify/hello frame ID is the
+    // template's) — not from Ethernet, which starts the layer on the
+    // frame ID and puts every DCP field 2 bytes early
+    ("PROFINET_DCP", "PROFINET", "frame_id", 0xFEFC),
     // ── Phase 5b: Wireless / IoT ──
     ("AVTP", "Ethernet", "ether_type", 0x22F0),
     ("gPTP", "Ethernet", "ether_type", 0x88F7),
@@ -820,7 +824,10 @@ pub(super) const STACK_ROUTES: &[(&str, &str, &str, u64)] = &[
     ("RTCP_SR", "UDP", "dst_port", 5005),
     ("RTCP_RR", "UDP", "dst_port", 5005),
     ("NFSv4", "TCP", "dst_port", 2049),
-    ("CIFS", "TCP", "dst_port", 445),
+    // CIFS is SMB (the smb dissector's layer) over NBSS, like the SMB
+    // route above: routing it from TCP put the walk's layer on the 4-byte
+    // NBSS header and every smb field 4 bytes early
+    ("CIFS", "NBSS", "type", 0x00),
     ("RADIUS_COA", "UDP", "dst_port", 3799),
     ("SNMPv3", "UDP", "dst_port", 161),
     ("SNMP_Trap", "UDP", "dst_port", 162),

@@ -67,6 +67,13 @@ const SCAN_PAIRING_RETIRED_SLOTS: &[(&str, &str)] = &[
     // are honestly P1-missing.
     ("gNMI", "grpc"),
     ("gNOI", "grpc"),
+    // PROFINET DCP (batch 15): every 0x8892 frame carries the RT
+    // frame-ID word as a `pn_rt` layer before the DCP header (the
+    // frame ID 0xFEFC–0xFEFF selects DCP). That 1-field layer is the
+    // PROFINET row's, not a DCP dissection; pairing it hid the 10-field
+    // `pn_dcp` layer behind it (the template was also an RT frame —
+    // fixed in pcap_templates/profinet_dcp.pcap).
+    ("PROFINET_DCP", "pn_rt"),
 ];
 
 /// [`dissector_names_for`] minus the retired scan-pairing slots.
@@ -221,7 +228,9 @@ impl PacketAgreement {
 
 /// Entry point: `crosscheck --pcap F [--protocol P]` (single file, full
 /// detail) or `crosscheck --gold-scan` (Phase 3 acceptance over Gold-tier
-/// protocols' templates).
+/// protocols' templates). `--gold-scan --protocol P` scans that one
+/// template on both walks — a diagnostic row, so no gate or ratchet
+/// applies to it.
 pub(crate) fn cmd_crosscheck(
     pcap: Option<&Path>,
     protocol: Option<&str>,
@@ -233,7 +242,7 @@ pub(crate) fn cmd_crosscheck(
     paths: &SourcePaths,
 ) -> Result<()> {
     if gold_scan {
-        return gold_scan_mode(gate, report, json_output, paths);
+        return gold_scan_mode(gate, report, json_output, paths, protocol);
     }
     if variant_scan {
         return variant_scan_mode(gate, report, json_output, paths);
@@ -847,6 +856,18 @@ fn xcheck_debug() -> bool {
 
 /// The Gold protocols that have a template: (canonical, template file),
 /// with the Gold-set size.
+/// The scan's jobs narrowed to `protocol` (by routing key, so either
+/// spelling of a twin names its row); `None` keeps every job.
+fn filter_gold_jobs(jobs: Vec<(String, String)>, protocol: Option<&str>) -> Vec<(String, String)> {
+    let Some(protocol) = protocol else {
+        return jobs;
+    };
+    let key = generator::route_key(protocol);
+    jobs.into_iter()
+        .filter(|(canonical, _)| generator::route_key(canonical) == key)
+        .collect()
+}
+
 fn gold_jobs() -> Result<(usize, Vec<(String, String)>)> {
     // Gold set from the validation cache
     let cache_path = super::helpers::validation_cache_path();
@@ -889,9 +910,19 @@ fn gold_jobs() -> Result<(usize, Vec<(String, String)>)> {
     Ok((gold.len(), jobs))
 }
 
-fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &SourcePaths) -> Result<()> {
+fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &SourcePaths, protocol: Option<&str>) -> Result<()> {
     let (gold_count, jobs) = gold_jobs()?;
-    eprintln!("  Gold protocols: {} ({} with templates)", gold_count, jobs.len());
+    let jobs = filter_gold_jobs(jobs, protocol);
+    anyhow::ensure!(
+        !jobs.is_empty(),
+        "no Gold template for protocol {:?} (set PROTO_AUDIT_VALIDATION_CACHE)",
+        protocol.unwrap_or("")
+    );
+    eprintln!(
+        "  Gold protocols: {} ({} with templates)",
+        gold_count,
+        jobs.len()
+    );
     let template_dir = template_dir()?;
 
     // P2 context shared across the pool (memoized rich IR defs)
@@ -969,6 +1000,12 @@ fn gold_scan_mode(gate: f64, report: Option<&Path>, json_output: bool, paths: &S
         return Ok(());
     }
     print!("{}", render_gold_text(&summary));
+
+    // A one-row scan is a diagnostic; the gate and the ratchets are
+    // statements about the whole compared set.
+    if protocol.is_some() {
+        return Ok(());
+    }
 
     if summary.coverage_pct < gate {
         anyhow::bail!(
@@ -1404,8 +1441,11 @@ fn aggregate_with<'a>(
 /// rows the targeted walk compares must not fall below the measured
 /// value, and the compared set must not shrink. Raise both as gaps
 /// close; when coverage reaches 100 the targeted walk takes the gate.
-const TARGETED_COVERAGE_BASELINE: f64 = 86.9;
-const TARGETED_COMPARED_BASELINE: usize = 500;
+/// Batch 15: 387 gaps over 40 rows became 2 (QUIC Retry's token and
+/// integrity tag, variable-length from the END of the packet — the def
+/// model has no such placement), 2893/2895 = 99.9% on 509 rows.
+const TARGETED_COVERAGE_BASELINE: f64 = 99.8;
+const TARGETED_COMPARED_BASELINE: usize = 508;
 
 /// Crosscheck one (Gold protocol, template) target layer.
 fn crosscheck_target(
@@ -1794,6 +1834,56 @@ fn render_gold_text(s: &GoldSummary) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_filter_gold_jobs() {
+        let jobs = |names: &[&str]| -> Vec<(String, String)> {
+            names
+                .iter()
+                .map(|n| (n.to_string(), format!("{}.pcap", n.to_lowercase())))
+                .collect()
+        };
+        struct Case {
+            description: &'static str,
+            jobs: Vec<(String, String)>,
+            protocol: Option<&'static str>,
+            expected: Vec<&'static str>,
+        }
+        let cases = vec![
+            Case {
+                description: "no filter keeps every job",
+                jobs: jobs(&["NTS", "GTP_U", "GTP-U"]),
+                protocol: None,
+                expected: vec!["NTS", "GTP_U", "GTP-U"],
+            },
+            Case {
+                description: "an exact name selects its row",
+                jobs: jobs(&["NTS", "PFC"]),
+                protocol: Some("NTS"),
+                expected: vec!["NTS"],
+            },
+            Case {
+                description: "either spelling of a twin names both rows",
+                jobs: jobs(&["NTS", "GTP_U", "GTP-U"]),
+                protocol: Some("gtp-u"),
+                expected: vec!["GTP_U", "GTP-U"],
+            },
+            Case {
+                description: "an unknown protocol selects nothing",
+                jobs: jobs(&["NTS", "PFC"]),
+                protocol: Some("no-such-protocol"),
+                expected: vec![],
+            },
+        ];
+        for case in cases {
+            let got: Vec<String> = filter_gold_jobs(case.jobs, case.protocol)
+                .into_iter()
+                .map(|(canonical, _)| canonical)
+                .collect();
+            let expected: Vec<String> = case.expected.iter().map(|s| s.to_string()).collect();
+            assert_eq!(got, expected, "{}", case.description);
+        }
+    }
 
     #[test]
     fn test_extract_bits_mirrors_parser() {

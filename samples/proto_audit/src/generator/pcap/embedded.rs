@@ -1,8 +1,171 @@
 //! Embedded minimal protocol definitions for PCAP stack construction.
 
-use crate::ir::{
-    ElementSize, Endian, FieldDef, FieldType, ProtocolDef, RepeatGroup, RepeatTerm,
-};
+use crate::ir::{ElementSize, Endian, FieldCond, FieldDef, FieldType, ProtocolDef, RepeatGroup, RepeatTerm};
+
+/// Authored conditional defs for the native walk (ir-def-quality batch 15).
+///
+/// `embedded_proto` serves PCAP generation, whose serializer writes every
+/// field at its declared offset: a header whose length depends on earlier
+/// fields cannot be serialized that way (batch 12 flattened scapy's
+/// conditional arms for exactly that reason). The walk, though, lays a
+/// conditional def out as a cursor (`parse_layer`), and for some headers
+/// no fixed layout from any source is right. Scapy's `Dot15d4` is frame
+/// control + sequence only (3 bytes) and models addressing in subclasses
+/// (`Dot15d4Data`, `Dot15d4Beacon`), so the walk put Zigbee-NWK and
+/// SixLoWPAN 6 bytes early on every short-addressed frame. These defs are
+/// authored from the standard and take part in the walk only.
+pub fn walk_authored_proto(name: &str) -> Option<ProtocolDef> {
+    // By routing key: the walk asks under either twin spelling
+    match crate::generator::route_key(name).as_str() {
+        "ieee802154" => Some(ieee802154_def()),
+        "sctpchunk" => Some(sctp_chunk_def()),
+        "srv6" => Some(srv6_def()),
+        _ => None,
+    }
+}
+
+/// IPv6 segment routing header, RFC 8754 §2: the fixed 8 bytes, then
+/// the segment list — `last_entry` + 1 addresses of 128 bits (capped at
+/// 8 here; TLVs after the list are not modelled). Scapy models the list
+/// as one list field, which extraction flattens to a 16-bit `addresses`
+/// and leaves tshark's 128-bit `srh.addr` without a counterpart.
+fn srv6_def() -> ProtocolDef {
+    let octet = |offset: u32, name: &str| {
+        FieldDef::new(name, offset, 8, FieldType::Uint).with_endian(Endian::Big)
+    };
+    let mut fields = vec![
+        octet(0, "next_header"),
+        octet(8, "hdr_ext_len"),
+        octet(16, "routing_type"),
+        octet(24, "segments_left"),
+        octet(32, "last_entry"),
+        octet(40, "flags"),
+        FieldDef::new("tag", 48, 16, FieldType::Uint).with_endian(Endian::Big),
+    ];
+    for i in 0..8u64 {
+        let mut f = FieldDef::new(
+            format!("seg_{i}"),
+            64 + i as u32 * 128,
+            128,
+            FieldType::Ipv6Addr,
+        )
+        .with_endian(Endian::Big);
+        if i > 0 {
+            f = f.with_present_when(FieldCond::In {
+                field: "last_entry".into(),
+                values: (i..8).collect(),
+            });
+        }
+        fields.push(f);
+    }
+    ProtocolDef::new("SRv6", 64).with_fields(fields)
+}
+
+/// SCTP chunk, RFC 9260 §3: the common header (type, flags, length),
+/// then the body each type carries (the conditional cursor). DATA keeps
+/// the field name `proto_id` — the S1AP/NGAP routes dispatch on it. The
+/// bodies that vary beyond their fixed part (INIT's parameters, SACK's gap
+/// blocks, HEARTBEAT's information) end this layer at the fixed part.
+fn sctp_chunk_def() -> ProtocolDef {
+    let be = |offset: u32, size: u32, name: &str| {
+        FieldDef::new(name, offset, size, FieldType::Uint).with_endian(Endian::Big)
+    };
+    let ty = |values: &[u64]| FieldCond::In {
+        field: "type".into(),
+        values: values.to_vec(),
+    };
+    let fields = vec![
+        be(0, 8, "type"),
+        be(8, 8, "flags"),
+        be(16, 16, "length"),
+        be(32, 32, "tsn").with_present_when(ty(&[0])),
+        be(64, 16, "stream_id").with_present_when(ty(&[0])),
+        be(80, 16, "stream_seq").with_present_when(ty(&[0])),
+        be(96, 32, "proto_id").with_present_when(ty(&[0])),
+        be(32, 32, "initiate_tag").with_present_when(ty(&[1, 2])),
+        be(32, 32, "cumulative_tsn_ack").with_present_when(ty(&[3, 7])),
+        be(64, 32, "a_rwnd").with_present_when(ty(&[1, 2, 3])),
+        be(96, 16, "outbound_streams").with_present_when(ty(&[1, 2])),
+        be(112, 16, "inbound_streams").with_present_when(ty(&[1, 2])),
+        be(128, 32, "initial_tsn").with_present_when(ty(&[1, 2])),
+        be(96, 16, "gap_ack_count").with_present_when(ty(&[3])),
+    ];
+    ProtocolDef::new("SCTP_Chunk", 32).with_fields(fields)
+}
+
+/// IEEE 802.15.4 data-link header, IEEE 802.15.4-2020 §7.2.1: the frame
+/// control bits, the sequence number, then the addressing fields, each
+/// present per the addressing-mode bits (the sequential cursor of the
+/// conditional model). The frame control word is little-endian; its bit
+/// fields are numbered MSB-first over the two wire bytes, so `fcf.
+/// frame_type` (word bits 0–2) sits at bit offsets 5–7 of byte 0 and
+/// `fcf.src_addr_mode` (word bits 14–15) at 8–9. PAN IDs, short addresses
+/// and extended addresses are little-endian on the wire. Not modelled:
+/// the auxiliary security header and the information elements — a frame
+/// carrying either ends this layer early, as every fixed layout did.
+fn ieee802154_def() -> ProtocolDef {
+    let bit =
+        |offset: u32, size: u32, name: &str| FieldDef::new(name, offset, size, FieldType::Uint);
+    let le16 = |offset: u32, name: &str| {
+        FieldDef::new(name, offset, 16, FieldType::Uint).with_endian(Endian::Little)
+    };
+    let le64 = |offset: u32, name: &str| {
+        FieldDef::new(name, offset, 64, FieldType::Uint).with_endian(Endian::Little)
+    };
+    // In wire order: a conditional def lays its fields out at the cursor
+    // in declaration order, so each frame-control bit is declared where it
+    // sits on the wire (byte 0 MSB-first, then byte 1).
+    let fields = vec![
+        bit(0, 1, "fcf.reserved"),
+        bit(1, 1, "fcf.pan_id_compression"),
+        bit(2, 1, "fcf.ack_request"),
+        bit(3, 1, "fcf.frame_pending"),
+        bit(4, 1, "fcf.security_enabled"),
+        bit(5, 3, "fcf.frame_type"),
+        bit(8, 2, "fcf.src_addr_mode"),
+        bit(10, 2, "fcf.reserved_2"),
+        bit(12, 2, "fcf.dst_addr_mode"),
+        bit(14, 1, "fcf.ie_present"),
+        bit(15, 1, "fcf.seq_suppression"),
+        bit(16, 8, "seq_no").with_present_when(FieldCond::Ne {
+            field: "fcf.seq_suppression".into(),
+            value: 1,
+        }),
+        le16(24, "dst_pan").with_present_when(FieldCond::Ne {
+            field: "fcf.dst_addr_mode".into(),
+            value: 0,
+        }),
+        le16(40, "dst_addr16").with_present_when(FieldCond::Eq {
+            field: "fcf.dst_addr_mode".into(),
+            value: 2,
+        }),
+        le64(56, "dst_addr64").with_present_when(FieldCond::Eq {
+            field: "fcf.dst_addr_mode".into(),
+            value: 3,
+        }),
+        le16(120, "src_pan").with_present_when(FieldCond::All {
+            conds: vec![
+                FieldCond::Ne {
+                    field: "fcf.src_addr_mode".into(),
+                    value: 0,
+                },
+                FieldCond::Eq {
+                    field: "fcf.pan_id_compression".into(),
+                    value: 0,
+                },
+            ],
+        }),
+        le16(136, "src_addr16").with_present_when(FieldCond::Eq {
+            field: "fcf.src_addr_mode".into(),
+            value: 2,
+        }),
+        le64(152, "src_addr64").with_present_when(FieldCond::Eq {
+            field: "fcf.src_addr_mode".into(),
+            value: 3,
+        }),
+    ];
+    ProtocolDef::new("IEEE802154", 24).with_fields(fields)
+}
 
 /// Embedded minimal protocol definitions for stack construction.
 pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
@@ -3270,6 +3433,39 @@ pub fn embedded_proto(name: &str) -> Option<ProtocolDef> {
                 ]),
         ),
         _ => None,
+    }
+}
+
+/// The authored 802.15.4 def is conditional, so the walk admits it on its
+/// unconditional prefix (frame control + sequence) and never on the
+/// flattened every-field length; the serializer-facing embedded def stays
+/// the fixed 3-byte minimum.
+#[cfg(test)]
+mod authored_tests {
+    use super::*;
+
+    #[test]
+    fn test_walk_authored_ieee802154_shape() {
+        let def = walk_authored_proto("IEEE802154").expect("authored def");
+        assert!(def.has_conditional_fields());
+        assert_eq!(
+            def.conditional_min_bits(),
+            16,
+            "frame control; sequence is conditional"
+        );
+        assert_eq!(def.min_header_bits, 24);
+        assert!(walk_authored_proto("Ethernet").is_none());
+        let sctp = walk_authored_proto("SCTP_Chunk").expect("authored def");
+        assert!(sctp.has_conditional_fields());
+        assert_eq!(sctp.conditional_min_bits(), 32, "the common chunk header");
+        assert!(
+            sctp.fields.iter().any(|f| f.name == "proto_id"),
+            "the S1AP/NGAP routes dispatch on it"
+        );
+        // The serializer-facing def is untouched: fixed, 3 bytes
+        let embedded = embedded_proto("IEEE802154").expect("embedded def");
+        assert!(!embedded.has_conditional_fields());
+        assert_eq!(embedded.min_header_bits, 24);
     }
 }
 
