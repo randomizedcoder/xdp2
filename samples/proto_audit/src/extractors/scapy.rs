@@ -56,6 +56,11 @@ pub struct ScapyField {
     /// lambda's common forms; unmodelled ones arrive as `Unparsed`.
     #[serde(default)]
     pub cond: Option<FieldCond>,
+    /// Byte order the helper resolved from the field itself (scapy's
+    /// negative-size BitField/FlagsField is little-endian); the class-name
+    /// mapping is the fallback.
+    #[serde(default)]
+    pub endian: Option<Endian>,
 }
 
 /// Run the scapy_dump.py helper and parse the output.
@@ -141,7 +146,10 @@ pub fn to_protocol_def_with(sp: &ScapyProtocol, mappings: &ScapyMappings) -> Pro
 
     for sf in &sp.fields {
         let field_type = scapy_field_type(&sf.field_class, &sf.name, mappings);
-        let endian = scapy_endian(&sf.field_class, sf.size_bits, mappings);
+        let endian = sf
+            .endian
+            .clone()
+            .unwrap_or_else(|| scapy_endian(&sf.field_class, sf.size_bits, mappings));
 
         let mut field = FieldDef::new(sf.name.clone(), offset_bits, sf.size_bits, field_type)
             .with_endian(endian)
@@ -352,5 +360,35 @@ mod tests {
 
         let reserved = proto.fields.iter().find(|f| f.name == "reserved").unwrap();
         assert_eq!(reserved.field_type, FieldType::Pad);
+    }
+
+    /// scapy's negative-size bit fields are little-endian and its
+    /// FlagsField names are LSB-first: RadioTap's `present` word is parsed
+    /// as `1` for wire bytes `01 00 00 00`, and `present.TSFT` is bit 0.
+    #[test]
+    fn test_helper_marks_little_endian_bit_fields() {
+        let Some(paths) = crate::roundtrip_tests::env_paths() else {
+            return;
+        };
+        let helper = paths.scapy_helper.expect("helper");
+        let sp = run_scapy_helper(&helper, "RadioTap", &paths.python).expect("helper run");
+        let endian = |n: &str| sp.fields.iter().find(|f| f.name == n).unwrap().endian.clone();
+        assert_eq!(endian("len"), Some(Endian::Little));
+        assert_eq!(endian("present"), Some(Endian::Little));
+        assert_eq!(endian("version"), None);
+        let cond = |n: &str| sp.fields.iter().find(|f| f.name == n).unwrap().cond.clone();
+        let mask_of = |n: &str| match cond(n) {
+            Some(FieldCond::All { conds }) => conds
+                .into_iter()
+                .find_map(|c| match c {
+                    FieldCond::BitsAny { mask, .. } => Some(mask),
+                    _ => None,
+                })
+                .expect("bits_any"),
+            other => panic!("{n}: unexpected cond {other:?}"),
+        };
+        assert_eq!(mask_of("mac_timestamp"), 1);
+        assert_eq!(mask_of("Flags"), 2);
+        assert_eq!(mask_of("Rate"), 4);
     }
 }

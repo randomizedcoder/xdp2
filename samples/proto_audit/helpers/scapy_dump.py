@@ -129,6 +129,18 @@ def get_packet_class(name):
     return search(Packet)
 
 
+def field_is_le(field):
+    """Scapy's convention: a negative size on the BitField family (which
+    includes FlagsField) is a little-endian field; the LE* classes say so
+    in their name. A byte order only exists from one byte up — a sub-byte
+    field's negative size has no effect on the wire and no LE class to
+    emit (scapy has no LEBitField), so it stays byte-order-neutral."""
+    bits = field_size_bits(field)
+    if not isinstance(bits, (int, float)) or bits < 8:
+        return False
+    return type(field).__name__.startswith('LE') or bool(getattr(field, 'rev', False))
+
+
 def field_size_bits(field):
     """Extract the size in bits from a Scapy field."""
     cls_name = type(field).__name__
@@ -175,21 +187,21 @@ def field_by_name(cls, name):
 
 def flag_bit_mask(cls, fname, bits):
     """Resolve a FlagsField bit test `pkt.<fname>.<bit>` / `pkt.<fname> & 'a+b'`
-    to a bit mask. Scapy lists a FlagsField's names MSB-first; each named
-    bit's mask is 1 << (size - 1 - index). Returns None when `fname` is not
-    a FlagsField of this class or a name is unknown."""
+    to a bit mask. Scapy names a FlagsField's bits LSB-first — `names[i]`
+    is bit `i` of the field's integer value (a negative field size makes
+    the value little-endian, it does not reverse the naming). Returns None
+    when `fname` is not a FlagsField of this class or a name is unknown."""
     from scapy.fields import FlagsField
     f = field_by_name(cls, fname)
     inner = unwrap_field(f) if f is not None else None
     if inner is None or not isinstance(inner, FlagsField):
         return None
     names = list(getattr(inner, 'names', []))
-    size = getattr(inner, 'size', None) or len(names)
     mask = 0
     for bit in bits.split('+'):
         if bit not in names:
             return None
-        mask |= 1 << (size - 1 - names.index(bit))
+        mask |= 1 << names.index(bit)
     return mask
 
 
@@ -361,6 +373,8 @@ def dump_protocol(name):
             "size_bits": bits,
             "default": str(f.default) if f.default is not None else None,
         }
+        if field_is_le(inner):
+            entry["endian"] = "Little"
         cond = cond_model(cls, f)
         if cond is not None:
             entry["cond"] = cond
@@ -566,6 +580,8 @@ def dump_all():
                 "size_bits": bits,
                 "default": safe_default(f.default),
             }
+            if field_is_le(inner):
+                entry["endian"] = "Little"
             cond = cond_model(cls, f)
             if cond is not None:
                 entry["cond"] = cond

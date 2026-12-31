@@ -878,16 +878,14 @@ fn determine_scapy_class(
         }
     };
 
-    // 4. Endianness: multi-byte fields use the LE class variant; sub-byte
-    //    BitFields use LEBitField (plan 1.3 — [le_prefixes] previously
-    //    covered byte-aligned classes only, plan §2 class C)
-    if *endian == Endian::Little {
-        if bits > 8 {
-            if let Some(le) = mappings.le_variant(&base_class) {
-                return le.to_string();
-            }
-        } else if bits < 8 && base_class == "BitField" {
-            return "LEBitField".to_string();
+    // 4. Endianness: multi-byte fields use the LE class variant
+    //    ([le_prefixes]). A sub-byte field has no byte order — scapy has
+    //    no LEBitField to emit (an earlier rule named it and the generated
+    //    module failed to load), and within one byte the bits land the
+    //    same either way.
+    if *endian == Endian::Little && bits >= 16 {
+        if let Some(le) = mappings.le_variant(&base_class) {
+            return le.to_string();
         }
     }
 
@@ -1303,13 +1301,24 @@ mod tests {
 
     /// Plan 1.3 — sub-byte little-endian fields emit LEBitField
     #[test]
-    fn test_subbyte_le_emits_lebitfield() {
+    /// A sub-byte field has no byte order and scapy has no LEBitField to
+    /// emit: the generated module must name a class that exists.
+    #[test]
+    fn test_subbyte_le_emits_bitfield() {
         let proto = ProtocolDef::new("T", 0).with_fields(vec![
             FieldDef::new("panid_compress", 0, 1, FieldType::Uint)
                 .with_endian(Endian::Little),
         ]);
         let output = generate_scapy(&proto);
-        assert!(output.contains("LEBitField(\"panid_compress\", 0, 1)"));
+        assert!(output.contains("BitField(\"panid_compress\", 0, 1)"));
+        assert!(!output.contains("LEBitField"));
+        // a two-byte aligned field does have a byte order, and gets the
+        // LE class
+        let proto = ProtocolDef::new("U", 0).with_fields(vec![
+            FieldDef::new("len", 0, 16, FieldType::Uint).with_endian(Endian::Little),
+        ]);
+        let output = generate_scapy(&proto);
+        assert!(output.contains("LEShortField(\"len\", 0)"));
     }
 
     /// Plan 1.4 — enum dicts populate from the IR dispatch table
