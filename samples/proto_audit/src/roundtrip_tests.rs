@@ -1513,6 +1513,7 @@ pub(crate) fn env_paths() -> Option<crate::SourcePaths> {
         proto_defs_dir: var("PROTO_AUDIT_PROTO_DEFS_DIR"),
         kernel_src: var("PROTO_AUDIT_KERNEL_SRC"),
         dpdk_src: var("PROTO_AUDIT_DPDK_SRC"),
+dpdk_header: None,
         ndpi_src: var("PROTO_AUDIT_NDPI_SRC"),
         pppd_src: var("PROTO_AUDIT_PPPD_SRC"),
         rdma_src: var("PROTO_AUDIT_RDMA_SRC"),
