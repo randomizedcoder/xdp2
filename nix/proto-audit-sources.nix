@@ -70,7 +70,7 @@
 let
   # ── Source Version Tracking (Phase 6.1) ──
   # Update these when bumping upstream sources.
-  kernelVersion = "7.0";
+  kernelVersion = "7.4";
   etherparseRev = "f87e17057d64cd8ba4f08e4f1a37d22e6df6d870";  # etherparse git rev
   libpcapRev = "ccc5817bd24fd4d6c477507b5f5a0b4194bb0058";  # libpcap git rev
   packetlifeRev = "4a77a47e71d48b40faafac6a84589fdcc496fab1";  # packetlife-backup git rev
@@ -105,7 +105,7 @@ let
   #   - fs/smb/common/smb2pdu.h (struct smb2_hdr — the 64-byte SMB2/3
   #     header: ProtocolId..Signature)
   kernelSrc = pkgs.runCommand "linux-kernel-src-${kernelVersion}" {
-    src = pkgs.linuxKernel.kernels.linux_7_0.src;
+    src = pkgs.linuxKernel.kernels.linux_7_4.src;
   } ''
     mkdir -p $out
     tar xf $src --strip-components=1 -C $out \
