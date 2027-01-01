@@ -1,0 +1,10 @@
+net: add ERSPAN type II protocol header
+
+Add the rte_erspan.h header defining the ERSPAN (Encapsulated Remote
+Switch Port Analyzer) type II header (draft-foschiano-erspan-03,
+section 4.2), which is carried over GRE with protocol type 0x88BE.
+
+Fields wider than an octet that are not octet-aligned (the 12-bit VLAN,
+the 10-bit session ID and the 20-bit index) are split into per-octet
+members, as the MPLS label is in rte_mpls.h: a C bit-field cannot span
+octets of a network-order header portably.

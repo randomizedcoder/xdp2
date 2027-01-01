@@ -8,6 +8,7 @@
 //! - **PCAP** (wire bytes): generates a PCAP file with one packet for round-trip validation
 
 mod c;
+mod dpdk;
 mod etherparse;
 pub mod kaitai;
 pub mod omi;
@@ -20,6 +21,8 @@ pub mod xdp2_rs;
 
 pub use c::{generate_proto_def, generate_proto_def_synthetic, generate_proto_def_with_names, generate_libpcap_patch, generate_libpcap_toml_entry};
 pub use etherparse::{generate_etherparse, generate_etherparse_patch, generate_etherparse_toml_entry};
+pub use dpdk::{dpdk_header_stem, dpdk_snake, dpdk_struct_name, generate_dpdk_header, generate_dpdk_header_with,
+    generate_dpdk_layout_checks, DpdkGenError, DpdkOptions, generate_dpdk_runtime_check};
 // P2 packet parser (round-trip plan Phase 3) walks the routing tables
 pub use pcap::routing::{canonical_for_upper_pdu, root_for_link_type, root_for_link_type_as, stack_routes};
 /// Separator-insensitive lookup key for protocol names (route dialects).

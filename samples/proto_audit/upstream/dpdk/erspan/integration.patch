@@ -1,0 +1,22 @@
+diff -ruN a/doc/api/doxy-api-index.md b/doc/api/doxy-api-index.md
+--- a/doc/api/doxy-api-index.md
++++ b/doc/api/doxy-api-index.md
+@@ -141,6 +141,7 @@
+   [MPLS](@ref rte_mpls.h),
+   [VXLAN](@ref rte_vxlan.h),
+   [Geneve](@ref rte_geneve.h),
++  [ERSPAN](@ref rte_erspan.h),
+   [eCPRI](@ref rte_ecpri.h),
+   [PDCP hdr](@ref rte_pdcp_hdr.h),
+   [PDCP](@ref rte_pdcp.h),
+diff -ruN a/lib/net/meson.build b/lib/net/meson.build
+--- a/lib/net/meson.build
++++ b/lib/net/meson.build
+@@ -26,6 +26,7 @@
+         'rte_ecpri.h',
+         'rte_pdcp_hdr.h',
+         'rte_geneve.h',
++        'rte_erspan.h',
+         'rte_l2tpv2.h',
+         'rte_ppp.h',
+         'rte_ptp.h',

@@ -28,6 +28,10 @@ pub(crate) struct SourcePaths {
     /// Path to DPDK net headers (lib/net/*.h packed protocol structs)
     #[arg(long, env = "PROTO_AUDIT_DPDK_SRC")]
     pub(crate) dpdk_src: Option<PathBuf>,
+    /// Hand-written DPDK header to compare in place of the generated
+    /// scaffold (cross-gen --target dpdk)
+    #[arg(long)]
+    pub(crate) dpdk_header: Option<PathBuf>,
 
     /// Path to nDPI headers (ndpi_typedefs.h packed protocol structs)
     #[arg(long, env = "PROTO_AUDIT_NDPI_SRC")]
@@ -276,7 +280,9 @@ pub(crate) enum Commands {
         #[arg(long)]
         from_json: Option<PathBuf>,
 
-        /// Target output format: c, etherparse, scapy
+        /// Target output format: c, etherparse, scapy, kaitai, pcap, wireshark,
+        /// wireshark-c, xdp2-rs, dpdk (DPDK lib/net header scaffold),
+        /// dpdk-check (C program proving that scaffold's layout at run time)
         #[arg(long, default_value = "c")]
         target: String,
 
@@ -553,6 +559,10 @@ pub(crate) enum Commands {
         /// Tier filter for --proto all (curated|discovered|all)
         #[arg(long, default_value = "curated")]
         tier: String,
+        /// Build the IR from this one source only (kernel, scapy, tshark,
+        /// ...) instead of the richest definition found (single --proto)
+        #[arg(long)]
+        ir_source: Option<String>,
 
         /// Write the triage report to this path (a .json sibling is
         /// written too); buckets every scapy failure into classes A–G

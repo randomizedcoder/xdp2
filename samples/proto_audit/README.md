@@ -116,7 +116,8 @@ both tshark and Scapy, comparing parsed field values at the value level.
 | `matrix` | Source x protocol coverage matrix (field counts, agreement stats) |
 | `findings` | Detailed cross-source disagreements and coverage gaps |
 | `scan --proto-defs-dir DIR` | Scan XDP2 proto_defs directory for protocol metadata |
-| `generate --proto P [--target T]` | Generate code from IR (targets: `c`, `etherparse`, `scapy`, `kaitai`, `pcap`, `wireshark` [Lua], `wireshark-c` [C scaffold], `xdp2-rs`) |
+| `generate --proto P [--target T]` | Generate code from IR (targets: `c`, `etherparse`, `scapy`, `kaitai`, `pcap`, `wireshark` [Lua], `wireshark-c` [C scaffold], `xdp2-rs`, `dpdk` [DPDK `lib/net` header scaffold, opt-in], `dpdk-check` [C program proving a `dpdk` header's layout at run time]) |
+| `cross-gen --proto P --target dpdk [--ir-source S] [--dpdk-header H]` | Generate a DPDK header from the IR, read it back with the DPDK extractor and compare every IR field (a field the header splits across octets must come back as exactly tiling parts). `--ir-source` pins the IR to one source's definition; `--dpdk-header` compares a hand-written header (an upstream kit) in place of the scaffold |
 | `generate --family LAYER --target wireshark-c` | Opcode-dispatch families (e.g. `--family scsi.srp`): ONE merged `packet-<family>.c` — shared hf union, per-message dissectors, dispatcher switch + `value_string` from the spec opcode table (upstream plan Phase 3 follow-up) |
 | `generate --family LAYER --target wireshark-c` | Opcode-dispatch families (e.g. `--family scsi.srp`): ONE merged `packet-<family>.c` — shared hf union, per-message dissectors, dispatcher switch + `value_string` from the spec opcode table (upstream plan Phase 3 follow-up) |
 | `validate --proto P` | Round-trip validation: IR → PCAP → tshark → IR → compare |
@@ -229,6 +230,21 @@ See [Nix Packaging](docs/nix-packaging.md) for flake outputs and source pinning.
 | [Inconsistency Analysis](docs/inconsistency-analysis.md) | Root causes of cross-source disagreements, worked examples |
 | [IR as Standard](docs/ir-as-standard.md) | Positioning the IR as a universal protocol header format |
 | [Upstream Contribution](docs/upstream-contribution.md) | Shipping to upstreams: overlay patches (libpcap/etherparse), scapy gap-set kits (`upstream/scapy/`), Wireshark dissectors |
+
+### DPDK header kits
+
+`upstream/dpdk/<name>/` holds a hand-finished DPDK `lib/net` header that
+could be submitted upstream, with what proves it: `checks.c` (decode and
+encode against wire bytes placed by hand from the specification),
+`layout_asserts.h`, `integration.patch`, `commit-msg.txt`. `nix build
+.#proto-audit-dpdk-kits` proves each kit on both byte orders (the
+big-endian check is cross-compiled and run under QEMU), compares it with
+the IR, and runs DPDK's `devtools/checkpatches.sh` on the composed commit.
+Start from `upstream/dpdk/erspan/README.md`, which also records the one
+layout rule the `dpdk` generator follows: bit-field containers are one
+octet, and a field crossing an octet boundary is split into per-octet
+members (as the MPLS label is in `rte_mpls.h`), because a C bit-field
+cannot name a sub-field that is contiguous only in the wire value.
 
 ## Project Layout
 
