@@ -709,6 +709,16 @@
           inherit pkgs protoAuditSources proto-audit-bin;
         };
 
+        # DPDK header kits: each hand-finished upstream candidate is
+        # proven on both byte orders, compared with the IR, and run
+        # through DPDK's checkpatches.sh (nix/proto-audit-dpdk-kits.nix).
+        proto-audit-dpdk-kits = import ./nix/proto-audit-dpdk-kits.nix {
+          inherit pkgs protoAuditSources proto-audit;
+          kits = {
+            erspan = ./samples/proto_audit/upstream/dpdk/erspan;
+          };
+        };
+
         # tshark from Wireshark master — the empirical oracle for
         # protocols whose dissectors are newer than the released
         # wireshark-cli (4.6.x), e.g. GUE (packet-gue.c, 2026-11).
@@ -1537,7 +1547,7 @@
           # Usage: nix run .#proto-audit -- list
           #        nix run .#proto-audit -- compare --proto IPv4
           #        nix build .#proto-audit-report
-          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-wireshark-check proto-audit-tshark-master proto-audit-mutation-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-crosscheck-gate proto-audit-variant-gate proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-scapy-handwritten proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin proto-audit-ais-plugin proto-audit-nats-plugin;
+          inherit proto-audit proto-audit-bin proto-audit-report proto-audit-c-check proto-audit-wireshark-check proto-audit-dpdk-kits proto-audit-tshark-master proto-audit-mutation-check proto-audit-validate-all proto-audit-pcap-coverage proto-audit-crosscheck-gate proto-audit-variant-gate proto-audit-pcap-roundtrip proto-audit-scapy-crossgen proto-audit-scapy-stack proto-audit-scapy-build proto-audit-scapy-pkg proto-audit-scapy-handwritten proto-audit-wireshark-plugin proto-audit-falcon-plugin proto-audit-dsa-plugin proto-audit-srp-plugin proto-audit-sas-plugin proto-audit-gue-plugin proto-audit-netconf-plugin proto-audit-phonet-plugin proto-audit-ais-plugin proto-audit-nats-plugin;
 
           # ===================================================================
           # XDP2 Rust Reimplementation
