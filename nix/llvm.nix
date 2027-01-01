@@ -16,13 +16,15 @@
 
 { pkgs
 , lib
-, llvmVersion ? 18  # Default to LLVM 18 for API stability
+, llvmVersion ? 20  # Default to LLVM 20 (the oldest nixpkgs still ships)
 }:
 
 let
   # Select llvmPackages based on version parameter
-  # Pin to LLVM 18 by default to avoid API incompatibilities between versions
-  # LLVM 21's TrailingObjects.h has breaking changes that affect clang headers
+  # Pin to one version by default to avoid API incompatibilities between
+  # versions: LLVM 21's TrailingObjects.h has breaking changes that affect
+  # the clang headers the xdp2-compiler builds against. nixpkgs removed
+  # llvmPackages_18 (unmaintained), so the default is 20.
   llvmPackages =
     if llvmVersion == null then
       pkgs.llvmPackages
