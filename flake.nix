@@ -116,6 +116,13 @@
         # ByteExact ratchet floor for the round-trip gate (roundtrip_baseline)
         roundtripBaselineMin =
           lib.toInt (lib.fileContents ./samples/proto_audit/roundtrip_baseline);
+        # C-check ceiling for kernel-header-reference failures: a header
+        # that only #includes a kernel-internal one cannot compile outside
+        # the kernel's own build. The ceiling moves only with the pinned
+        # kernel tree — 7.4's net/mld.h uses the kernel-internal u16 type,
+        # which took mld, mldv2_query and mldv2_report from compiling to
+        # not (107 -> 110) — never with a generator change.
+        cCheckReferenceMax = 110;
         # Scapy cross-gen pass-count ratchet floor (scapy-generation-plan
         # Phase 0.5). Update upward as generator fixes land.
         scapyCrossgenBaselineMin =
@@ -743,8 +750,10 @@
           failed=0
           reference=0
           reference_failed=0
+          headers=0
           for h in $out/headers/*.h; do
             [ -f "$h" ] || continue
+            headers=$((headers + 1))
             base=$(basename "$h" .h)
             if ! grep -qE '^struct .*\{$|__attribute__\(\(packed\)\)' "$h"; then
               reference=$((reference + 1))
@@ -795,17 +804,20 @@
               reference_failed=$((reference_failed + 1))
             fi
           done < $out/logs/failures.txt 2>/dev/null || true
-          ir_generated=$((passed + struct_failed))
+          # Struct-bearing headers are every header that is not a
+          # kernel-header-reference one. `passed` is not that count: a
+          # reference header that happens to compile passes as well.
+          ir_generated=$((headers - reference))
           echo "Compile test: $passed passed, $failed failed" | tee $out/logs/summary.txt
           echo "IR-generated (struct-bearing) headers: $ir_generated, failed: $struct_failed" | tee -a $out/logs/summary.txt
-          echo "Kernel-header-reference headers (not standalone-compilable; ratchet <= 107): $reference, failed: $reference_failed" | tee -a $out/logs/summary.txt
+          echo "Kernel-header-reference headers (not standalone-compilable; ratchet <= ${toString cCheckReferenceMax}): $reference, failed: $reference_failed" | tee -a $out/logs/summary.txt
           echo "Compile test results in $out/logs/"
           if [ "$struct_failed" -ne 0 ]; then
             echo "C header compile test FAILED ($struct_failed IR-generated headers): $out/logs/compile.log" >&2
             exit 1
           fi
-          if [ "$reference_failed" -gt 107 ]; then
-            echo "C header compile test FAILED: kernel-header-reference failures grew past the ratchet ($reference_failed > 107)" >&2
+          if [ "$reference_failed" -gt ${toString cCheckReferenceMax} ]; then
+            echo "C header compile test FAILED: kernel-header-reference failures grew past the ratchet ($reference_failed > ${toString cCheckReferenceMax})" >&2
             exit 1
           fi
         '';
