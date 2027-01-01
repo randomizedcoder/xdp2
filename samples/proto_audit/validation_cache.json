@@ -2969,10 +2969,10 @@
   },
   "QUIC_Retry": {
     "validation_tier": "Gold",
-    "fields_agree": 8,
-    "total_fields": 8,
-    "fields_mismatch": 0,
-    "timestamp": "1798741040"
+    "fields_agree": 2,
+    "total_fields": 12,
+    "fields_mismatch": 5,
+    "timestamp": "1798764388"
   },
   "QinQ": {
     "validation_tier": "Gold",
