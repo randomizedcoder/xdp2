@@ -516,6 +516,29 @@ pub(crate) const TEMPLATE_IR_TREE_CLAIMS: &[&str] = &[
     // preference dispatches SMB2 through the carrier.
     "SMB2",
     // HTTP stayed rejected — see the retired-claims note above.
+
+    // ir-def-quality batch 15: the targeted walk's absent-def rows.
+    // Batch 14 named the row's protocol as decode-as target for the
+    // first time, and the generic walk already parses most of these
+    // templates under the protocol's other name (NTS is an NTP packet
+    // with RFC 8915 extension fields, VXLAN-GPB is the VXLAN header,
+    // PFC is MAC Control opcode 0x0101, FCoE_Init is FIP, gPTP is PTP,
+    // RTP_OPUS is an RTP header) — but no source has a def under the
+    // row's own name, so the targeted walk filled the layer with the
+    // 0-field anchor and every P1 field gapped. The claim is tshark's
+    // own dissection of the row's template, as for the rows above.
+    // Slot overrides where tshark's layer carries another name:
+    // SixInFour (the payload IS the IPv6 packet — RFC 4214, the
+    // SixToFour rule), gPTP and RTP_OPUS (tshark 4.6 dissects both
+    // templates under the base layer). Measured and NOT claimed:
+    // SCTP_Chunk (the claim outranked the curated DATA def whose
+    // proto_id routes S1AP/NGAP — the authored conditional def
+    // `walk_authored_proto` serves it instead) and QUIC_Retry (the
+    // token and integrity tag are variable-length: 2 gaps became 3).
+    "SixInFour", "NTS", "gPTP", "FCoE_Init", "PFC", "QUIC_Initial", "MSDP_SA", "VXLAN_GPB",
+    "EAP_PEAP", "EAP_TTLS", "EAP_TLS", "SFLOW_V5", "LLDP_CDP", "MPLS_TP", "TZSP_V2",
+    "ESP_NULL", "RTP_OPUS", "PWE3", "CIFS", "ISUP", "S7COMM", "SixLoWPAN", "NetFlow v9",
+    "BT AVDTP", "BT SDP", "OCSP_Response", "PROFINET_DCP",
 ];
 
 /// Template-IR claims that need the BITS tree parse
@@ -932,6 +955,15 @@ fn template_claim_slot<'a>(proto: &str, slot: &'a str) -> &'a str {
         // join the P1's one `sender_timestamp` field (the NTP class).
         "OWAMP" => "owamp.test",
         "TWAMP" => "twamp.test",
+        // ir-def-quality batch 15: the IPv6 payload of a 6in4 tunnel is
+        // the whole protocol (the SixToFour rule above); gPTP and
+        // RTP_OPUS dissect under the base layer in tshark 4.6 (no
+        // `gptp` layer, and the Opus payload never dissects without a
+        // decode-as hint — the RTP header is what the row's template
+        // shows).
+        "SixInFour" => "ipv6",
+        "gPTP" => "ptp",
+        "RTP_OPUS" => "rtp",
         _ => slot,
     }
 }
@@ -1723,6 +1755,25 @@ pub(crate) fn collect_rich_ir_candidates(
                 ldef.generation_source = Some("libpcap".to_string());
                 cands.push((source_priority.len(), ldef));
             }
+        }
+    }
+    // An authored conditional def (walk_authored_proto) models a header
+    // whose length depends on earlier fields; no fixed source layout can
+    // (802.15.4: scapy's Dot15d4 is frame control + sequence only, its
+    // addressing lives in subclasses). It joins whenever it is richer than
+    // every source def — the rule build_rich_ir applies to embedded defs —
+    // and the fits-aware walk then tries it first.
+    let richest_source = cands
+        .iter()
+        .filter(|(_, d)| !d.fields.is_empty())
+        .map(|(_, d)| d.fields.len())
+        .max()
+        .unwrap_or(0);
+    if let Some(adef) = crate::generator::pcap::walk_authored_proto(proto) {
+        if adef.fields.len() > richest_source {
+            let mut adef = adef;
+            adef.generation_source = Some("authored".to_string());
+            cands.push((source_priority.len() + 1, adef));
         }
     }
     // Embedded defs only when no source produced fields (same rule as
