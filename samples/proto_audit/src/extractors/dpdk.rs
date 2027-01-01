@@ -17,10 +17,16 @@ use crate::type_mapping::{self, KernelMappings};
 
 use super::kernel;
 
+/// Marker left in place of `__rte_packed_end` by the first pass.
+const DPDK_PACKED_END: &str = "__DPDK_PACKED_END__";
+
 /// Preprocess DPDK header content so the kernel C parser can handle it.
 ///
 /// Normalizes:
-/// - `__rte_packed_begin` / `__rte_packed_end` → stripped
+/// - `__rte_packed_begin` → stripped; the outer struct's `__rte_packed_end`
+///   → `__attribute__((packed))` (so the parser lays members out back to
+///   back after a bitfield group instead of aligning the next multi-byte
+///   member); nested ones → stripped
 /// - `__rte_aligned(N)` → stripped
 /// - `__extension__` → stripped
 /// - `RTE_BYTE_ORDER == RTE_BIG_ENDIAN` → `__BIG_ENDIAN_BITFIELD`
@@ -31,9 +37,10 @@ fn preprocess_dpdk(content: &str) -> String {
     for line in content.lines() {
         let mut l = line.to_string();
 
-        // Strip DPDK packing macros
+        // Strip DPDK packing macros; the end marker is placed in the
+        // second pass, which knows the outer struct from nested ones.
         l = l.replace("__rte_packed_begin", "");
-        l = l.replace("__rte_packed_end", "");
+        l = l.replace("__rte_packed_end", DPDK_PACKED_END);
         l = l.replace("__extension__", "");
 
         // Strip __rte_aligned(N) annotations
@@ -61,11 +68,31 @@ fn preprocess_dpdk(content: &str) -> String {
 
     for l in &lines {
         let trimmed = l.trim();
+        // `struct __rte_packed_begin {` leaves a double space once the
+        // macro is stripped; compare with runs of whitespace folded.
+        let folded = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+        let packed_close = format!("}} {};", DPDK_PACKED_END);
+        if folded == packed_close {
+            if anon_depth.is_empty() {
+                result.push_str("} __attribute__((packed));\n");
+            } else if let Some(depth) = anon_depth.last_mut() {
+                // A nested closer: just the wrapper's `};`.
+                if *depth == 0 {
+                    anon_depth.pop();
+                    if anon_depth.is_empty() {
+                        in_union = false;
+                    }
+                } else {
+                    *depth -= 1;
+                }
+            }
+            continue;
+        }
 
         // Detect anonymous union/struct opener (no field name after {)
-        if trimmed == "union {" || trimmed == "struct {" {
+        if folded == "union {" || folded == "struct {" {
             if anon_depth.is_empty() {
-                in_union = trimmed == "union {";
+                in_union = folded == "union {";
             }
             anon_depth.push(0);
             continue; // skip this line
@@ -78,7 +105,8 @@ fn preprocess_dpdk(content: &str) -> String {
                     *depth += 1;
                 }
             }
-            if trimmed == "};" {
+            // A closer may carry a trailing comment (`}; /* end ... */`).
+            if folded == "};" || folded.starts_with("}; ") {
                 if let Some(depth) = anon_depth.last_mut() {
                     if *depth == 0 {
                         anon_depth.pop(); // closing }; matches our anonymous wrapper
@@ -279,3 +307,102 @@ struct __rte_aligned(2) __rte_packed_begin rte_ipv4_hdr {
         assert!(output.contains("rte_foo"));
     }
 }
+
+#[cfg(test)]
+mod union_layout_tests {
+    use super::*;
+
+    /// A DPDK-style bitfield union: whole container plus an anonymous
+    /// struct of bitfields whose order follows RTE_BYTE_ORDER.
+    fn union(container: &str, whole: &str, bitfields: &[(&str, u32)], next: &str) -> String {
+        let mut out = String::new();
+        out.push_str("\t__extension__\n\tunion {\n");
+        out.push_str(&format!("\t\t{} {};\n", container, whole));
+        out.push_str("\t\tstruct {\n#if RTE_BYTE_ORDER == RTE_LITTLE_ENDIAN\n");
+        for (n, w) in bitfields.iter().rev() {
+            out.push_str(&format!("\t\t\t{} {}:{};\n", container, n, w));
+        }
+        out.push_str("#elif RTE_BYTE_ORDER == RTE_BIG_ENDIAN\n");
+        for (n, w) in bitfields {
+            out.push_str(&format!("\t\t\t{} {}:{};\n", container, n, w));
+        }
+        out.push_str("#endif\n\t\t};\n\t};\n");
+        out.push_str(next);
+        out
+    }
+
+    fn layout(header_body: &str, struct_name: &str) -> Vec<(String, u32, u32)> {
+        let content = format!(
+            "#include <stdint.h>\n#include <rte_byteorder.h>\nstruct __rte_packed_begin {} {{\n{}}} __rte_packed_end;\n",
+            struct_name, header_body
+        );
+        let def = extract_protocol(&content, struct_name, "rte_test.h")
+            .unwrap()
+            .unwrap();
+        def.fields
+            .iter()
+            .map(|f| (f.name.clone(), f.offset_bits, f.size_bits))
+            .collect()
+    }
+
+    #[test]
+    fn test_union_bitfield_shapes_lay_out_compactly() {
+        // IPv4 shape: 8-bit container, two bitfields, then a byte.
+        let v = layout(
+            &union("uint8_t", "ab", &[("a", 4), ("b", 4)], "\tuint8_t x;\n"),
+            "rte_t1",
+        );
+        assert_eq!(
+            v,
+            vec![("a".into(), 0, 4), ("b".into(), 4, 4), ("x".into(), 8, 8)],
+            "{v:?}"
+        );
+        // EAP-TLS shape: 8-bit container, four bitfields, then a 32-bit field.
+        let v = layout(
+            &union(
+                "uint8_t",
+                "c",
+                &[("r", 5), ("s", 1), ("m", 1), ("l", 1)],
+                "\trte_be32_t x;\n",
+            ),
+            "rte_t2",
+        );
+        assert_eq!(
+            v,
+            vec![
+                ("r".into(), 0, 5),
+                ("s".into(), 5, 1),
+                ("m".into(), 6, 1),
+                ("l".into(), 7, 1),
+                ("x".into(), 8, 32)
+            ],
+            "{v:?}"
+        );
+        // DCBX shape: 16-bit container, 7+9 bitfields, then a 3-byte array.
+        let v = layout(
+            &union("uint16_t", "c", &[("t", 7), ("l", 9)], "\tuint8_t x[3];\n"),
+            "rte_t3",
+        );
+        assert_eq!(
+            v,
+            vec![("t".into(), 0, 7), ("l".into(), 7, 9), ("x".into(), 16, 24)],
+            "{v:?}"
+        );
+        // A lone bitfield with a filler: whole byte, then a byte.
+        let v = layout(
+            &union(
+                "uint8_t",
+                "a_reserved_3",
+                &[("a", 3), ("reserved_3", 5)],
+                "\tuint8_t x;\n",
+            ),
+            "rte_t4",
+        );
+        assert_eq!(
+            v,
+            vec![("a".into(), 0, 3), ("reserved_3".into(), 3, 5), ("x".into(), 8, 8)],
+            "{v:?}"
+        );
+    }
+}
+

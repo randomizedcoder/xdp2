@@ -175,8 +175,14 @@ pub(crate) fn cmd_generate(
             generator::generate_wireshark_c_scaffold_with_layer(&protocol_def, &layer)
         }
         "xdp2-rs" => generator::generate_xdp2_rs(&protocol_def),
+        "dpdk" => generator::generate_dpdk_header(&protocol_def)
+            .map_err(|e| anyhow::anyhow!("{}", e))?,
+        "dpdk-check" => {
+            generator::generate_dpdk_runtime_check(&protocol_def, &generator::DpdkOptions::default())
+                .map_err(|e| anyhow::anyhow!("{}", e))?
+        }
         _ => anyhow::bail!(
-            "Unknown target '{}'. Valid targets: c, etherparse, scapy, kaitai, pcap, wireshark, wireshark-c, xdp2-rs",
+            "Unknown target '{}'. Valid targets: c, etherparse, scapy, kaitai, pcap, wireshark, wireshark-c, xdp2-rs, dpdk, dpdk-check",
             target
         ),
     };

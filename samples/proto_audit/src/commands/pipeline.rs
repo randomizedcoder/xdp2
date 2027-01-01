@@ -256,8 +256,20 @@ fn crossgen_one(
     proto: &str,
     target: &str,
     paths: &SourcePaths,
+    ir_source: Option<&str>,
 ) -> Option<CrossGenResult> {
-    let ir = match build_rich_ir(proto, paths) {
+    // With an explicit source the IR is that source's definition alone,
+    // so a comparison does not depend on which definition is richest.
+    let ir = match ir_source.map(|source| {
+        try_extract(source, proto, paths).ok_or_else(|| {
+            anyhow::anyhow!("source '{}' has no definition for {}", source, proto)
+        })
+    }) {
+        Some(Ok(ir)) => Ok(ir),
+        Some(Err(e)) => Err(e),
+        None => build_rich_ir(proto, paths),
+    };
+    let ir = match ir {
         Ok(ir) => ir,
         Err(e) => {
             return Some(CrossGenResult {
@@ -356,6 +368,181 @@ fn crossgen_one_with_ir(
                     failure_class: None,
                     quality_flags: Vec::new(),}),
             }
+        }
+        "dpdk" => {
+            // Generate a DPDK lib/net header and read it back with the DPDK
+            // extractor, so byte-exactness is proven through DPDK's own
+            // definition form. A layout one packed struct cannot carry is
+            // refused, never approximated.
+            let opts = generator::DpdkOptions::default();
+            // A hand-finished header (an upstream kit) is compared in place
+            // of the scaffold; the IR must still be a layout the generator
+            // accepts, so the scaffold is generated and then set aside.
+            let header_override = paths
+                .dpdk_header
+                .as_ref()
+                .map(|p| std::fs::read_to_string(p).map_err(|e| format!("{}: {}", p.display(), e)));
+            let generated = match generator::generate_dpdk_header_with(&ir, &opts) {
+                Ok(g) => match header_override {
+                    Some(Ok(h)) => h,
+                    Some(Err(e)) => {
+                        return Some(CrossGenResult {
+                            target: target.to_string(),
+                            passed: false,
+                            original_fields: ir.fields.len(),
+                            roundtrip_fields: 0,
+                            fields_agree: 0,
+                            fields_mismatch: 0,
+                            error: Some(e),
+                            splits_covered: 0,
+                            field_diffs: Vec::new(),
+                            failure_class: Some("unsupported-layout".to_string()),
+                            quality_flags: Vec::new(),
+                        });
+                    }
+                    None => g,
+                },
+                Err(e) => {
+                    return Some(CrossGenResult {
+                        target: target.to_string(),
+                        passed: false,
+                        original_fields: ir.fields.len(),
+                        roundtrip_fields: 0,
+                        fields_agree: 0,
+                        fields_mismatch: 0,
+                        error: Some(e.to_string()),
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: Some("unsupported-layout".to_string()),
+                        quality_flags: Vec::new(),
+                    });
+                }
+            };
+            let stem = generator::dpdk_header_stem(&ir, &opts);
+            let struct_name = generator::dpdk_struct_name(&ir, &opts);
+            let roundtrip = extractors::dpdk::extract_protocol(
+                &generated,
+                &struct_name,
+                &format!("{}.h", stem),
+            );
+            let roundtrip_def = match roundtrip {
+                Ok(Some(d)) => d,
+                Ok(None) => {
+                    return Some(CrossGenResult {
+                        target: target.to_string(),
+                        passed: false,
+                        original_fields: ir.fields.len(),
+                        roundtrip_fields: 0,
+                        fields_agree: 0,
+                        fields_mismatch: 0,
+                        error: Some("re-extraction found no struct".to_string()),
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: Some("roundtrip-mismatch".to_string()),
+                        quality_flags: Vec::new(),
+                    });
+                }
+                Err(e) => {
+                    return Some(CrossGenResult {
+                        target: target.to_string(),
+                        passed: false,
+                        original_fields: ir.fields.len(),
+                        roundtrip_fields: 0,
+                        fields_agree: 0,
+                        fields_mismatch: 0,
+                        error: Some(format!("re-extraction failed: {}", e)),
+                        splits_covered: 0,
+                        field_diffs: Vec::new(),
+                        failure_class: Some("roundtrip-mismatch".to_string()),
+                        quality_flags: Vec::new(),
+                    });
+                }
+            };
+            // Members the generator added (reserved fillers) are fine; every
+            // IR field must come back at its offset and size, either as one
+            // member or as the parts a field that crosses byte boundaries is
+            // split into (`x_msb`, `x_mid`, `x_lsb`) tiling it exactly.
+            let mut field_diffs = Vec::new();
+            let mut splits_covered = 0usize;
+            for f in &ir.fields {
+                let key = generator::dpdk_snake(&f.name);
+                let expected = format!("offset {} size {}", f.offset_bits, f.size_bits);
+                let actual = roundtrip_def
+                    .fields
+                    .iter()
+                    .find(|r| generator::dpdk_snake(&r.name) == key);
+                let exact = |r: &ir::FieldDef| r.offset_bits == f.offset_bits && r.size_bits == f.size_bits;
+                if actual.is_some_and(|r| exact(r)) {
+                    continue;
+                }
+                // Parts of a split field, in wire order.
+                let mut parts: Vec<&ir::FieldDef> = roundtrip_def
+                    .fields
+                    .iter()
+                    .filter(|r| {
+                        let n = generator::dpdk_snake(&r.name);
+                        ["_msb", "_mid", "_lsb"]
+                            .iter()
+                            .any(|s| n == format!("{}{}", key, s))
+                    })
+                    .collect();
+                parts.sort_by_key(|r| r.offset_bits);
+                let end = f.offset_bits + f.size_bits;
+                let mut at = f.offset_bits;
+                let tiled = parts.len() >= 2
+                    && parts.iter().all(|p| {
+                        let ok = p.offset_bits == at;
+                        at += p.size_bits;
+                        ok
+                    })
+                    && at == end;
+                if tiled {
+                    splits_covered += 1;
+                    continue;
+                }
+                let (issue, actual_text) = match (actual, parts.first()) {
+                    (Some(r), _) => (
+                        "layout",
+                        format!("offset {} size {}", r.offset_bits, r.size_bits),
+                    ),
+                    (None, Some(_)) => (
+                        "layout",
+                        format!(
+                            "split into {} parts covering bits {}-{}",
+                            parts.len(),
+                            parts[0].offset_bits,
+                            parts.iter().map(|p| p.offset_bits + p.size_bits).max().unwrap_or(0)
+                        ),
+                    ),
+                    (None, None) => ("presence", "absent".to_string()),
+                };
+                field_diffs.push(CrossGenFieldDiff {
+                    name: f.name.clone(),
+                    offset_bits: f.offset_bits,
+                    size_bits: f.size_bits,
+                    issue: issue.to_string(),
+                    expected,
+                    actual: actual_text,
+                });
+            }
+            let passed = field_diffs.is_empty();
+            Some(CrossGenResult {
+                target: target.to_string(),
+                passed,
+                original_fields: ir.fields.len(),
+                roundtrip_fields: roundtrip_def.fields.len(),
+                fields_agree: (ir.fields.len() - field_diffs.len()) as u32,
+                fields_mismatch: field_diffs.len() as u32,
+                error: if field_diffs.is_empty() {
+                    None
+                } else {
+                    Some("re-extracted layout differs from the IR".to_string())
+                },
+                splits_covered: splits_covered as u32,
+                field_diffs,
+                failure_class: (!passed).then(|| "roundtrip-mismatch".to_string()),
+                quality_flags: Vec::new(),
+            })
         }
         "c" => {
             // Use synthetic generator which embeds a parseable struct definition
@@ -2027,8 +2214,12 @@ pub(crate) fn cmd_crossgen(
     update_cache: bool,
     no_regressions: bool,
     json_output: bool,
+    ir_source: Option<&str>,
     paths: &SourcePaths,
 ) -> Result<()> {
+    if ir_source.is_some() && proto == "all" {
+        anyhow::bail!("--ir-source applies to a single --proto");
+    }
     let targets: Vec<&str> = if target == "all" {
         vec!["etherparse", "c", "scapy", "kaitai", "pcap", "libpcap", "omi", "suricata"]
     } else {
@@ -2044,7 +2235,7 @@ pub(crate) fn cmd_crossgen(
     // Single protocol mode
     let mut results = Vec::new();
     for &t in &targets {
-        match crossgen_one(proto, t, paths) {
+        match crossgen_one(proto, t, paths, ir_source) {
             Some(r) => results.push(r),
             None => {
                 eprintln!("  [-] {} → not applicable", t);
@@ -2257,7 +2448,7 @@ fn crossgen_batch(
                                 }),
                             }
                         }
-                        None => crossgen_one(name, t, paths),
+                        None => crossgen_one(name, t, paths, None),
                     };
                     if let Some(r) = r {
                         proto_results.push(r);
