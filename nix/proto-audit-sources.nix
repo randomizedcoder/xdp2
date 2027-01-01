@@ -242,12 +242,12 @@ let
   # IANA registry CSVs (fetched at eval time, used by ianaRegistries derivation)
   ianaProtocolNumbers = pkgs.fetchurl {
     url = "https://www.iana.org/assignments/protocol-numbers/protocol-numbers-1.csv";
-    hash = "sha256-5wTuFOaTR2gbOmJxrwIZWpdBI2B0/DEUSeuwMhAb3yw=";
+    hash = "sha256-ujf+Ck4B5F/hcvISreN7kI9NVrurC+mpdCO8+5uCcak=";
   };
 
   ianaEthertypes = pkgs.fetchurl {
     url = "https://www.iana.org/assignments/ieee-802-numbers/ieee-802-numbers-1.csv";
-    hash = "sha256-O0yeuvYiUB+LjvDsDSLBQziyDPatkTF/AJN3ceiCz0w=";
+    hash = "sha256-R+S3m+Gx1wooJRn1HoJK9UxQMpouJitrRGFVoGqdQ14=";
   };
 in
 {

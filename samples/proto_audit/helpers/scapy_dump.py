@@ -110,23 +110,26 @@ def get_packet_class(name):
             pass
     from scapy.packet import Packet
 
-    # Recursive search through all subclasses
-    def search(cls):
+    def walk(cls):
         for sub in cls.__subclasses__():
-            # Class-name contract (scapy-generation-plan.md 1.2): generated
-            # classes carry PROTOCOL_NAME = "<canonical>" — resolve it so
-            # the canonical name (UDP-Lite) finds the class (UDPLite) even
-            # when canonical_to_pascal strips separators
-            if sub.__name__ == name:
-                return sub
-            if getattr(sub, 'PROTOCOL_NAME', None) == name:
-                return sub
-            found = search(sub)
-            if found is not None:
-                return found
-        return None
+            yield sub
+            yield from walk(sub)
 
-    return search(Packet)
+    # Generated classes carry PROTOCOL_NAME = "<canonical>" (class-name
+    # contract, scapy-generation-plan.md 1.2) and resolve by it first: the
+    # canonical name (UDP-Lite) finds the class (UDPLite) even when
+    # canonical_to_pascal strips separators, and a generated class that
+    # shares its name with a Scapy native (SNAP, CDP) is never displaced by
+    # it — the native is only a fallback. A first-match walk of
+    # __subclasses__() made that depend on class-definition order, which
+    # Scapy 2.8 changed for scapy.layers.l2.
+    for sub in walk(Packet):
+        if getattr(sub, 'PROTOCOL_NAME', None) == name:
+            return sub
+    for sub in walk(Packet):
+        if sub.__name__ == name:
+            return sub
+    return None
 
 
 def field_is_le(field):
@@ -355,9 +358,14 @@ def _split_top(text, sep):
     return parts
 
 
-def dump_protocol(name):
-    """Dump a single protocol's fields as JSON."""
-    cls = get_packet_class(name)
+def dump_protocol(name, cls=None):
+    """Dump a single protocol's fields as JSON.
+
+    `cls` is the class to dump when the caller already has it (a module
+    loaded with --extra); otherwise it is looked up by name.
+    """
+    if cls is None:
+        cls = get_packet_class(name)
     if cls is None:
         print(json.dumps({"error": f"Unknown protocol: {name}"}), file=sys.stderr)
         sys.exit(1)
@@ -840,6 +848,26 @@ def stack_test(module_path, canonical, legs_json):
         }))
 
 
+def module_class(mod, name):
+    """The Packet subclass a generated module defines for the canonical
+    protocol `name`. By PROTOCOL_NAME first (class-name contract,
+    scapy-generation-plan.md 1.2): the canonical name ("ITCH v5 AddOrder")
+    is not a Python identifier, so it is never the class's __name__. Only
+    the module's own classes are considered, so a Scapy native that shares
+    the name (SNAP, CDP — defined in scapy.layers.l2) is never picked."""
+    from scapy.packet import Packet
+
+    classes = [v for v in vars(mod).values()
+               if isinstance(v, type) and issubclass(v, Packet)]
+    for v in classes:
+        if getattr(v, 'PROTOCOL_NAME', None) == name:
+            return v
+    for v in classes:
+        if v.__name__ == name:
+            return v
+    return None
+
+
 def _load_leaf_class(module_path, canonical, modname):
     """Load a generated module and return its Packet subclass for
     `canonical` (identified by PROTOCOL_NAME, not the class name — scapy's
@@ -942,8 +970,13 @@ if __name__ == "__main__":
         except Exception as e:
             print(f"Error loading {extra_path}: {e}", file=sys.stderr)
             sys.exit(1)
-        # The class should now be registered in Scapy's class registry
-        dump_protocol(class_name)
+        # Dump the module's own class: Scapy natives sharing the name
+        # must not be picked up instead.
+        cls = module_class(mod, class_name)
+        if cls is None:
+            print(f"Error: {extra_path} defines no class {class_name}", file=sys.stderr)
+            sys.exit(1)
+        dump_protocol(class_name, cls)
     elif arg == "--stack-test" and len(sys.argv) >= 4:
         legs = None
         if "--legs" in sys.argv:

@@ -32,7 +32,7 @@
 
 let
   # Import LLVM configuration — must match what xdp2 was built with
-  llvmConfig = import ./llvm.nix { inherit pkgs; lib = pkgs.lib; llvmVersion = 18; };
+  llvmConfig = import ./llvm.nix { inherit pkgs; lib = pkgs.lib; };
   llvmPackages = llvmConfig.llvmPackages;
 
   # Use unwrapped clang for BPF compilation environment
