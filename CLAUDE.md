@@ -14,7 +14,7 @@ Key targets:
 - `nix build .#proto-audit-crosscheck-gate` — P1/P2 crosscheck acceptance gate: `crosscheck --gold-scan --gate 100` (tshark vs native IR field agreement; the ir-def-quality queue closed at 100% on the generic walk; the targeted walk — batch 14, the protocol named as decode-as target, 509 templates — is ratcheted: compared ≥ 508, coverage ≥ 99.8% — batch 15 closed its queue to QUIC Retry's two end-anchored fields)
 - `nix build .#proto-audit-variant-gate` — non-template instance gate: `crosscheck --variant-scan --gate 100` (scapy rebuilds every conditional Gold template once per discriminator value; each instance crosschecked like a template, plus an instance-count floor)
 - `nix build .#proto-audit-pcap-roundtrip` — pcap round-trip gate: 80% ByteExact share + count ratchet (`roundtrip_baseline`) + per-protocol no-regression vs `roundtrip_cache.json`
-- `nix build .#proto-audit-scapy-crossgen` — scapy class-level cross-gen gate (ratchet `scapy_crossgen_baseline`, currently 418)
+- `nix build .#proto-audit-scapy-crossgen` — scapy class-level cross-gen gate (ratchet `scapy_crossgen_baseline`, currently 559)
 - `nix build .#proto-audit-scapy-stack` — scapy payload-chain gate: generated classes chain through `bind_layers` (ratchet `scapy_stack_baseline`, currently 115)
 - `nix build .#proto-audit-scapy-build` — scapy byte-exact build gate: `bytes(pkt)` from generated defaults must equal the serializer-packed IR (ratchet `scapy_build_baseline`, currently 410)
 - `nix build .#proto-audit-scapy-pkg` — scapy package gate: regenerates the committed `scapy/proto_audit/` tree (217 gap-set modules) from IR, fails on drift, smoke-tests import+build of every class
