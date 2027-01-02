@@ -400,6 +400,9 @@ families:
 **The 4 uncompared** (DTLS_13, DoT, Elasticsearch, NNTP) have a
 zero-field IR: there is a definition but no fields to compare.
 
+The causes of the 57 are written up, with what a patch would change,
+in the [Discrepancy Log](discrepancies.md).
+
 The JSON output of both paths carries, per protocol: `status`,
 `fields_agree`, `total_fields`, `fields_mismatch`, `covered_splits`,
 `uncovered_mismatches`, `ir_fields` and `tshark_fields`; the
