@@ -1125,6 +1125,29 @@ fn diagram_bits(show_name: &str) -> Option<(usize, usize)> {
     Some((first, last - first + 1))
 }
 
+/// [`diagram_bits`] for a field of `size_bytes` bytes, rejecting shownames
+/// that merely look like a diagram.
+///
+/// tshark draws a bitfield's diagram starting at the field's own `pos`
+/// and over at least the field's byte span — exactly it for
+/// `ipv6.version` (8 positions, 1 byte), rounded up to whole 4-bit groups
+/// for `ipv6.flow` (28 positions over 3 bytes). So a diagram is at least
+/// `size * 8` positions wide and its marked bits lie inside that span;
+/// a showname such as "0 = Response In Frame: 5" over a 4-byte field is
+/// neither.
+fn diagram_bits_sized(show_name: &str, size_bytes: u32) -> Option<(usize, usize)> {
+    let (first, len) = diagram_bits(show_name)?;
+    let width = {
+        let (prefix, _) = show_name.split_once(" = ")?;
+        prefix.chars().filter(|c| *c != ' ').count()
+    };
+    let span = size_bytes as usize * 8;
+    if width < span || first + len > span {
+        return None;
+    }
+    Some((first, len))
+}
+
 /// Tree-IR extraction with exact bit placement for bitfield-heavy
 /// dissectors (the RTP codec payload layers: h264/h265 NAL units, mp2t
 /// packets). Two refinements over [`extract_protocol_from_pdml_tree`]:
@@ -1666,6 +1689,36 @@ pub fn to_protocol_def(pdml: &PdmlProtocol) -> ProtocolDef {
 
 /// Convert using explicit mappings.
 pub fn to_protocol_def_with(pdml: &PdmlProtocol, mappings: &TsharkMappings) -> ProtocolDef {
+    to_protocol_def_mode(pdml, mappings, false)
+}
+
+/// Convert a flat [`PdmlProtocol`] for the round-trip comparison in
+/// `validate`: the field set of [`to_protocol_def_with`], with each field
+/// placed by its showname bit diagram when it carries one.
+///
+/// The byte-size conversion gives each sub-byte field the byte span tshark
+/// reports for it — its window — so the fields of one window overlap
+/// instead of matching, and the (offset, size) dedup drops the ones that
+/// share a span outright. For an IPv6 header `version` then claims byte 0
+/// and `tclass` the whole first word, where tshark's dissector has them
+/// at bits 0-3, 4-11 and 12-31. Placed by their diagrams they compare one
+/// to one.
+///
+/// Only the round-trip def is converted this way. The IR itself is built
+/// from tshark templates with the byte-size conversion, and placing those
+/// by diagram would change every template-derived IR; the comparison
+/// reports the difference where it matters (`validation_failures`).
+pub fn to_protocol_def_roundtrip(pdml: &PdmlProtocol) -> ProtocolDef {
+    let mappings = type_mapping::load_tshark_mappings(None)
+        .expect("embedded tshark mappings should always parse");
+    to_protocol_def_mode(pdml, &mappings, true)
+}
+
+fn to_protocol_def_mode(
+    pdml: &PdmlProtocol,
+    mappings: &TsharkMappings,
+    diagrams: bool,
+) -> ProtocolDef {
     let proto_byte_offset = pdml.pos;
     let mut fields = Vec::new();
 
@@ -1690,8 +1743,14 @@ pub fn to_protocol_def_with(pdml: &PdmlProtocol, mappings: &TsharkMappings) -> P
         }
 
         let rel_byte_offset = pf.pos.saturating_sub(proto_byte_offset);
-        let offset_bits = rel_byte_offset * 8;
-        let size_bits = pf.size * 8;
+        let (offset_bits, size_bits) = if diagrams {
+            match diagram_bits_sized(&pf.show_name, pf.size) {
+                Some((first, len)) => (rel_byte_offset * 8 + first as u32, len as u32),
+                None => (rel_byte_offset * 8, pf.size * 8),
+            }
+        } else {
+            (rel_byte_offset * 8, pf.size * 8)
+        };
 
         let field_type = infer_field_type(&pf.name, &pf.show, size_bits, mappings);
         let endian = if size_bits <= 8 {
@@ -2306,5 +2365,87 @@ mod tests {
         assert!(lua_script_args().is_empty());
         std::env::remove_var("PROTO_AUDIT_LUA_DIR");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// tshark 4.6's PDML for an IPv6 header (show names as tshark writes
+    /// them), with one field whose showname merely looks like a diagram.
+    const IPV6_PDML: &str = r#"<pdml version="0" creator="wireshark/4.6.10">
+<packet>
+  <proto name="ipv6" showname="Internet Protocol Version 6" pos="14" size="40">
+    <field name="ipv6.version" showname="0110 .... = Version: 6" size="1" pos="14" value="6" show="6"/>
+    <field name="ipv6.tclass" showname=".... 0000 0000 .... .... .... .... .... = Traffic Class: 0x00" size="4" pos="14" value="60000000" show="0x00000000"/>
+    <field name="ipv6.flow" showname=".... 0000 0000 0000 0000 0000 = Flow Label: 0x00000" size="3" pos="15" value="000000" show="0x00000"/>
+    <field name="ipv6.plen" showname="Payload Length: 0" size="2" pos="18" value="0000" show="0"/>
+    <field name="ipv6.resp_in" showname="0 = Response In Frame: 5" size="4" pos="20" value="00000005" show="5"/>
+  </proto>
+</packet>
+</pdml>"#;
+
+    /// (description, showname, field size in bytes, expected (first bit, bit count))
+    fn diagram_cases() -> Vec<(&'static str, &'static str, u32, Option<(usize, usize)>)> {
+        vec![
+            ("a 4-bit field in a 1-byte window", "0110 .... = Version: 6", 1, Some((0, 4))),
+            ("an 8-bit field in a 4-byte window", ".... 0000 0000 .... .... .... .... .... = Traffic Class: 0x00", 4, Some((4, 8))),
+            (
+                "a 20-bit field whose diagram is rounded up past its 3 bytes",
+                ".... 0000 0000 0000 0000 0000 = Flow Label: 0x00000",
+                3,
+                Some((4, 20)),
+            ),
+            ("a 1-bit field in a 4-byte window", ".... .... 0... .... .... .... .... .... = Transport Error Indicator: 0", 4, Some((8, 1))),
+            ("a diagram with a double space", ".... ..01  0... .... = Slice Type: 7", 2, Some((6, 3))),
+            ("a byte field without a diagram", "Payload Length: 0", 2, None),
+            ("a showname that looks like a 1-bit diagram over 4 bytes", "0 = Response In Frame: 5", 4, None),
+            ("marked bits that would fall outside the field", "0000 0000 0000 0000 .... = Wide: 0", 1, None),
+            ("no separator", "0100 .... Version", 1, None),
+        ]
+    }
+
+    #[test]
+    fn test_diagram_bits_sized() {
+        for (description, showname, size, expected) in diagram_cases() {
+            assert_eq!(diagram_bits_sized(showname, size), expected, "{description}");
+        }
+    }
+
+    fn placements(def: &ProtocolDef) -> Vec<(String, u32, u32)> {
+        def.fields.iter().map(|f| (f.name.clone(), f.offset_bits, f.size_bits)).collect()
+    }
+
+    #[test]
+    fn test_roundtrip_def_places_bitfields_by_their_diagrams() {
+        let packets = parse_pdml(IPV6_PDML).unwrap();
+        let ipv6 = extract_protocol_from_pdml(&packets, "ipv6").unwrap();
+        assert_eq!(
+            placements(&to_protocol_def_roundtrip(&ipv6)),
+            vec![
+                ("ipv6.version".to_string(), 0, 4),
+                ("ipv6.tclass".to_string(), 4, 8),
+                ("ipv6.flow".to_string(), 12, 20),
+                ("ipv6.plen".to_string(), 32, 16),
+                ("ipv6.resp_in".to_string(), 48, 32),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_flat_def_collapses_sub_byte_fields_of_a_window() {
+        // The IR-building conversion gives each field the byte span tshark
+        // reports for it: `version` claims the whole first byte and
+        // `tclass` the whole 4-byte word, overlapping `flow` instead of
+        // matching it. Documented here because it is why the round trip
+        // needs its own conversion.
+        let packets = parse_pdml(IPV6_PDML).unwrap();
+        let ipv6 = extract_protocol_from_pdml(&packets, "ipv6").unwrap();
+        assert_eq!(
+            placements(&to_protocol_def(&ipv6)),
+            vec![
+                ("ipv6.version".to_string(), 0, 8),
+                ("ipv6.tclass".to_string(), 0, 32),
+                ("ipv6.flow".to_string(), 8, 24),
+                ("ipv6.plen".to_string(), 32, 16),
+                ("ipv6.resp_in".to_string(), 48, 32),
+            ]
+        );
     }
 }

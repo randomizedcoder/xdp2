@@ -833,36 +833,52 @@
         '';
 
         # Run round-trip validation for all curated protocols (batch)
+        # IR -> PCAP -> tshark -> compare for every curated protocol, in one
+        # process, and a gate on the result. The non-passing set (fail or
+        # uncompared) must equal samples/proto_audit/validation_failures: a
+        # protocol that starts failing fails the build, and so does a stale
+        # entry (it now passes, or was renamed) so the list stays exact.
+        # Runs through the wrapper so it sees the same default environment
+        # (templates, registries, caches) as every other gate and `nix run`.
         proto-audit-validate-all = pkgs.runCommand "proto-audit-validate-all" {
           nativeBuildInputs = [
-            proto-audit-bin
-            protoAuditSources.scapyPython
-            protoAuditSources.tshark
+            proto-audit
+            pkgs.jq
           ];
         } ''
+          set -euo pipefail
+          export LC_ALL=C
           mkdir -p $out
 
-          # PCAP round-trip plan, inc 7: without the templates env the
-          # all-path SYNTHESIZES pcaps (zero-value headers, e.g. NVMe/TCP
-          # hlen=0) and tshark cannot dissect them — the interactive
-          # `validate --proto NAME` is template-first, so the batch gate
-          # measured a different thing than local runs. Align them.
-          export PROTO_AUDIT_PCAP_TEMPLATES=${protoAuditSources.pcapTemplates}
-          # Lua dissectors for protocols stock Wireshark cannot decode
-          # (scsi.srp for the exported_pdu UpperPDU templates, etc.)
-          export PROTO_AUDIT_LUA_DIR=${proto-audit-bin}/share/proto-audit/lua
-
-          # Run validate-all: validates each protocol's IR→PCAP→tshark round-trip
           proto-audit validate --proto all --tier curated --json \
             ${protoAuditFlags} \
-            > $out/validate_all.json 2>$out/validate.log || true
+            > $out/validate_all.json 2>$out/validate.log
 
-          # Also produce audit baseline for regression tracking
+          # Cross-source audit snapshot, for regression tracking.
           proto-audit audit --json ${protoAuditFlags} \
-            > $out/audit_baseline.json 2>/dev/null || true
+            > $out/audit_baseline.json 2>/dev/null
 
-          echo "Validation results in $out/"
-          echo "Use as baseline: nix build .#proto-audit-validate-all"
+          jq -r '.protocols[] | select(.status != "pass") | .protocol' \
+            $out/validate_all.json | sort -u > $out/non_passing.txt
+          sed '/^$/d' ${./samples/proto_audit/validation_failures} | sort -u > $out/expected.txt
+          # Lines only on the left: newly failing. Lines only on the right: stale.
+          comm -23 $out/non_passing.txt $out/expected.txt > $out/new_failures.txt
+          comm -13 $out/non_passing.txt $out/expected.txt > $out/stale_entries.txt
+
+          total=$(jq '.total' $out/validate_all.json)
+          pass=$(jq '.pass' $out/validate_all.json)
+          echo "validate: $pass of $total pass, $(wc -l < $out/non_passing.txt) known non-passing"
+          if [ -s $out/new_failures.txt ]; then
+            echo "validate: protocols failing that are not in samples/proto_audit/validation_failures:"
+            sed 's/^/  /' $out/new_failures.txt
+            echo "Fix them, or add each to that file in the same change with the reason in the commit."
+          fi
+          if [ -s $out/stale_entries.txt ]; then
+            echo "validate: entries of samples/proto_audit/validation_failures that now pass or no longer exist:"
+            sed 's/^/  /' $out/stale_entries.txt
+            echo "Remove them from that file."
+          fi
+          [ ! -s $out/new_failures.txt ] && [ ! -s $out/stale_entries.txt ]
         '';
 
         # PCAP coverage manifest + gap gate (pcap round-trip plan, Phase 0 —
