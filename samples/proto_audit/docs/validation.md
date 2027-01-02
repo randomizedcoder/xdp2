@@ -62,18 +62,24 @@ encoding we produce is parsed identically by an independent implementation.
 
 **Validation tier:** Gold (round-trip validated).
 
-**Coverage:** 205 of 206 curated protocols are routable (have PCAP generation
-paths). All 496 currently pass Gold validation (validate-all baseline;
-0 errors) — HTTP3 and OPC_DA were closed by our own Lua
+**Coverage:** all 497 curated protocols are routable and tshark dissects
+every one of them: **436 pass, 57 fail, 4 uncompared** (measured by the
+gate, below). HTTP3 and OPC_DA are decoded by our own Lua
 dissectors loaded into every tshark invocation (`PROTO_AUDIT_LUA_DIR`,
 see [Protocol Dissectors](dissectors.md) and `specs/INDEX.md`): 75
 protocols across 17 families had no stock Wireshark 4.6 dissector for
-their wire format, and all of them now validate through the Lua layer
+their wire format, and all of them now round-trip through the Lua layer
 (the SRP (10), SSP/SAS/ATA (8), port-table trio GUE/NATS/NETCONF (3),
 Falcon (9), DSA/EDSA (2), the application family Phonet, AIS, ACME,
 EST, RMON (5), and the namespaced HTTP3 + port-less OPC_DA pair).
-Split-aware comparison tolerates tshark's byte-aligned PDML merging
-sub-byte fields.
+Verdicts and the gate are described under [Verdicts](#verdicts).
+
+**Gate:** `nix build .#proto-audit-validate-all` runs the same command
+through the wrapper (the default environment every other gate sees) and
+requires the non-passing set to equal the checked-in list
+`samples/proto_audit/validation_failures`. A protocol that starts
+failing fails the build; so does a list entry that passes or no longer
+exists, which keeps the list exact.
 
 See sections below for protocol stack construction, field defaults, and
 limitations.
@@ -288,7 +294,7 @@ protocol in a convenient encapsulation.
 | Approach | Protocols | Tier | Quality |
 |----------|-----------|------|---------|
 | Cross-source agreement | 36 Silver-tier | Silver | High confidence on agreed fields |
-| Synthetic round-trip | 112 Gold-validated (205 routable) | Gold | Bit-level correct |
+| Synthetic round-trip | 497 curated (all routable, all dissected) | Gold (dissected) | 436 pass, 57 fail, 4 uncompared; gated against `validation_failures` |
 | Corpus PDML (tshark) | 305 dissectors from 624 PCAPs | Silver | Real traffic, single parser |
 | Corpus cross-source | tshark + Scapy value comparison | Silver+ | Real traffic, two parsers |
 | Cross-generator round-trip | C, etherparse, Scapy, PCAP | Gold | Generator fidelity verified |
@@ -306,19 +312,19 @@ validation it has passed:
 
 | Tier | Criteria | Count | Meaning |
 |------|----------|-------|---------|
-| **Gold** | Synthetic round-trip passes (uncovered_mismatches == 0 && total_fields > 0) | 112 | Wire-level bit-correct |
-| **Silver** | 2+ independent sources agree on field layout | 36 | Independent structural agreement |
-| **Bronze** | Single source, self-consistent (offsets monotonic, no gaps) | 27 | Extractable but unverified |
+| **Gold** | `validate` ran and tshark dissected the generated packet (`validation_cache.json`) | 557 | Round-trip executed; see the status for whether fields agree |
+| **Silver** | 2+ independent sources agree on field layout | 27 | Independent structural agreement |
+| **Bronze** | Single source, self-consistent (offsets monotonic, no gaps) | 37 | Extractable but unverified |
 | **Unvalidated** | No extractable fields yet | 13 + ~8,100 discovered | Discovered but not verified |
 
 A protocol can hold multiple tiers simultaneously (e.g., Gold from round-trip
 AND Silver from cross-source). The displayed tier is the highest achieved.
 
-**Important distinction:** "Routable" (205 protocols have PCAP generation paths)
-is not the same as "Gold-validated" (112 protocols pass round-trip comparison).
-The gap is due to tshark dissection failures and field comparison tolerance
-issues. Split-aware comparison allows Gold when tshark merges sub-byte fields
-but the wire bytes round-trip correctly.
+**Important distinction:** Gold says the round-trip was executed — a PCAP
+was generated from the IR and tshark dissected the target layer. It does
+not say the fields agree; that is the validation *status* (below). The
+cache tier is never downgraded by a later run, so a protocol stays Gold
+once dissected: DTLS is Gold with 0 of 20 fields agreeing.
 
 ---
 
@@ -345,28 +351,63 @@ protocols** across multiple link types and dispatch layers.
 | PPP / ATM / FC / ERF / MPEG_TS | 9/11/224/197/243 | Standalone leaf roots |
 | UpperPDU | 252 | BT_RFCOMM, BT_BNEP, BT_SDP, BT_AVDTP, SCSI, iSER, NTLMSSP, OCSP, Phonet, MCTP, X25, DSA |
 
-#### Gold-Validated Protocols (112)
+#### Verdicts
 
-These protocols have been round-trip validated (IR → PCAP → tshark → IR). Split-aware
-comparison tolerates tshark merging sub-byte fields into byte-aligned PDML fields:
+`validate` compares the IR with the definition tshark produces from the
+generated packet. Every field of each side is placed at its bit offset
+and size, and a field that overlaps fields of the other side without
+matching any is a mismatch. A mismatch is *covered* when the two sides
+describe the same bits with different boundaries — one side's field is
+tiled exactly by fields of the other, or both cover the same region.
 
-AH, ARP, AoE, BACnet, BFD, BGP, CAN, CAN_FD, CAN_XL, CoAP, DCCP, DHCP,
-DHCPv6, DNS, DTLS, Diameter, EAPOL, EIGRP, ERSPAN, ESP, Ethernet, GRE,
-GRE_PPTP, GTP_C, GTP_U, Geneve, HCI_ACL, HCI_CMD, HCI_Event, HCI_ISO,
-HCI_SCO, HSR, HTTP, HomePlug_AV, ICMPv4, ICMPv6, IEC_MMS, IEEE802154,
-IGMP, IGMPv3_Query, IGMPv3_Report, IKEv2, IMAP, IPFIX, IP_in_IP, IPv4,
-IPv6, IPv6_DestOpts, IPv6_EH, IPv6_Fragment, IPv6_ND, IPv6_Routing, ISIS,
-Kafka, Kerberos, L2TP, LACP, LDAP, LDP, LLC, LLMNR, MAC_Control, MLD,
-MLDv2_Query, MODBUS_TCP, MPLS, MQTT, Memcache, NBNS, NTP, NetFlow_v5,
-NetFlow_v9, ONC_RPC, OPC_UA, OSPF, PIM, PPP, PPPoE, PPPoED, QUIC, QinQ,
-RADIUS, RARP, RIP, RSVP, RTCP, RTSP, Redis, SCTP, SIP, SLL, SLL2, SNAP,
-SNMP, SSH, STP, STUN, Skinny, Slow_Protocols, Syslog, TCP, TFTP, TLS,
-UDP, UDPLite, VLAN, VRRP, VXLAN, VXLAN_GPE, WireGuard, iSCSI, mDNS
+| Status | Meaning |
+|--------|---------|
+| `pass` | at least one field was compared and every mismatch is covered |
+| `fail` | at least one mismatch is not covered |
+| `uncompared` | the IR has no fields, so there is nothing to compare |
+| `no_dissect` | the PCAP was generated but tshark did not produce the target layer |
 
-#### Why Some Routable Protocols Aren't Gold
+`validate --proto all` and one process per protocol give identical
+results for all 497 curated protocols. (`--proto all` used to run a
+second, simpler comparison that reported every protocol as passing;
+it runs the same code as the single-protocol path now.) The validator
+is deterministic: repeated runs in one environment do not differ, and
+the gate runs in the wrapper's environment so it measures what
+`nix run .#proto-audit -- validate` measures.
 
-- **NO_DISSECT**: tshark can't dissect the target protocol layer — needs prior negotiation, specific ports, TCP handshake, or context from earlier packets
-- **FAIL**: tshark dissects the packet but field comparison finds uncovered structural differences
+Of the 436 passes, 336 match every compared field exactly and 100 pass
+through covered splits (tshark and the IR draw different boundaries for
+the same bits, as in the IPv6 traffic class and flow label: the kernel's
+`struct ipv6hdr` splits the word into `priority` (4 bits) and
+`flow_lbl` (24), tshark into `tclass` (8) and `flow` (20)).
+
+**The 57 failures** (`samples/proto_audit/validation_failures`) are two
+families:
+
+- **34 protocols where tshark decodes less than the IR defines**, or
+  decodes the layer under a different field structure: the iSCSI family
+  (8), UET (4), the FC and IB families, GOOSE, RSVP, Modbus TCP, SNMP
+  and others. In 35 of the 57 tshark reports fewer fields than the IR
+  has; `fields_missing` in the JSON names them.
+- **23 protocols whose IR is byte-coarse about bit-fields** (RTCP,
+  gRPC, Cassandra, Zigbee, iSCSI, FCP and others). Their IR was built
+  from a tshark template, where a sub-byte field is given the byte
+  span tshark reports for it: `rtcp.version` is 2 bits but the IR says
+  8. The round-trip side places the same field by its bit diagram, so
+  the comparison now sees the difference. Making the IR bit-precise
+  for template-derived protocols is open work.
+
+**The 4 uncompared** (DTLS_13, DoT, Elasticsearch, NNTP) have a
+zero-field IR: there is a definition but no fields to compare.
+
+The causes of the 57 are written up, with what a patch would change,
+in the [Discrepancy Log](discrepancies.md).
+
+The JSON output of both paths carries, per protocol: `status`,
+`fields_agree`, `total_fields`, `fields_mismatch`, `covered_splits`,
+`uncovered_mismatches`, `ir_fields` and `tshark_fields`; the
+single-protocol form adds `audit.field_comparisons` with each
+mismatch and its side.
 
 ### Field Value Defaults
 
@@ -395,8 +436,8 @@ Embedded protos take priority over extracted IR to ensure stack construction wor
 - **TCP/UDP checksums left at zero** — tshark still dissects the packet
   correctly; it flags the checksum as invalid but parses all fields.
 - **Not all protocols have tshark dissectors** — if tshark cannot dissect
-  the target layer, `validate` reports an error rather than a false pass.
-  Only TPLINK_SMARTHOME has no known tshark dissector.
+  the target layer, `validate` reports `no_dissect` rather than a false
+  pass. None of the 497 curated protocols is in that state.
 - **UpperPDU dissection quality varies** — protocols routed via DLT=252
   rely on Wireshark's Upper PDU TLV preamble; tshark may not dissect all
   fields as richly as it would from a native encapsulation.
@@ -426,8 +467,11 @@ XML output, plus a `corpus_summary.json` index.
 # Synthetic round-trip validate a single protocol
 nix run .#proto-audit -- validate --proto TCP
 
-# Round-trip validate all 205 routable protocols
+# Round-trip validate all 497 curated protocols
 nix run .#proto-audit -- validate --proto all
+
+# The gate: fails unless the non-passing set equals validation_failures
+nix build .#proto-audit-validate-all
 
 # Keep the generated PCAP for inspection
 nix run .#proto-audit -- validate --proto IPv4 --keep-pcap /tmp/ipv4.pcap

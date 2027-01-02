@@ -8,6 +8,81 @@ use crate::{
 };
 use super::helpers::*;
 
+/// What one protocol's round trip established.
+///
+/// The status is about the comparison, not the recognition. tshark
+/// dissecting the layer makes a protocol Gold — the crosscheck gate
+/// selects templates by that tier — but a protocol whose fields were
+/// never compared has not been validated, whatever tshark recognised.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ValidateStatus {
+    /// Every compared field agrees, or is a split both sides cover.
+    Pass,
+    /// An IR field disagrees with its round-trip counterpart and is not
+    /// a covered split.
+    Fail,
+    /// Nothing was compared: the IR def has no fields, so its "0/0" is no
+    /// result at all (text protocols whose tshark fields are unsized
+    /// pseudo-views).
+    Uncompared,
+    /// tshark produced no dissection of the target layer.
+    NoDissect,
+}
+
+impl ValidateStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            ValidateStatus::Pass => "pass",
+            ValidateStatus::Fail => "fail",
+            ValidateStatus::Uncompared => "uncompared",
+            ValidateStatus::NoDissect => "no_dissect",
+        }
+    }
+}
+
+/// The result of validating one protocol: IR -> PCAP -> tshark -> compare.
+pub(crate) struct ValidateOutcome {
+    pub status: ValidateStatus,
+    /// The comparison; `None` when tshark did not dissect the layer.
+    pub result: Option<ir::AuditResult>,
+    /// Mismatches that are splits both sides cover.
+    pub covered_splits: u32,
+    pub stack: Vec<String>,
+    pub pcap_bytes: usize,
+    pub ir_fields: usize,
+    pub tshark_fields: usize,
+}
+
+impl ValidateOutcome {
+    /// Mismatches that are not covered splits.
+    pub fn uncovered_mismatches(&self) -> u32 {
+        self.result
+            .as_ref()
+            .map_or(0, |r| r.fields_mismatch.saturating_sub(self.covered_splits))
+    }
+
+    fn tier(&self) -> Option<String> {
+        self.result
+            .as_ref()?
+            .validation_tier
+            .as_ref()
+            .map(|t| t.to_string())
+    }
+
+    fn status_label(&self) -> String {
+        match self.status {
+            ValidateStatus::Pass => "PASS".to_string(),
+            ValidateStatus::Fail => {
+                format!("FAIL ({} uncovered mismatches)", self.uncovered_mismatches())
+            }
+            ValidateStatus::Uncompared => {
+                "UNCOMPARED (the IR def has no fields; nothing was compared)".to_string()
+            }
+            ValidateStatus::NoDissect => "NO_DISSECT (tshark did not dissect the layer)".to_string(),
+        }
+    }
+}
+
 pub(crate) fn cmd_validate(
     proto: &str,
     tier: &str,
@@ -28,269 +103,82 @@ pub(crate) fn cmd_validate(
     let (effective_proto, tshark_dissector) =
         resolve_protocol(proto, tier_filter, &discovered_protos);
 
-    // Step 1: Build rich IR for target protocol
-    let protocol_def = build_rich_ir(&effective_proto, paths)
-        .or_else(|_| {
-            // Fallback for discovered protocols: try tshark extraction directly
-            if let Some(ref dissector) = tshark_dissector {
-                let pcap_path = paths.pcap.as_ref().context("no PCAP path")?;
-                let xml =
-                    extractors::tshark::run_tshark(pcap_path, &paths.tshark_bin, 10)?;
-                let packets = extractors::tshark::parse_pdml(&xml)?;
-                if let Some(pdml) =
-                    extractors::tshark::extract_protocol_from_pdml(&packets, dissector)
-                {
-                    let mut def = extractors::tshark::to_protocol_def(&pdml);
-                    def.name = effective_proto.clone();
-                    return Ok(def);
-                }
-            }
-            anyhow::bail!("Cannot build IR for '{}'", effective_proto)
-        })?;
-    eprintln!(
-        "  [1/5] Built IR for {} ({} fields)",
-        effective_proto,
-        protocol_def.fields.len()
-    );
+    let outcome = validate_one(
+        &effective_proto,
+        tshark_dissector.as_deref(),
+        paths,
+        &discovery_state,
+        keep_pcap.as_deref(),
+        false,
+    )?;
 
-    // Step 2: Build proto map for stack construction
-    let proto_map = build_proto_map(&effective_proto, paths, &discovery_state);
-    eprintln!("  [2/5] Built protocol map ({} entries)", proto_map.len());
-
-    // Step 3: Generate PCAP
-    let pcap_output = generator::generate_pcap_with_discovery(&protocol_def, &proto_map, &discovery_state)
-        .map_err(|e| anyhow::anyhow!("PCAP generation failed: {}", e))?;
-    eprintln!(
-        "  [3/5] Generated PCAP ({} bytes, stack: {})",
-        pcap_output.pcap_bytes.len(),
-        pcap_output.stack.join(" \u{2192} "),
-    );
-
-    // Write to temp file (or keep_pcap path)
-    let pcap_path = if let Some(ref path) = keep_pcap {
-        std::fs::write(path, &pcap_output.pcap_bytes)
-            .with_context(|| format!("writing {}", path.display()))?;
-        eprintln!("       Saved PCAP to {}", path.display());
-        path.clone()
-    } else {
-        let tmp = std::env::temp_dir().join(format!(
-            "proto-audit-{}.pcap",
-            effective_proto.to_lowercase()
-        ));
-        std::fs::write(&tmp, &pcap_output.pcap_bytes)
-            .with_context(|| format!("writing temp PCAP {}", tmp.display()))?;
-        tmp
-    };
-
-    // Step 4: Run tshark on the generated PCAP (with decode-as hints if needed)
-    let hints = extractors::tshark::decode_as_hints(&effective_proto);
-    let hint_refs: Vec<&str> = hints.iter().map(|s| *s).collect();
-    let xml = extractors::tshark::run_tshark_with_hints(&pcap_path, &paths.tshark_bin, 1, &hint_refs)
-        .context("running tshark on generated PCAP")?;
-    let packets = extractors::tshark::parse_pdml(&xml)
-        .context("parsing tshark PDML output")?;
-    eprintln!("  [4/5] tshark parsed {} packet(s){}", packets.len(),
-        if hints.is_empty() { String::new() } else { format!(" (decode-as: {})", hints.join(", ")) });
-
-    // Find the target protocol in tshark output
-    let dissector = tshark_dissector.or_else(|| {
-        name_mapping::find_by_canonical(&effective_proto)
-            .and_then(|n| n.tshark.map(|s| s.to_string()))
-    });
-
-    let tshark_proto = dissector
-        .as_deref()
-        .and_then(|d| extractors::tshark::extract_protocol_from_pdml(&packets, d))
-        // Fallback: try dissector names from decode-as hints (e.g., TWAMP->twamp.test)
-        .or_else(|| {
-            hints.iter().find_map(|hint| {
-                hint.rsplit(',').next().and_then(|dname| {
-                    extractors::tshark::extract_protocol_from_pdml(&packets, dname)
-                })
-            })
-        })
-        // Fallback: try PDML name alias (for protocols where tshark layer name differs)
-        .or_else(|| {
-            extractors::tshark::pdml_name_alias(&effective_proto)
-                .and_then(|alias| extractors::tshark::extract_protocol_from_pdml(&packets, alias))
+    if json_output {
+        let mut output = serde_json::json!({
+            "protocol": effective_proto,
+            "status": outcome.status.as_str(),
+            "validation_tier": outcome.tier(),
+            "stack": outcome.stack,
+            "pcap_bytes": outcome.pcap_bytes,
+            "ir_fields": outcome.ir_fields,
+            "tshark_fields": outcome.tshark_fields,
+            "covered_splits": outcome.covered_splits,
+            "uncovered_mismatches": outcome.uncovered_mismatches(),
         });
-    // Bits-claim protocols (TEMPLATE_IR_BITS_CLAIMS): the IR def places
-    // leaf fields by their showname bit diagrams (h264's 1-bit SPS
-    // fields); the flat extractor collapses sub-byte fields to byte
-    // spans, so every field would land as a covered split instead of an
-    // exact slot match. Re-extract with the same tree-bits path the
-    // claim def was built from (falls through to the flat chain when the
-    // bits extraction finds no layer).
-    let tshark_def = (|| -> Option<ir::ProtocolDef> {
-        if !crate::commands::TEMPLATE_IR_BITS_CLAIMS.contains(&effective_proto.as_str()) {
-            return None;
-        }
-        let slot =
-            name_mapping::find_by_canonical(&effective_proto).and_then(|n| n.tshark)?;
-        let tree = extractors::tshark::parse_pdml_tree(&xml).ok()?;
-        let pdml =
-            extractors::tshark::extract_protocol_from_pdml_tree_bits(&tree, slot)?;
-        Some(extractors::tshark::to_protocol_def_bits(&pdml))
-    })()
-    .or_else(|| {
-        // Tree-claim protocols (TEMPLATE_IR_TREE_CLAIMS, batch 4+): the
-        // claim def was built with the TREE extractor, whose wrapper-drop
-        // rules remove named wrappers that overlap their children
-        // (HomePlug-AV's `mmhdr` over mmver/mmtype.lsb/.msb). The flat
-        // extractor keeps only the direct field level — the wrapper
-        // itself — and the split comparison then sees the wrapper
-        // overlapping its own leaf fields on both sides. Re-extract
-        // with the same tree path the claim def was built from (the
-        // dotted-slot subtree rule included), falling through to the
-        // flat chain when the tree finds no layer.
-        if !crate::commands::TEMPLATE_IR_TREE_CLAIMS.contains(&effective_proto.as_str()) {
-            return None;
-        }
-        let slot = name_mapping::find_by_canonical(&effective_proto)
-            .and_then(|n| n.tshark)?;
-        let tree = extractors::tshark::parse_pdml_tree(&xml).ok()?;
-        let pdml = match slot.split_once('.') {
-            Some((base, _)) => extractors::tshark::extract_subtree_from_pdml_tree(&tree, base, slot)
-                .or_else(|| {
-                    extractors::tshark::extract_protocol_from_pdml_tree(&tree, base)
-                        .and_then(|b| subtree_pdml(&b, slot))
-                }),
-            None => extractors::tshark::extract_protocol_from_pdml_tree(&tree, slot),
-        }?;
-        Some(extractors::tshark::to_protocol_def(&pdml))
-    })
-    .or_else(|| {
-        tshark_proto.map(|pdml| extractors::tshark::to_protocol_def(&pdml))
-    });
-    let tshark_def = match tshark_def {
-        Some(def) => def,
-        None => {
-            let msg = format!(
+        if let Some(result) = &outcome.result {
+            output["audit"] = serde_json::to_value(result)?;
+        } else {
+            output["message"] = serde_json::json!(format!(
                 "tshark did not produce a dissection for '{}'. The PCAP was generated \
                  but tshark could not parse the target protocol layer.",
                 effective_proto
-            );
-            eprintln!("  [5/5] {}", msg);
-            // Save as Unvalidated so the protocol is at least tracked in the cache
-            let result = ir::AuditResult {
-                protocol: effective_proto.clone(),
-                sources_present: vec![],
-                sources_missing: vec![],
-                field_comparisons: vec![],
-                total_fields: 0,
-                fields_agree: 0,
-                fields_type_differ: 0,
-                fields_mismatch: 0,
-                fields_missing: 0,
-                validation_tier: Some(discovery::ValidationTier::Unvalidated),
-            };
-            let _ = save_validation_result(&effective_proto, &result);
-            if json_output {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "protocol": effective_proto,
-                        "status": "no_dissect",
-                        "validation_tier": "Unvalidated",
-                        "message": msg,
-                    }))?
-                );
-            }
-            if keep_pcap.is_none() {
-                let _ = std::fs::remove_file(&pcap_path);
-            }
-            return Ok(());
+            ));
         }
-    };
-
-    // Step 5: Compare original IR vs tshark round-trip result
-    let refs: Vec<(&str, &ir::ProtocolDef)> = vec![
-        ("ir", &protocol_def),
-        ("tshark-roundtrip", &tshark_def),
-    ];
-    let mut result = comparator::audit_protocol(&effective_proto, &refs);
-
-    // Count split mismatches that are covered (sub-fields tile exactly or
-    // both sources cover the same bit region).
-    let covered_splits = comparator::count_covered_splits(&result, &protocol_def, &tshark_def);
-    eprintln!("  [5/5] Comparison complete (splits: {} total, {} covered)", result.fields_mismatch, covered_splits);
-
-    // Override validation tier: Gold -- tshark recognized the protocol.
-    // The protocol was found in PDML output, meaning the PCAP round-trip
-    // succeeded. Even if the protocol has 0 extractable fields (e.g.,
-    // Teredo is just a tunnel wrapper), tshark still validated the packet.
-    // Split mismatches (field boundary disagreements) don't block Gold.
-    result.validation_tier = Some(discovery::ValidationTier::Gold);
-
-    // Persist validation result to cache file
-    if let Err(e) = save_validation_result(&effective_proto, &result) {
-        eprintln!("  warning: failed to save validation cache: {}", e);
-    }
-
-    if json_output {
-        let output = serde_json::json!({
-            "protocol": effective_proto,
-            "status": if result.fields_mismatch.saturating_sub(covered_splits) == 0 { "pass" } else { "fail" },
-            "validation_tier": result.validation_tier.as_ref().map(|t| t.to_string()),
-            "stack": pcap_output.stack,
-            "pcap_bytes": pcap_output.pcap_bytes.len(),
-            "ir_fields": protocol_def.fields.len(),
-            "tshark_fields": tshark_def.fields.len(),
-            "covered_splits": covered_splits,
-            "uncovered_mismatches": result.fields_mismatch.saturating_sub(covered_splits),
-            "audit": result,
-        });
         println!("{}", serde_json::to_string_pretty(&output)?);
     } else {
         println!("Round-trip validation: {}", effective_proto);
-        println!("  Stack: {}", pcap_output.stack.join(" \u{2192} "));
-        println!("  PCAP:  {} bytes", pcap_output.pcap_bytes.len());
-        println!("  IR fields:     {}", protocol_def.fields.len());
-        println!("  tshark fields: {}", tshark_def.fields.len());
-        println!(
-            "  Agreement:     {}/{} fields",
-            result.fields_agree, result.total_fields
-        );
-        if result.fields_type_differ > 0 {
-            println!("  Type differ:   {} fields", result.fields_type_differ);
-        }
-        if result.fields_mismatch > 0 {
-            println!("  Mismatch:      {} fields ({} covered splits)", result.fields_mismatch, covered_splits);
-        }
-        if result.fields_missing > 0 {
-            println!("  Missing:       {} fields", result.fields_missing);
-        }
-        println!(
-            "  Status:        {}",
-            if result.fields_mismatch.saturating_sub(covered_splits) == 0 {
-                "PASS"
-            } else {
-                "FAIL"
+        println!("  Stack: {}", outcome.stack.join(" \u{2192} "));
+        println!("  PCAP:  {} bytes", outcome.pcap_bytes);
+        println!("  IR fields:     {}", outcome.ir_fields);
+        println!("  tshark fields: {}", outcome.tshark_fields);
+        if let Some(result) = &outcome.result {
+            println!(
+                "  Agreement:     {}/{} fields",
+                result.fields_agree, result.total_fields
+            );
+            if result.fields_type_differ > 0 {
+                println!("  Type differ:   {} fields", result.fields_type_differ);
             }
-        );
+            if result.fields_mismatch > 0 {
+                println!(
+                    "  Mismatch:      {} fields ({} covered splits)",
+                    result.fields_mismatch, outcome.covered_splits
+                );
+            }
+            if result.fields_missing > 0 {
+                println!("  Missing:       {} fields", result.fields_missing);
+            }
+        }
+        println!("  Status:        {}", outcome.status_label());
 
-        // Show details for mismatches
-        let mismatched: Vec<_> = result
-            .field_comparisons
-            .iter()
-            .filter(|fc| !fc.mismatches.is_empty())
-            .collect();
-        if !mismatched.is_empty() {
-            println!("\n  Field details:");
-            for fc in mismatched {
-                for m in &fc.mismatches {
-                    println!(
-                        "    {} [{}]: expected {}, got {}",
-                        fc.name, m.source, m.expected, m.actual
-                    );
+        // Show details for uncovered mismatches
+        if let Some(result) = &outcome.result {
+            let mismatched: Vec<_> = result
+                .field_comparisons
+                .iter()
+                .filter(|fc| !fc.mismatches.is_empty())
+                .collect();
+            if !mismatched.is_empty() {
+                println!("\n  Field details:");
+                for fc in mismatched {
+                    for m in &fc.mismatches {
+                        println!(
+                            "    {} [{}]: expected {}, got {}",
+                            fc.name, m.source, m.expected, m.actual
+                        );
+                    }
                 }
             }
         }
-    }
-
-    // Clean up temp file if not keeping
-    if keep_pcap.is_none() {
-        let _ = std::fs::remove_file(&pcap_path);
     }
 
     Ok(())
@@ -312,136 +200,336 @@ fn cmd_validate_all(tier: &str, json_output: bool, paths: &SourcePaths) -> Resul
     eprintln!("Validating {} routable protocols...", routable.len());
 
     let mut results: Vec<serde_json::Value> = Vec::new();
-    let mut pass = 0u32;
-    let mut fail = 0u32;
-    let mut error = 0u32;
+    let mut counts: std::collections::BTreeMap<&'static str, u32> = std::collections::BTreeMap::new();
 
     for (i, name) in routable.iter().enumerate() {
         eprint!("\r  [{}/{}] {}...", i + 1, routable.len(), truncate(name, 30));
 
-        // Try to validate (suppress errors for individual protocols)
-        match cmd_validate_single(name, paths, &discovery_state, &discovered_protos) {
-            Ok(result) => {
-                // Use the tier determined by cmd_validate_single (which
-                // accounts for covered splits) rather than raw mismatch count
-                let is_pass = result.validation_tier == Some(discovery::ValidationTier::Gold);
-                if is_pass {
-                    pass += 1;
-                } else {
-                    fail += 1;
-                }
+        // Try to validate (errors for one protocol do not stop the run)
+        match validate_one(name, None, paths, &discovery_state, None, true) {
+            Ok(o) => {
+                *counts.entry(o.status.as_str()).or_insert(0) += 1;
+                let (agree, total, mismatch, tier) = o
+                    .result
+                    .as_ref()
+                    .map_or((0, 0, 0, None), |r| {
+                        (r.fields_agree, r.total_fields, r.fields_mismatch, o.tier())
+                    });
                 results.push(serde_json::json!({
                     "protocol": name,
-                    "status": if is_pass { "pass" } else { "fail" },
-                    "validation_tier": result.validation_tier.as_ref().map(|t| t.to_string()),
-                    "fields_agree": result.fields_agree,
-                    "total_fields": result.total_fields,
-                    "fields_mismatch": result.fields_mismatch,
+                    "status": o.status.as_str(),
+                    "validation_tier": tier,
+                    "fields_agree": agree,
+                    "total_fields": total,
+                    "fields_mismatch": mismatch,
+                    "covered_splits": o.covered_splits,
+                    "uncovered_mismatches": o.uncovered_mismatches(),
+                    "ir_fields": o.ir_fields,
+                    "tshark_fields": o.tshark_fields,
                 }));
             }
-            Err(_) => {
-                error += 1;
+            Err(e) => {
+                *counts.entry("error").or_insert(0) += 1;
                 results.push(serde_json::json!({
                     "protocol": name,
                     "status": "error",
+                    "error": e.to_string(),
                 }));
             }
         }
     }
-    eprintln!("\r  Done: {} pass, {} fail, {} error          ", pass, fail, error);
+    let count = |k: &str| counts.get(k).copied().unwrap_or(0);
+    eprintln!(
+        "\r  Done: {} pass, {} fail, {} uncompared, {} no_dissect, {} error          ",
+        count("pass"),
+        count("fail"),
+        count("uncompared"),
+        count("no_dissect"),
+        count("error")
+    );
 
     if json_output {
         let output = serde_json::json!({
             "total": routable.len(),
-            "pass": pass,
-            "fail": fail,
-            "error": error,
+            "pass": count("pass"),
+            "fail": count("fail"),
+            "uncompared": count("uncompared"),
+            "no_dissect": count("no_dissect"),
+            "error": count("error"),
             "protocols": results,
         });
         println!("{}", serde_json::to_string_pretty(&output)?);
     } else {
         println!("\nBatch Validation Results");
-        println!("  Total:  {}", routable.len());
-        println!("  Pass:   {} (Gold)", pass);
-        println!("  Fail:   {}", fail);
-        println!("  Error:  {}", error);
+        println!("  Total:      {}", routable.len());
+        println!("  Pass:       {}", count("pass"));
+        println!("  Fail:       {}", count("fail"));
+        println!("  Uncompared: {}", count("uncompared"));
+        println!("  No dissect: {}", count("no_dissect"));
+        println!("  Error:      {}", count("error"));
     }
 
     Ok(())
 }
 
-/// Validate a single protocol, returning the AuditResult.
-fn cmd_validate_single(
-    proto: &str,
+/// The status of a comparison. Nothing compared is not a pass: a 0-field
+/// IR def makes "0/0" no result at all, and tshark recognising the layer
+/// says nothing about the fields.
+fn classify(total_fields: u32, mismatches: u32, covered_splits: u32) -> ValidateStatus {
+    if total_fields == 0 {
+        ValidateStatus::Uncompared
+    } else if mismatches.saturating_sub(covered_splits) == 0 {
+        ValidateStatus::Pass
+    } else {
+        ValidateStatus::Fail
+    }
+}
+
+/// Validate one protocol: IR -> PCAP -> tshark -> compare.
+///
+/// `validate --proto NAME` and `validate --proto all` both come here. They
+/// used to be two implementations, and only this one re-extracted the
+/// round-trip def for the bits- and tree-claim protocols; the batch path
+/// compared those 57 protocols against the flat def and disagreed with
+/// the single-protocol figures for every one of them (DTLS: 0 of 20
+/// fields agreeing against 19 of 19).
+///
+/// `quiet` drops the per-step progress lines (the batch loop prints its
+/// own).
+fn validate_one(
+    effective_proto: &str,
+    tshark_dissector: Option<&str>,
     paths: &SourcePaths,
     discovery_state: &DiscoveryState,
-    _discovered_protos: &std::collections::BTreeMap<String, discovery::DiscoveredProtocol>,
-) -> Result<ir::AuditResult> {
-    // Build rich IR
-    let protocol_def = build_rich_ir(proto, paths)?;
+    keep_pcap: Option<&Path>,
+    quiet: bool,
+) -> Result<ValidateOutcome> {
+    let step = |msg: String| {
+        if !quiet {
+            eprintln!("{}", msg);
+        }
+    };
 
-    // Build proto map for PCAP generation
-    let proto_map = build_proto_map(proto, paths, discovery_state);
+    // Step 1: Build rich IR for target protocol
+    let protocol_def = build_rich_ir(effective_proto, paths)
+        .or_else(|_| {
+            // Fallback for discovered protocols: try tshark extraction directly
+            if let Some(dissector) = tshark_dissector {
+                let pcap_path = paths.pcap.as_ref().context("no PCAP path")?;
+                let xml = extractors::tshark::run_tshark(pcap_path, &paths.tshark_bin, 10)?;
+                let packets = extractors::tshark::parse_pdml(&xml)?;
+                if let Some(pdml) =
+                    extractors::tshark::extract_protocol_from_pdml(&packets, dissector)
+                {
+                    let mut def = extractors::tshark::to_protocol_def(&pdml);
+                    def.name = effective_proto.to_string();
+                    return Ok(def);
+                }
+            }
+            anyhow::bail!("Cannot build IR for '{}'", effective_proto)
+        })?;
+    step(format!(
+        "  [1/5] Built IR for {} ({} fields)",
+        effective_proto,
+        protocol_def.fields.len()
+    ));
 
-    // Generate PCAP (with discovery for discovered-tier route resolution)
+    // Step 2: Build proto map for stack construction
+    let proto_map = build_proto_map(effective_proto, paths, discovery_state);
+    step(format!("  [2/5] Built protocol map ({} entries)", proto_map.len()));
+
+    // Step 3: Generate PCAP
     let pcap_output = generator::generate_pcap_with_discovery(&protocol_def, &proto_map, discovery_state)
-        .map_err(|e| anyhow::anyhow!("{}", e))?;
+        .map_err(|e| anyhow::anyhow!("PCAP generation failed: {}", e))?;
+    step(format!(
+        "  [3/5] Generated PCAP ({} bytes, stack: {})",
+        pcap_output.pcap_bytes.len(),
+        pcap_output.stack.join(" \u{2192} "),
+    ));
 
-    // Write temp pcap and run tshark
-    let pcap_path = std::env::temp_dir().join(format!("proto_audit_validate_{}.pcap", proto));
-    std::fs::write(&pcap_path, &pcap_output.pcap_bytes)?;
+    // Write to the requested path, or a temp file
+    let pcap_path: PathBuf = match keep_pcap {
+        Some(path) => {
+            std::fs::write(path, &pcap_output.pcap_bytes)
+                .with_context(|| format!("writing {}", path.display()))?;
+            step(format!("       Saved PCAP to {}", path.display()));
+            path.to_path_buf()
+        }
+        None => {
+            let tmp = std::env::temp_dir().join(format!(
+                "proto-audit-validate-{}.pcap",
+                effective_proto.to_lowercase()
+            ));
+            std::fs::write(&tmp, &pcap_output.pcap_bytes)
+                .with_context(|| format!("writing temp PCAP {}", tmp.display()))?;
+            tmp
+        }
+    };
 
-    let hints = extractors::tshark::decode_as_hints(proto);
+    // Step 4: Run tshark on the generated PCAP (with decode-as hints if needed)
+    let hints = extractors::tshark::decode_as_hints(effective_proto);
     let hint_refs: Vec<&str> = hints.iter().map(|s| *s).collect();
-    let xml = extractors::tshark::run_tshark_with_hints(&pcap_path, &paths.tshark_bin, 1, &hint_refs)?;
-    let _ = std::fs::remove_file(&pcap_path);
+    let xml = extractors::tshark::run_tshark_with_hints(&pcap_path, &paths.tshark_bin, 1, &hint_refs)
+        .context("running tshark on generated PCAP")?;
+    if keep_pcap.is_none() {
+        let _ = std::fs::remove_file(&pcap_path);
+    }
+    let packets = extractors::tshark::parse_pdml(&xml)
+        .context("parsing tshark PDML output")?;
+    step(format!(
+        "  [4/5] tshark parsed {} packet(s){}",
+        packets.len(),
+        if hints.is_empty() {
+            String::new()
+        } else {
+            format!(" (decode-as: {})", hints.join(", "))
+        }
+    ));
 
-    let packets = extractors::tshark::parse_pdml(&xml)?;
-
-    // Find dissector name -- try name_mapping.tshark first, then pdml_name_alias
-    // fallback, then decode_as_hints dissector names (matches interactive validator).
-    let dissector = name_mapping::find_by_canonical(proto)
-        .and_then(|n| n.tshark.map(|s| s.to_string()));
-    let tshark_found = dissector
+    // Find the target protocol in tshark output: the resolved dissector
+    // name, then the decode-as hints' dissector names, then the PDML
+    // name alias.
+    let dissector = tshark_dissector
+        .map(|s| s.to_string())
+        .or_else(|| {
+            name_mapping::find_by_canonical(effective_proto)
+                .and_then(|n| n.tshark.map(|s| s.to_string()))
+        });
+    let tshark_proto = dissector
         .as_deref()
         .and_then(|d| extractors::tshark::extract_protocol_from_pdml(&packets, d))
-        // Fallback: try PDML name alias (for protocols where tshark layer name differs)
-        .or_else(|| {
-            extractors::tshark::pdml_name_alias(proto)
-                .and_then(|alias| extractors::tshark::extract_protocol_from_pdml(&packets, alias))
-        })
-        // Fallback: try decode_as_hints dissector names
         .or_else(|| {
             hints.iter().find_map(|hint| {
                 hint.rsplit(',').next().and_then(|dname| {
                     extractors::tshark::extract_protocol_from_pdml(&packets, dname)
                 })
             })
+        })
+        .or_else(|| {
+            extractors::tshark::pdml_name_alias(effective_proto)
+                .and_then(|alias| extractors::tshark::extract_protocol_from_pdml(&packets, alias))
         });
-    let tshark_recognized = tshark_found.is_some();
 
-    let tshark_def = match tshark_found {
-        Some(pdml) => extractors::tshark::to_protocol_def(&pdml),
-        // No tshark dissection -- use empty def (same as interactive validate).
-        None => ir::ProtocolDef::new(proto, 0),
+    // Bits-claim protocols (TEMPLATE_IR_BITS_CLAIMS): the IR def places
+    // leaf fields by their showname bit diagrams (h264's 1-bit SPS
+    // fields); the flat extractor collapses sub-byte fields to byte
+    // spans, so every field would land as a covered split instead of an
+    // exact slot match. Re-extract with the same tree-bits path the
+    // claim def was built from (falls through to the flat chain when the
+    // bits extraction finds no layer).
+    let tshark_def = (|| -> Option<ir::ProtocolDef> {
+        if !crate::commands::TEMPLATE_IR_BITS_CLAIMS.contains(&effective_proto) {
+            return None;
+        }
+        let slot = name_mapping::find_by_canonical(effective_proto).and_then(|n| n.tshark)?;
+        let tree = extractors::tshark::parse_pdml_tree(&xml).ok()?;
+        let pdml = extractors::tshark::extract_protocol_from_pdml_tree_bits(&tree, slot)?;
+        Some(extractors::tshark::to_protocol_def_bits(&pdml))
+    })()
+    .or_else(|| {
+        // Tree-claim protocols (TEMPLATE_IR_TREE_CLAIMS, batch 4+): the
+        // claim def was built with the TREE extractor, whose wrapper-drop
+        // rules remove named wrappers that overlap their children
+        // (HomePlug-AV's `mmhdr` over mmver/mmtype.lsb/.msb). The flat
+        // extractor keeps only the direct field level — the wrapper
+        // itself — and the split comparison then sees the wrapper
+        // overlapping its own leaf fields on both sides. Re-extract
+        // with the same tree path the claim def was built from (the
+        // dotted-slot subtree rule included), falling through to the
+        // flat chain when the tree finds no layer.
+        if !crate::commands::TEMPLATE_IR_TREE_CLAIMS.contains(&effective_proto) {
+            return None;
+        }
+        let slot = name_mapping::find_by_canonical(effective_proto)
+            .and_then(|n| n.tshark)?;
+        let tree = extractors::tshark::parse_pdml_tree(&xml).ok()?;
+        let pdml = match slot.split_once('.') {
+            Some((base, _)) => extractors::tshark::extract_subtree_from_pdml_tree(&tree, base, slot)
+                .or_else(|| {
+                    extractors::tshark::extract_protocol_from_pdml_tree(&tree, base)
+                        .and_then(|b| subtree_pdml(&b, slot))
+                }),
+            None => extractors::tshark::extract_protocol_from_pdml_tree(&tree, slot),
+        }?;
+        Some(extractors::tshark::to_protocol_def(&pdml))
+    })
+    .or_else(|| {
+        // Every other protocol: the flat field set, each field placed by
+        // its bit diagram when it has one (to_protocol_def_roundtrip).
+        tshark_proto
+            .as_ref()
+            .map(extractors::tshark::to_protocol_def_roundtrip)
+    });
+    let tshark_def = match tshark_def {
+        Some(def) => def,
+        None => {
+            step(format!(
+                "  [5/5] tshark did not produce a dissection for '{}'. The PCAP was generated \
+                 but tshark could not parse the target protocol layer.",
+                effective_proto
+            ));
+            // Save as Unvalidated so the protocol is at least tracked in the cache
+            let result = ir::AuditResult {
+                protocol: effective_proto.to_string(),
+                sources_present: vec![],
+                sources_missing: vec![],
+                field_comparisons: vec![],
+                total_fields: 0,
+                fields_agree: 0,
+                fields_type_differ: 0,
+                fields_mismatch: 0,
+                fields_missing: 0,
+                validation_tier: Some(discovery::ValidationTier::Unvalidated),
+            };
+            let _ = save_validation_result(effective_proto, &result);
+            return Ok(ValidateOutcome {
+                status: ValidateStatus::NoDissect,
+                result: None,
+                covered_splits: 0,
+                stack: pcap_output.stack,
+                pcap_bytes: pcap_output.pcap_bytes.len(),
+                ir_fields: protocol_def.fields.len(),
+                tshark_fields: 0,
+            });
+        }
     };
 
+    // Step 5: Compare original IR vs tshark round-trip result
     let refs: Vec<(&str, &ir::ProtocolDef)> = vec![
         ("ir", &protocol_def),
         ("tshark-roundtrip", &tshark_def),
     ];
-    let mut result = comparator::audit_protocol(proto, &refs);
+    let mut result = comparator::audit_protocol(effective_proto, &refs);
 
-    // Override validation tier: Gold if tshark recognized the protocol.
-    // Even 0-field protocols (tunnel wrappers) get Gold if tshark parsed them.
-    if tshark_recognized {
-        result.validation_tier = Some(discovery::ValidationTier::Gold);
+    // Count split mismatches that are covered (sub-fields tile exactly or
+    // both sources cover the same bit region).
+    let covered_splits = comparator::count_covered_splits(&result, &protocol_def, &tshark_def);
+    step(format!(
+        "  [5/5] Comparison complete (splits: {} total, {} covered)",
+        result.fields_mismatch, covered_splits
+    ));
+
+    // Gold: tshark recognised the protocol (it appears in the PDML). The
+    // tier says that and nothing more; whether the fields agree is the
+    // status.
+    result.validation_tier = Some(discovery::ValidationTier::Gold);
+
+    let outcome = ValidateOutcome {
+        status: classify(result.total_fields, result.fields_mismatch, covered_splits),
+        result: Some(result),
+        covered_splits,
+        stack: pcap_output.stack,
+        pcap_bytes: pcap_output.pcap_bytes.len(),
+        ir_fields: protocol_def.fields.len(),
+        tshark_fields: tshark_def.fields.len(),
+    };
+
+    // Persist validation result to cache file
+    if let Err(e) = save_validation_result(effective_proto, outcome.result.as_ref().expect("compared result")) {
+        step(format!("  warning: failed to save validation cache: {}", e));
     }
 
-    // Persist
-    let _ = save_validation_result(proto, &result);
-
-    Ok(result)
+    Ok(outcome)
 }
 
 
@@ -819,4 +907,56 @@ pub(crate) fn cmd_check_rs(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// (description, total fields, mismatches, covered splits, expected)
+    fn cases() -> Vec<(&'static str, u32, u32, u32, ValidateStatus)> {
+        vec![
+            ("every field agrees", 8, 0, 0, ValidateStatus::Pass),
+            ("every mismatch is a covered split", 8, 2, 2, ValidateStatus::Pass),
+            ("one mismatch is not covered", 8, 3, 2, ValidateStatus::Fail),
+            ("a single uncovered mismatch fails", 6, 1, 0, ValidateStatus::Fail),
+            ("nothing compared is not a pass", 0, 0, 0, ValidateStatus::Uncompared),
+            ("a 0-field def that somehow mismatches is still uncompared", 0, 2, 0, ValidateStatus::Uncompared),
+        ]
+    }
+
+    #[test]
+    fn test_classify() {
+        for (description, total, mismatches, covered, expected) in cases() {
+            assert_eq!(classify(total, mismatches, covered), expected, "{description}");
+        }
+    }
+
+    #[test]
+    fn test_uncovered_mismatches_never_underflows() {
+        let outcome = ValidateOutcome {
+            status: ValidateStatus::Pass,
+            result: None,
+            covered_splits: 3,
+            stack: vec![],
+            pcap_bytes: 0,
+            ir_fields: 0,
+            tshark_fields: 0,
+        };
+        assert_eq!(outcome.uncovered_mismatches(), 0);
+    }
+
+    #[test]
+    fn test_status_names() {
+        let names: Vec<&str> = [
+            ValidateStatus::Pass,
+            ValidateStatus::Fail,
+            ValidateStatus::Uncompared,
+            ValidateStatus::NoDissect,
+        ]
+        .iter()
+        .map(|s| s.as_str())
+        .collect();
+        assert_eq!(names, ["pass", "fail", "uncompared", "no_dissect"]);
+    }
 }
